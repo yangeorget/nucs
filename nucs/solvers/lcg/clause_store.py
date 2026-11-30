@@ -30,8 +30,8 @@ head of a SAT solver. A backtrack moves the head down to the top of the implicat
 The store deletes clauses to stay small (design/proposals/lcg.md, 6.4): after a number of conflicts that grows at each
 reduction, reduce_clause_store deletes half of the clauses that it can delete, those with the highest LBD first. It
 keeps a clause that is the reason of a row of the implication trail, and a clause with an LBD of at most
-REDUCTION_GLUE_LBD, the nogoods of the solutions included (KEPT_CLAUSE_LBD). It then moves the other clauses down, gives the rows of the implication trail the new numbers of
-their clauses, and links the watches again.
+REDUCTION_GLUE_LBD, the clauses of the nogoods of the decisions included (KEPT_CLAUSE_LBD). It then moves the other
+clauses down, gives the rows of the implication trail the new numbers of their clauses, and links the watches again.
 
 A learned clause with one literal has no second watch, and nothing would wake it. It asserts at level 0, where no
 backjump undoes it, but a return to the root (a restart, OPTIM_RESET) undoes it too. Thus the store keeps such a clause
@@ -791,8 +791,9 @@ def allocate_clause_store(
     :param domain_nb: the number of variables of the problem
     :type domain_nb: int
 
-    :return: clause_lits; clause_start; clause_lbd, as long as clause_start so that store_has_room tests both; watch_head;
-             watches; unit_lits; store_top, with the first reduction after REDUCTION_FIRST conflicts; clause_head
+    :return: clause_lits; clause_start; clause_lbd, as long as clause_start so that store_has_room tests both;
+             watch_head; watches; unit_lits; store_top, with the first reduction after REDUCTION_FIRST conflicts;
+             clause_head
     :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
     """
     clause_nb = 1 << 10

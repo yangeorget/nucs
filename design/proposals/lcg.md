@@ -404,7 +404,7 @@ The clauses are in flat arrays, CSR style, as the propagator tables are:
 |---|---|---|---|
 | `clause_lits` | `(C_LITS, 2)` | int32 | the literals of all the clauses, concatenated: `[var_side, value]` |
 | `clause_start` | `(C + 1,)` | int32 | for each clause, its first literal; the clause ends where the next one starts |
-| `clause_info` | `(C, CLAUSE_WIDTH)` | int32 | `[LBD, ACTIVITY_BUCKET, DELETED]` |
+| `clause_lbd` | `(C + 1,)` | int32 | the LBD of each clause (step 21: the activities wait for question 2 of 8.2, and the compaction needs no deleted flag) |
 | `watch_head` | `(2 * domain_nb,)` | int32 | for each `var_side`, the first watch of the literals that a change of this bound can make false |
 | `watches` | `(W, WATCH_WIDTH)` | int32 | linked watch entries: `[CLAUSE, VALUE, NEXT]` |
 | `unit_lits` | `(U, 2)` | int32 | the learned clauses with one literal: `[var_side, value]`; they have no watches (4.7) |
@@ -430,9 +430,10 @@ clauses of a FlatZinc model are (`_post_clause`). For the learned clauses, the s
    the gather, the dispatch and `update_domains` (`engine-per-call-overhead.md`). A watch visit is a few loads, and a
    CDCL solver makes millions of them.
 3. **Static tables.** `Problem` builds `propagator_variables`, `offsets`, `triggers` and the state blocks once. The
-   search adds a clause at each conflict, and the reduction (6.4) deletes half of them at a restart. As propagators,
-   each addition and each deletion would rebuild these tables and make the trigger lists longer, and the trigger
-   lists are on the hottest path of the engine. The store grows and is compacted without a change to these tables.
+   search adds a clause at each conflict, and the reduction (6.4) deletes half of them at a conflict interval. As
+   propagators, each addition and each deletion would rebuild these tables and make the trigger lists longer, and the
+   trigger lists are on the hottest path of the engine. The store grows and is compacted without a change to these
+   tables.
 4. **No work on backtrack.** The two watches of a clause stay correct after a backtrack, so nothing goes on the
    trail. A clause propagator with trailed state would put its state on the undo trail at each call.
 5. **The weights of dom/wdeg.** The weights are kept for each propagator. With learned clauses as propagators, the
@@ -836,7 +837,9 @@ conflicts, at any level, as in MiniSat and Glucose, and it needs three more rule
   enumeration, is the only record that the search found the solution. A learned clause is implied by the constraints and
   by these nogoods, so the search can learn it again; a nogood of a solution is not. A reduction that deleted one let
   the search find the solution again (queens 8 with the median value: 93 solutions). These clauses are stored with an
-  LBD of 0 (`KEPT_CLAUSE_LBD`), which the glue rule keeps.
+  LBD of 0 (`KEPT_CLAUSE_LBD`), which the glue rule keeps. The test is on the kind of the conflict, so the clauses of
+  the other nogoods of the decisions are kept too: a dead end where no search claims a variable, and an analysis with
+  no asserting clause. The constraints imply them, but they are rare.
 
 The watches are linked again after each reduction: each clause keeps its two watched literals at its first two
 positions, so the clause propagation continues from `clause_head` as before.
