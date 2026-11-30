@@ -27,6 +27,12 @@ The queue of the bounds whose watches must be visited is the implication trail i
 changed, and clause_head is the first row whose watches the propagation has not visited yet. This is the propagation
 head of a SAT solver. A backtrack moves the head down to the top of the implication trail.
 
+The store deletes clauses to stay small (design/proposals/lcg.md, 6.4): after a number of conflicts that grows at each
+reduction, reduce_clause_store deletes half of the clauses that it can delete, those with the highest LBD first. It
+keeps a clause that is the reason of a row of the implication trail, and a clause with an LBD of at most
+REDUCTION_GLUE_LBD, the nogoods of the solutions included (KEPT_CLAUSE_LBD). It then moves the other clauses down, gives the rows of the implication trail the new numbers of
+their clauses, and links the watches again.
+
 A learned clause with one literal has no second watch, and nothing would wake it. It asserts at level 0, where no
 backjump undoes it, but a return to the root (a restart, OPTIM_RESET) undoes it too. Thus the store keeps such a clause
 in unit_lits, and the search applies it again at each return to the root (design/proposals/lcg.md, 4.7).
@@ -38,7 +44,14 @@ from numpy.typing import NDArray
 
 from nucs.solvers.choicepoints import bounds_after_tightening
 from nucs.solvers.lcg.conflict_analysis import first_row
-from nucs.solvers.lcg.implication_trail import ITRAIL_VAR_SIDE, REASON_CLAUSE, REASON_ROOT, itrail_push_events
+from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_REASON_DATA,
+    ITRAIL_REASON_KIND,
+    ITRAIL_VAR_SIDE,
+    REASON_CLAUSE,
+    REASON_ROOT,
+    itrail_push_events,
+)
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_is_false, lit_is_true, lit_negate
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.state import tighten_at
@@ -52,7 +65,17 @@ WATCH_WIDTH = 2
 STORE_CLAUSE_NB = 0  # the number of clauses in the store
 STORE_LIT_NB = 1  # the number of literals of these clauses
 STORE_UNIT_NB = 2  # the number of clauses with one literal, in unit_lits
-STORE_WIDTH = 3
+STORE_REDUCTION_CONFLICT_NB = 3  # the number of conflicts (STATS_LCG_IDX_CONFLICT_NB) at which the next reduction runs
+STORE_WIDTH = 4
+
+# The reductions of the store, as in Glucose: the first one after REDUCTION_FIRST conflicts, and each next one after
+# REDUCTION_INCREMENT conflicts more than the interval before it.
+REDUCTION_FIRST = 2000
+REDUCTION_INCREMENT = 300
+REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is never deleted
+# the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: it is at most
+# REDUCTION_GLUE_LBD, so the reduction never deletes the clause
+KEPT_CLAUSE_LBD = 0
 
 # What propagate_clauses returns when no clause fails; a clause that fails returns its index instead.
 CLAUSES_PROPAGATED = -1  # the propagation visited the watches of all the rows
@@ -338,7 +361,15 @@ def propagate_clauses(
 
 
 @njit(cache=True, inline="always")
-def store_clause(clause_lits: NDArray, clause_start: NDArray, store_top: NDArray, learned: NDArray, lit_nb: int) -> int:
+def store_clause(
+    clause_lits: NDArray,
+    clause_start: NDArray,
+    clause_lbd: NDArray,
+    store_top: NDArray,
+    learned: NDArray,
+    lit_nb: int,
+    lbd: int,
+) -> int:
     """
     Adds a clause of at least two literals to the store, with no watch yet: attach_clause links its watches.
 
@@ -348,12 +379,17 @@ def store_clause(clause_lits: NDArray, clause_start: NDArray, store_top: NDArray
     :type clause_lits: NDArray
     :param clause_start: the first literal of each clause, and the number of literals after the last clause
     :type clause_start: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses, in the STORE_* cells
+    :param clause_lbd: the LBD of each clause, KEPT_CLAUSE_LBD for a clause that the reduction must keep
+    :type clause_lbd: NDArray
+    :param store_top: the numbers of clauses, of literals and of unit clauses, and the conflicts of the next
+                      reduction, in the STORE_* cells
     :type store_top: NDArray
     :param learned: the clause, one row [LIT_VAR_SIDE, LIT_VALUE] for each literal
     :type learned: NDArray
     :param lit_nb: the number of literals of the clause, at least 2
     :type lit_nb: int
+    :param lbd: the LBD of the clause, the number of distinct levels of its literals
+    :type lbd: int
 
     :return: the index of the clause
     :rtype: int
@@ -362,6 +398,7 @@ def store_clause(clause_lits: NDArray, clause_start: NDArray, store_top: NDArray
     start = store_top[STORE_LIT_NB]
     clause_lits[start : start + lit_nb] = learned[:lit_nb]
     clause_start[clause + 1] = start + lit_nb
+    clause_lbd[clause] = lbd
     store_top[STORE_CLAUSE_NB] = clause + 1
     store_top[STORE_LIT_NB] = start + lit_nb
     return clause
@@ -376,7 +413,8 @@ def store_unit(unit_lits: NDArray, store_top: NDArray, var_side: int, value: int
 
     :param unit_lits: the unit clauses, one row [LIT_VAR_SIDE, LIT_VALUE] for each
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses, in the STORE_* cells
+    :param store_top: the numbers of clauses, of literals and of unit clauses, and the conflicts of the next
+                      reduction, in the STORE_* cells
     :type store_top: NDArray
     :param var_side: the bound of the literal
     :type var_side: int
@@ -635,7 +673,8 @@ def store_has_room(
     :type watches: NDArray
     :param unit_lits: the unit clauses
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses, in the STORE_* cells
+    :param store_top: the numbers of clauses, of literals and of unit clauses, and the conflicts of the next
+                      reduction, in the STORE_* cells
     :type store_top: NDArray
     :param max_lit_nb: the largest number of literals of a clause
     :type max_lit_nb: int
@@ -652,23 +691,119 @@ def store_has_room(
     )
 
 
-def allocate_clause_store(domain_nb: int) -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]:
+@njit(cache=True)
+def reduce_clause_store(
+    clause_lits: NDArray,
+    clause_start: NDArray,
+    clause_lbd: NDArray,
+    watch_head: NDArray,
+    watches: NDArray,
+    store_top: NDArray,
+    itrail: NDArray,
+    itrail_sz: int,
+) -> int:
+    """
+    Deletes half of the clauses that the store can delete, those with the highest LBD first, and the oldest first
+    among those with the same LBD. A clause that is the reason of a row of the implication trail is locked: the
+    conflict analysis can still read it. A clause with an LBD of at most REDUCTION_GLUE_LBD is kept too.
+
+    The other clauses move down, in the same order, with their literals in the same order: the two watched literals
+    stay at the first two positions. The rows with REASON_CLAUSE get the new numbers of their clauses, and the watches
+    are linked again, two for each clause. A watch only tells which literals of a clause are watched, so the
+    propagation of the clauses (clause_head) continues as before.
+
+    The caller calls it only when no conflict is pending: a pending conflict can name a clause.
+
+    :param clause_lits: the literals of the clauses, one row [LIT_VAR_SIDE, LIT_VALUE] for each
+    :type clause_lits: NDArray
+    :param clause_start: the first literal of each clause, and the number of literals after the last clause
+    :type clause_start: NDArray
+    :param clause_lbd: the LBD of each clause
+    :type clause_lbd: NDArray
+    :param watch_head: the first watch of each bound, -1 when the list is empty
+    :type watch_head: NDArray
+    :param watches: the watches, in the WATCH_* columns
+    :type watches: NDArray
+    :param store_top: the numbers of clauses, of literals and of unit clauses, and the conflicts of the next
+                      reduction, in the STORE_* cells
+    :type store_top: NDArray
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param itrail_sz: the number of rows in use
+    :type itrail_sz: int
+
+    :return: the number of deleted clauses
+    :rtype: int
+    """
+    clause_nb = store_top[STORE_CLAUSE_NB]
+    kept = np.ones(clause_nb, dtype=np.bool_)
+    for row in range(itrail_sz):
+        if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
+            kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: not a candidate, and kept below
+    lbds = clause_lbd[:clause_nb]
+    candidates = np.nonzero(kept & (lbds > REDUCTION_GLUE_LBD))[0]
+    # a stable sort keeps the oldest clause first among those with the same LBD
+    deleted = candidates[np.argsort(-lbds[candidates], kind="mergesort")[: len(candidates) >> 1]]
+    kept[:] = True
+    kept[deleted] = False
+    new_clauses = np.full(clause_nb, -1, dtype=np.int64)
+    clause_sz = 0
+    lit_nb = 0
+    for clause in range(clause_nb):
+        if kept[clause]:
+            start = clause_start[clause]
+            end = clause_start[clause + 1]
+            # the literals move down, never up: a copy in increasing order reads each cell before it writes it
+            for lit in range(start, end):
+                clause_lits[lit_nb + lit - start, LIT_VAR_SIDE] = clause_lits[lit, LIT_VAR_SIDE]
+                clause_lits[lit_nb + lit - start, LIT_VALUE] = clause_lits[lit, LIT_VALUE]
+            lit_nb += end - start
+            # clause_sz + 1 <= clause + 1: the cell of the next clause is still read after this write
+            clause_start[clause_sz + 1] = lit_nb
+            clause_lbd[clause_sz] = clause_lbd[clause]
+            new_clauses[clause] = clause_sz
+            clause_sz += 1
+    store_top[STORE_CLAUSE_NB] = clause_sz
+    store_top[STORE_LIT_NB] = lit_nb
+    for row in range(itrail_sz):
+        if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
+            itrail[row, ITRAIL_REASON_DATA] = new_clauses[itrail[row, ITRAIL_REASON_DATA]]
+    watch_head[:] = -1
+    for clause in range(clause_sz):
+        start = clause_start[clause]
+        for slot in range(2):
+            link_watch(
+                watch_head,
+                watches,
+                (clause << 1) | slot,
+                clause_lits[start + slot, LIT_VAR_SIDE],
+                clause_lits[start + slot, LIT_VALUE],
+            )
+    return len(deleted)
+
+
+def allocate_clause_store(
+    domain_nb: int,
+) -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]:
     """
     Allocates an empty store of learned clauses.
 
     :param domain_nb: the number of variables of the problem
     :type domain_nb: int
 
-    :return: clause_lits; clause_start; watch_head; watches; unit_lits; store_top; clause_head
-    :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
+    :return: clause_lits; clause_start; clause_lbd, as long as clause_start so that store_has_room tests both; watch_head;
+             watches; unit_lits; store_top, with the first reduction after REDUCTION_FIRST conflicts; clause_head
+    :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
     """
     clause_nb = 1 << 10
     # a learned clause has at most one literal for each bound
     clause_lits = np.empty((max(1 << 14, 2 * (domain_nb << 1)), LIT_WIDTH), dtype=np.int32)
     clause_start = np.zeros(clause_nb + 1, dtype=np.int32)
+    clause_lbd = np.zeros(clause_nb + 1, dtype=np.int32)
     watch_head = np.full(domain_nb << 1, -1, dtype=np.int32)
     watches = np.empty((clause_nb << 1, WATCH_WIDTH), dtype=np.int32)
     unit_lits = np.empty((1 << 6, LIT_WIDTH), dtype=np.int32)
     store_top = np.zeros(STORE_WIDTH, dtype=np.int64)
+    store_top[STORE_REDUCTION_CONFLICT_NB] = REDUCTION_FIRST
     clause_head = np.zeros(1, dtype=np.int64)
-    return clause_lits, clause_start, watch_head, watches, unit_lits, store_top, clause_head
+    return clause_lits, clause_start, clause_lbd, watch_head, watches, unit_lits, store_top, clause_head

@@ -1,6 +1,7 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0 and steps 3 to 13 of 7.0 are done.
+> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 13 and step 21 of 7.0
+> are done.
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -414,7 +415,8 @@ its watch is in the list of `(x, MIN)`. The `VALUE` of a watch lets the solver s
 clause: if the literal is not false yet, the solver goes to the next watch.
 
 **Growth.** Learned clauses are added during the search. The arrays grow by doubling when full, with a new status
-`SOLVER_CLAUSES_FULL`, as the other arrays do. Deleted clauses (Part 6.4) are compacted when the solver restarts.
+`SOLVER_CLAUSES_FULL`, as the other arrays do. The reduction (Part 6.4) compacts the store at once: it moves the
+clauses that it keeps down, so no clause is marked as deleted.
 
 **Why the learned clauses are not propagators.** A clause is a constraint, so it could be a propagator, as the model
 clauses of a FlatZinc model are (`_post_clause`). For the learned clauses, the store is better for five reasons:
@@ -816,12 +818,28 @@ that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict an
 
 ### 6.4 Clause database reduction
 
-At each restart, if the store holds more than a limit of clauses, the solver deletes half of the clauses with the
-highest LBD. The limit grows slowly with the number of conflicts ([glucose]). SAT solvers keep the clauses that are
-the reason of a row of the implication trail. At a restart, only the rows of level 0 are left, and the analysis never
-explains them (4.5). Thus no clause is a reason at a restart, and the reduction needs no such test. A reduction at
-another time would need it. The first version can keep all the clauses, and add the reduction when memory or propagation
-time shows the need.
+After a number of conflicts, the solver deletes half of the clauses that it can delete, those with the highest LBD first
+([glucose]): the first reduction comes after 2,000 conflicts, and each interval is 300 conflicts longer than the one
+before it. Glucose also keeps the clauses with an LBD of at most 2 (the "glue" clauses), and so does NuCS.
+
+**At a conflict interval, not at a restart** (step 21 departs from the first version of this section). At a restart,
+only the rows of level 0 are left, and the analysis never explains them (4.5): no clause is a reason, and a reduction
+needs no test. But the MiniZinc challenge does not allow restart annotations, and none of the 16 medium instances has
+one: on the annotated arm of gate 1, a reduction at the restarts would never run. Thus the reduction runs between two
+conflicts, at any level, as in MiniSat and Glucose, and it needs three more rules:
+
+- **Locked clauses.** A clause that is the reason of a row of the implication trail (`REASON_CLAUSE`) is kept: the
+  analysis can still read it.
+- **New numbers.** The compaction moves the clauses down, so the rows with `REASON_CLAUSE` get the new numbers of their
+  clauses. The reduction runs only when no conflict is pending, because a pending conflict can name a clause.
+- **The nogoods of the decisions.** The clause of a nogood of the decisions, such as the nogood of a solution in an
+  enumeration, is the only record that the search found the solution. A learned clause is implied by the constraints and
+  by these nogoods, so the search can learn it again; a nogood of a solution is not. A reduction that deleted one let
+  the search find the solution again (queens 8 with the median value: 93 solutions). These clauses are stored with an
+  LBD of 0 (`KEPT_CLAUSE_LBD`), which the glue rule keeps.
+
+The watches are linked again after each reduction: each clause keeps its two watched literals at its first two
+positions, so the clause propagation continues from `clause_head` as before.
 
 ## Part 7 — Stages, tests and measurements
 
@@ -1215,6 +1233,27 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
 #### Phase 5 — Scale (stage 4)
 
 21. **Reduce the clause store** (6.4): delete the clauses by LBD at a restart, then compact the store.
+    *Done on 2026-11-30, at a conflict interval and not at a restart* (6.4 gives why, and the three rules that this
+    needs). `clause_lbd` holds the LBD of each clause, which `store_clause` writes; it replaces the `clause_info` of
+    3.5, because the activities wait for question 2 of 8.2 and the compaction needs no deleted flag. The compiled loop
+    returns `SOLVER_REDUCE_CLAUSES` between two conflicts when the conflicts reach
+    `store_top[STORE_REDUCTION_CONFLICT_NB]`, and `LcgSolver._reduce_clause_store` calls `reduce_clause_store` and sets
+    the next limit, as for `SOLVER_CLAUSES_FULL`: the hot loop gets only one compare. Two new counters:
+    `LCG_REDUCTION_NB` and `LCG_DELETED_CLAUSE_NB`.
+    *Check:* a unit test pins each rule (the half with the highest LBD, the oldest first among equal LBDs, the glue and
+    the locked clauses kept, the new numbers of the reasons, the watches linked again); breaking the lock, the
+    renumbering or the new watches fails it. The answers of `test_same_answers_with_frequent_reductions` (a reduction
+    after 4 conflicts, then every 1 more) are those of `BacktrackSolver` in debug mode. The differential sweep of step
+    13 with the same intervals, on 3,000 seeds, found the deleted nogoods of the solutions (37 seeds gave a solution
+    twice); after the fix, no seed fails.
+    *Cost and tree* (median of 5 runs in alternate order, random padding of the environment, against #231): tsp gr17
+    6,126 to 2,337 ms (2.62x, 48,045 choices instead of 48,034), langford (3, 12) 2,932 to 1,505 ms (1.95x, same
+    choices), golomb 10 (BC) 2,553 to 1,565 ms (1.63x, same choices); the control `BacktrackSolver` 1.000. At the end of
+    the search, 8,391, 5,475 and 3,480 clauses are left instead of 47,167, 18,599 and 16,739, and `clause_lits` stays at
+    524,288 rows instead of growing to 4.2M, 1.0M and 2.1M. The trees do not change, or change little: as step 9 found,
+    the naive clauses seldom apply again, and the gain is the cost of their watches. `LcgSolver` is still 5.6 to 8 times
+    slower than `BacktrackSolver` on these three instances, so gate 1 (at least half the node rate) needs the exact
+    explanations of stage 2.
 22. **Explain the strong globals** (5.3): `circuit_chains`, `disjunctive` and `cumulative`.
 23. **Do the optional work only if the measurements show the need:** clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).

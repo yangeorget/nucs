@@ -386,7 +386,13 @@ def analyze(
     solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
     for clause in clauses or []:
         store_clause(
-            solver.clause_lits, solver.clause_start, solver.store_top, np.array(clause, dtype=np.int32), len(clause)
+            solver.clause_lits,
+            solver.clause_start,
+            solver.clause_lbd,
+            solver.store_top,
+            np.array(clause, dtype=np.int32),
+            len(clause),
+            len(clause),
         )
     itrail, itrail_top, itrail_last = allocate_itrail(problem.domain_nb)
     itrail_sz = 0
