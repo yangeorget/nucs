@@ -22,10 +22,12 @@ from nucs.solvers.lcg.clause_store import (
     CLAUSES_ITRAIL_FULL,
     CLAUSES_PROPAGATED,
     STORE_CLAUSE_NB,
+    STORE_LIT_NB,
     STORE_UNIT_NB,
     WATCH_NEXT,
     attach_clause,
     propagate_clauses,
+    reduce_clause_store,
     store_clause,
     store_unit,
 )
@@ -140,6 +142,64 @@ class TestClauseStore:
         assert propagate(solver) == CLAUSES_PROPAGATED
         assert solver.domains[1].tolist() == [0, 3]
 
+    def test_reduce_clause_store_deletes_half_of_the_clauses_with_the_highest_lbd(self) -> None:
+        solver = new_solver(6)
+        clauses = [
+            ([ge(0, 5), le(1, 3)], 5),
+            ([ge(1, 5), le(2, 3)], 2),  # glue: kept
+            ([ge(2, 5), le(3, 3), ge(4, 1)], 7),
+            ([ge(3, 5), le(4, 3)], 4),
+            ([ge(4, 5), le(5, 3)], 7),  # locked by the row below: kept
+            ([ge(5, 5), le(0, 3)], 3),
+        ]
+        for literals, lbd in clauses:
+            add_clause(solver, literals, lbd)
+        set_bound(solver, le(5, 3), 1, REASON_CLAUSE, 4)
+        # the candidates are the clauses 0, 2, 3 and 5: the two with the highest LBD go
+        deleted_nb = reduce_clause_store(
+            solver.clause_lits,
+            solver.clause_start,
+            solver.clause_lbd,
+            solver.watch_head,
+            solver.watches,
+            solver.store_top,
+            solver.itrail,
+            int(solver.itrail_top[0]),
+        )
+        assert deleted_nb == 2
+        kept = [clauses[clause] for clause in (1, 3, 4, 5)]
+        assert solver.store_top[STORE_CLAUSE_NB] == 4
+        assert solver.store_top[STORE_LIT_NB] == 8
+        for clause, (literals, lbd) in enumerate(kept):
+            start, end = solver.clause_start[clause], solver.clause_start[clause + 1]
+            assert [tuple(lit) for lit in solver.clause_lits[start:end].tolist()] == literals
+            assert solver.clause_lbd[clause] == lbd
+        assert last_row(solver) == (le(5, 3), REASON_CLAUSE, 2)  # the new number of the locked clause
+        # two watches for each clause, on its first two literals, and no other watch
+        all_watches = []
+        for clause in range(4):
+            for slot, (var_side, _) in enumerate(watched(solver, clause)):
+                assert (clause << 1) | slot in watches_of(solver, var_side ^ 1)
+        for bound in range(12):
+            all_watches += watches_of(solver, bound)
+        assert sorted(all_watches) == list(range(8))
+
+    def test_reduce_clause_store_deletes_the_oldest_clause_among_equal_lbds(self) -> None:
+        solver = new_solver(4)
+        for clause in range(4):
+            add_clause(solver, [ge(clause, 5), le((clause + 1) % 4, 3)], 6)
+        reduce_clause_store(
+            solver.clause_lits,
+            solver.clause_start,
+            solver.clause_lbd,
+            solver.watch_head,
+            solver.watches,
+            solver.store_top,
+            solver.itrail,
+            int(solver.itrail_top[0]),
+        )
+        assert [watched(solver, clause)[0] for clause in range(2)] == [ge(2, 5), ge(3, 5)]
+
     def test_backtrack_moves_the_clause_head_down(self) -> None:
         # the rows that a backtrack writes are new: the clause propagation must visit them, so its head goes down
         solver = LcgSolver(QueensProblem(4), log_level=LOG_LEVEL_ERROR)
@@ -203,7 +263,13 @@ def new_solver(variable_nb: int) -> LcgSolver:
     return LcgSolver(Problem([(0, 9)] * variable_nb), log_level=LOG_LEVEL_ERROR)
 
 
-def set_bound(solver: LcgSolver, literal: tuple[int, int], choicepoint: int) -> None:
+def set_bound(
+    solver: LcgSolver,
+    literal: tuple[int, int],
+    choicepoint: int,
+    reason_kind: int = REASON_DECISION,
+    reason_data: int = -1,
+) -> None:
     var_side, value = literal
     solver.state[var_side] = value
     solver.itrail_top[0] = itrail_push(
@@ -213,16 +279,22 @@ def set_bound(solver: LcgSolver, literal: tuple[int, int], choicepoint: int) -> 
         var_side,
         value,
         choicepoint,
-        REASON_DECISION,
-        -1,
+        reason_kind,
+        reason_data,
         -1,
         -1,
     )
 
 
-def add_clause(solver: LcgSolver, literals: list[tuple[int, int]]) -> tuple[int, bool]:
+def add_clause(solver: LcgSolver, literals: list[tuple[int, int]], lbd: int = 3) -> tuple[int, bool]:
     clause = store_clause(
-        solver.clause_lits, solver.clause_start, solver.store_top, np.array(literals, dtype=np.int32), len(literals)
+        solver.clause_lits,
+        solver.clause_start,
+        solver.clause_lbd,
+        solver.store_top,
+        np.array(literals, dtype=np.int32),
+        len(literals),
+        lbd,
     )
     attached = attach_clause(
         clause,
@@ -282,9 +354,11 @@ def watched(solver: LcgSolver, clause: int) -> list[tuple[int, int]]:
 
 
 def watches_of(solver: LcgSolver, bound: int) -> list[int]:
-    watches = []
+    watches: list[int] = []
     watch = solver.watch_head[bound]
     while watch >= 0:
+        # a list that the store did not link again can have a cycle: stop with a failure, not a hang
+        assert len(watches) < len(solver.watches), f"the watches of bound {bound} have a cycle"
         watches.append(int(watch))
         watch = solver.watches[watch, WATCH_NEXT]
     return watches

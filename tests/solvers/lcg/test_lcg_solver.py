@@ -34,6 +34,7 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.choicepoints import (
     CHOICEPOINT_ITRAIL_MARK,
 )
+from nucs.solvers.lcg import lcg_solver
 from nucs.solvers.lcg.implication_trail import REASON_DECISION, REASON_PROPAGATOR, REASON_ROOT
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
@@ -46,6 +47,8 @@ from nucs.statistics import (
     STATS_IDX_SOLVER_ELAPSED_TIME,
     STATS_IDX_SOLVER_RESTART_NB,
     STATS_LBL_SOLUTION_NB,
+    STATS_LCG_IDX_DELETED_CLAUSE_NB,
+    STATS_LCG_IDX_REDUCTION_NB,
     STATS_LCG_LBL_BACKJUMP_LEVEL_NB,
     STATS_LCG_LBL_CLAUSE_EXPLANATION_NB,
     STATS_LCG_LBL_CONFLICT_NB,
@@ -222,6 +225,46 @@ class TestLcgSolver:
         ]
         solutions = [solution.tolist() for solution in LcgSolver(problem, searches=searches, debug=True).solve()]
         assert solutions == [solution.tolist() for solution in BacktrackSolver(problem, searches=searches).solve()]
+
+    @pytest.mark.parametrize(
+        "run",
+        [
+            run_queens_find_all,
+            lambda solver_class: run_golomb_find_best(solver_class, OPTIM_PRUNE),
+            run_quasigroup_restarts,
+        ],
+        ids=["find_all", "find_best_prune", "restarts_last_conflict"],
+    )
+    def test_same_answers_with_frequent_reductions(
+        self,
+        run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # step 21: a reduction every few conflicts deletes clauses at all the levels of the search, while rows of the
+        # implication trail have clauses as reasons. The debug mode replays the trail at each node, and the analysis
+        # reads the reasons of the rows: a clause that a reason names must stay, with its new number.
+        monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
+        monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
+        _, backtrack_solutions = run(BacktrackSolver)
+        solver, lcg_solutions = run(partial(LcgSolver, debug=True))
+        assert sorted(lcg_solutions) == sorted(backtrack_solutions)
+        lcg_statistics = solver.lcg_statistics  # type: ignore[attr-defined]
+        assert lcg_statistics[STATS_LCG_IDX_REDUCTION_NB] > 1  # the case must reduce, and more than once
+        assert lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
+
+    def test_find_all_with_frequent_reductions_finds_each_solution_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # the clause learned from the nogood of a solution is the only record that the search found the solution: a
+        # reduction that deleted it let the search find a solution of queens 8 again (93 solutions). The median value
+        # makes interior EQ decisions, whose nogoods have the two literals of each EQ.
+        monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
+        monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
+        searches = [Search(var_heuristic=VAR_HEURISTIC_SMALLEST_DOMAIN, dom_heuristic=DOM_HEURISTIC_MID_VALUE)]
+        expected = sorted(
+            tuple(solution.tolist()) for solution in BacktrackSolver(QueensProblem(8), searches=searches).find_all()
+        )
+        solver = LcgSolver(QueensProblem(8), searches=searches, debug=True)
+        assert sorted(tuple(solution.tolist()) for solution in solver.find_all()) == expected
+        assert solver.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
 
     def test_find_all_with_copies_against_brute_force(self) -> None:
         # a propagator with a variable twice gets the write-back of copies, which writes rows and can fail after some of

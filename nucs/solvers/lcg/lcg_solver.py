@@ -38,13 +38,18 @@ from nucs.solvers.choicepoints import (
     tighten_objective,
 )
 from nucs.solvers.lcg.clause_store import (
+    KEPT_CLAUSE_LBD,
+    REDUCTION_FIRST,
+    REDUCTION_INCREMENT,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
+    STORE_REDUCTION_CONFLICT_NB,
     STORE_UNIT_NB,
     allocate_clause_store,
     apply_units,
     assert_literal,
     attach_clause,
+    reduce_clause_store,
     store_clause,
     store_has_room,
     store_unit,
@@ -114,8 +119,10 @@ from nucs.statistics import (
     STATS_IDX_SOLVER_BACKTRACK_NB,
     STATS_LCG_IDX_BACKJUMP_LEVEL_NB,
     STATS_LCG_IDX_CONFLICT_NB,
+    STATS_LCG_IDX_DELETED_CLAUSE_NB,
     STATS_LCG_IDX_LEARNED_LBD_SUM,
     STATS_LCG_IDX_LEARNED_LIT_NB,
+    STATS_LCG_IDX_REDUCTION_NB,
     lcg_statistics_as_dictionary,
     lcg_statistics_init,
 )
@@ -129,6 +136,7 @@ SOLVER_ITRAIL_INVALID = 6  # in debug mode, the implication trail does not agree
 SOLVER_EXPLANATION_INVALID = 7  # in debug mode, an explanation is not proven correct
 SOLVER_CLAUSES_FULL = 8  # the store of the learned clauses, or in debug mode their log, needs more room
 SOLVER_NO_UIP = 9  # a nogood of the decisions has no UIP, see LEARN_NO_UIP
+SOLVER_REDUCE_CLAUSES = 10  # the conflicts reached the limit of the next reduction of the store
 
 # What learn_and_backjump returns.
 LEARN_DONE = 0  # the search continues at the assertion level
@@ -202,12 +210,15 @@ class LcgSolver(TreeSearchSolver):
         (
             self.clause_lits,
             self.clause_start,
+            self.clause_lbd,
             self.watch_head,
             self.watches,
             self.unit_lits,
             self.store_top,
             self.clause_head,
         ) = allocate_clause_store(problem.domain_nb)
+        # the conflicts between two reductions of the store: it grows at each reduction (see _reduce_clause_store)
+        self.reduction_interval = REDUCTION_FIRST
         # 1 when a unit clause is false at the root, which then holds no solution
         self.root_failed = np.zeros(1, dtype=np.int32)
         # the conflict that waits for its analysis, see CONFLICT_*: a conflict waits only while the store grows
@@ -252,11 +263,35 @@ class LcgSolver(TreeSearchSolver):
             self.clause_lits = double_rows(self.clause_lits)
         if clause_nb + 2 > len(self.clause_start):
             self.clause_start = double_rows(self.clause_start)
+            self.clause_lbd = double_rows(self.clause_lbd)
         if (clause_nb + 1) << 1 > len(self.watches):
             self.watches = double_rows(self.watches)
         if self.store_top[STORE_UNIT_NB] + 1 > len(self.unit_lits):
             self.unit_lits = double_rows(self.unit_lits)
         logger.info(f"The store of the learned clauses grew, at {clause_nb} clauses")
+
+    def _reduce_clause_store(self) -> None:
+        """
+        Deletes half of the learned clauses that the store can delete (see reduce_clause_store), and sets the limit of
+        the next reduction: the interval grows by REDUCTION_INCREMENT conflicts at each reduction, as in Glucose.
+        """
+        deleted_nb = reduce_clause_store(
+            self.clause_lits,
+            self.clause_start,
+            self.clause_lbd,
+            self.watch_head,
+            self.watches,
+            self.store_top,
+            self.itrail,
+            int(self.itrail_top[0]),
+        )
+        self.lcg_statistics[STATS_LCG_IDX_REDUCTION_NB] += 1
+        self.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] += deleted_nb
+        self.reduction_interval += REDUCTION_INCREMENT
+        self.store_top[STORE_REDUCTION_CONFLICT_NB] = (
+            self.lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] + self.reduction_interval
+        )
+        logger.debug(f"The reduction deleted {deleted_nb} clauses, {self.store_top[STORE_CLAUSE_NB]} are left")
 
     def _grow_choicepoints(self) -> None:
         """
@@ -310,6 +345,10 @@ class LcgSolver(TreeSearchSolver):
         found before it; during an optimization, the solutions that are not better than the best one.
         """
         self.store_top.fill(0)
+        self.reduction_interval = REDUCTION_FIRST
+        self.store_top[STORE_REDUCTION_CONFLICT_NB] = (
+            self.lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] + self.reduction_interval
+        )
         self.watch_head.fill(-1)
         self.clause_log_top.fill(0)
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
@@ -389,6 +428,7 @@ class LcgSolver(TreeSearchSolver):
                 self.pending_lit,
                 self.clause_lits,
                 self.clause_start,
+                self.clause_lbd,
                 self.watch_head,
                 self.watches,
                 self.unit_lits,
@@ -422,7 +462,8 @@ class LcgSolver(TreeSearchSolver):
         Runs the compiled search loop of LcgSolver until it returns, by forwarding the solver state to it.
 
         It grows the implication trail (SOLVER_ITRAIL_FULL) and the store of the learned clauses, with their log in
-        debug mode (SOLVER_CLAUSES_FULL), itself when the loop asks for it, and calls the loop again.
+        debug mode (SOLVER_CLAUSES_FULL), and reduces the store (SOLVER_REDUCE_CLAUSES), itself when the loop asks for
+        it, and calls the loop again.
 
         :return: why the loop returned, and the solution when it found one
         :rtype: Tuple[int, Optional[NDArray]]
@@ -484,6 +525,7 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_log_top,
                 self.clause_lits,
                 self.clause_start,
+                self.clause_lbd,
                 self.watch_head,
                 self.watches,
                 self.unit_lits,
@@ -497,6 +539,8 @@ class LcgSolver(TreeSearchSolver):
                 logger.info(f"The implication trail grew to {len(self.itrail)} rows")
             elif status == SOLVER_CLAUSES_FULL:
                 self._grow_clause_store()
+            elif status == SOLVER_REDUCE_CLAUSES:
+                self._reduce_clause_store()
             elif status == SOLVER_NO_UIP:
                 raise AssertionError(NO_UIP_MESSAGE)
             elif status == SOLVER_ITRAIL_INVALID:
@@ -584,6 +628,7 @@ def run_search_loop(
     clause_log_top: NDArray,
     clause_lits: NDArray,
     clause_start: NDArray,
+    clause_lbd: NDArray,
     watch_head: NDArray,
     watches: NDArray,
     unit_lits: NDArray,
@@ -747,13 +792,16 @@ def run_search_loop(
     :type clause_lits: NDArray
     :param clause_start: the first literal of each learned clause
     :type clause_start: NDArray
+    :param clause_lbd: the LBD of each learned clause
+    :type clause_lbd: NDArray
     :param watch_head: the first watch of each bound, -1 when the list is empty
     :type watch_head: NDArray
     :param watches: the watches of the learned clauses
     :type watches: NDArray
     :param unit_lits: the learned clauses with one literal
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, see STORE_*
+    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, and the conflicts of the
+                      next reduction, see STORE_*
     :type store_top: NDArray
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
@@ -800,6 +848,7 @@ def run_search_loop(
                 pending_lit,
                 clause_lits,
                 clause_start,
+                clause_lbd,
                 watch_head,
                 watches,
                 unit_lits,
@@ -827,6 +876,9 @@ def run_search_loop(
                 return SOLVER_EXPLANATION_INVALID, None
             if status == LEARN_NO_UIP:
                 return SOLVER_NO_UIP, None
+        # between two conflicts, no pending conflict names a clause, so the reduction can renumber the clauses
+        if lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] >= store_top[STORE_REDUCTION_CONFLICT_NB]:
+            return SOLVER_REDUCE_CLAUSES, None
         status = stop_status(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
@@ -1109,6 +1161,7 @@ def learn_and_backjump(
     pending_lit: NDArray,
     clause_lits: NDArray,
     clause_start: NDArray,
+    clause_lbd: NDArray,
     watch_head: NDArray,
     watches: NDArray,
     unit_lits: NDArray,
@@ -1201,13 +1254,16 @@ def learn_and_backjump(
     :type clause_lits: NDArray
     :param clause_start: the first literal of each learned clause
     :type clause_start: NDArray
+    :param clause_lbd: the LBD of each learned clause
+    :type clause_lbd: NDArray
     :param watch_head: the first watch of each bound, -1 when the list is empty
     :type watch_head: NDArray
     :param watches: the watches of the learned clauses
     :type watches: NDArray
     :param unit_lits: the learned clauses with one literal
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, see STORE_*
+    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, and the conflicts of the
+                      next reduction, see STORE_*
     :type store_top: NDArray
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
@@ -1302,6 +1358,10 @@ def learn_and_backjump(
         lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] += 1
         lcg_statistics[STATS_LCG_IDX_LEARNED_LIT_NB] += lit_nb
         lcg_statistics[STATS_LCG_IDX_LEARNED_LBD_SUM] += lbd
+        # the clause of a nogood of the decisions, such as the nogood of a solution, is the only record that the search
+        # found the solution: the reduction must never delete it, else the search finds the solution again
+        if pending_conflict[CONFLICT_KIND] == CONFLICT_DECISIONS:
+            lbd = KEPT_CLAUSE_LBD
         pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
         if lit_nb == 0:
             return LEARN_NO_SOLUTION  # the empty clause: no solution is left
@@ -1309,7 +1369,7 @@ def learn_and_backjump(
         if lit_nb == 1:
             store_unit(unit_lits, store_top, learned[0, LIT_VAR_SIDE], learned[0, LIT_VALUE])
         else:
-            new_clause = store_clause(clause_lits, clause_start, store_top, learned, lit_nb)
+            new_clause = store_clause(clause_lits, clause_start, clause_lbd, store_top, learned, lit_nb, lbd)
         lcg_statistics[STATS_LCG_IDX_BACKJUMP_LEVEL_NB] += choicepoint_top[0] - assertion_level
         backjump(
             statistics,
