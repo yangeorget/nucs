@@ -1358,8 +1358,10 @@ def learn_and_backjump(
         lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] += 1
         lcg_statistics[STATS_LCG_IDX_LEARNED_LIT_NB] += lit_nb
         lcg_statistics[STATS_LCG_IDX_LEARNED_LBD_SUM] += lbd
-        # the clause of a nogood of the decisions, such as the nogood of a solution, is the only record that the search
-        # found the solution: the reduction must never delete it, else the search finds the solution again
+        # the clause of a nogood of the solution is the only record that the search found the solution: the reduction
+        # must never delete it, else the search finds the solution again. The test keeps the clause of each nogood of
+        # the decisions: also of a dead end, where no search claims a variable, and of an analysis with no asserting
+        # clause. The constraints imply these clauses, but they are rare.
         if pending_conflict[CONFLICT_KIND] == CONFLICT_DECISIONS:
             lbd = KEPT_CLAUSE_LBD
         pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
