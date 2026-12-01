@@ -1319,6 +1319,32 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
 
     Thus step 15 continues with the element group, then `GCC`, `MAX_EQ` and `MUL_EQ`; lifting of the linear
     explanations comes after, with a measurement on community and spot5.
+    *Done, the element group* (2026-12-01): `explain_element`, in `element_l_eq_propagator.py`, explains
+    `ELEMENT_L_EQ`, `ELEMENT_L_EQ_C` and `ELEMENT_EQ` (5.3) from the bounds that the call read. An index j of the range
+    of i is cut when l_j and v have no common value: `[l_j >= v_max + 1]` and `[v <= v_max]`, or `[l_j <= v_min - 1]`
+    and `[v >= v_min]`; for a constant list, only the literal of v, at the weakest value that all the cut indices
+    allow. A bound of i: the bound of i that the cut starts from, and why each index that is cut is cut. A bound w of
+    v: the bounds of i, and for each index of the range, `[l_j >= w]` (or `<=`), or why the index is cut. A bound of
+    l_j: `[i >= j]`, `[i <= j]` and the bound of v. A failure: the bounds of i, and why each index is cut. The bounds
+    `i >= 0` and `i <= n - 1` need no literal: the constraint implies them. `ELEMENT_L_EQ` can fix i and then write
+    l_j in the same call; then the bounds that it read do not fix i, and the explanation falls back to the naive one.
+    The `_ALLDIFFERENT` variants keep the naive explanation.
+    *Check:* the brute-force test on each sub-box (with values of i outside the list) and the rows of each rule. Eight
+    mutants fail them. The brute-force test found two errors of the first draft: the bounds of i were inverted for a
+    literal of i, and the marker "no literal of v" (`v_min - 1`) was a value that a constant list can need.
+    *Trap:* the explain function of a module that imports an inline helper keeps the old helper in the Numba cache
+    when only the module of the helper changes. Clear the cache (`rm -rf .numba/cache`) after a change of a helper.
+    *Measure* (30 s for each run, LCG, annotated and `-f`, against 2a053474, alternate order):
+
+    | instance | length, annotated | length, `-f` | result |
+    |---|---|---|---|
+    | tdtsp | 80 to 72 | 104 to 60 | annotated: **the optimum in 4.4 s** (37,999 choices), not proved before; `-f`: proved in 18.9 s instead of 28.5 s |
+    | sdn-chain | 531 to 456 | 644 to 119 | `-f`: **the optimum in 2.9 s**, no solution before |
+    | surface-based-tsp | 107 to 75 | 95 to 78 | 3.75x and 2.60x the choices per second; `-f`: 8,910 instead of 10,126 |
+    | orthorio | 300 to 186 | 258 to 192 | about the same choices per second; no solution in both |
+    | mcm | 147 to 149 | 76 to 99 | no change: the element group gives 12% of its literals |
+
+    On tdtsp, the annotated search of `LcgSolver` is now faster than `BacktrackSolver` (10.4 s and 2.1M choices).
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
