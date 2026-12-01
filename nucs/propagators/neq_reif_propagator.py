@@ -21,7 +21,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import explain_reified_eq
+from nucs.propagators.eq_reif_propagator import explain_reified_eq
 
 
 def get_complexity_neq_reif(n: int, parameters: NDArray) -> int:
