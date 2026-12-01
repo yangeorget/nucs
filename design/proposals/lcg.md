@@ -1273,7 +1273,7 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     community (`EQ_REIF` 2%, for 97% of the explanations), 99% on spot5 and 97% on kitchen: one explanation of a
     linear objective has thousands of literals. Thus the linear group comes next, and the order of the rest of the
     table must come from the literals, not from the explanations.
-    *Done, the linear group* (2026-12-02): `explain_linear`, in `linear_leq_c_propagator.py`, explains `LINEAR_LEQ_C`,
+    *Done, the linear group* (2026-12-01): `explain_linear`, in `linear_leq_c_propagator.py`, explains `LINEAR_LEQ_C`,
     `LINEAR_GEQ_C`, `LINEAR_EQ_C`, `SUM_LEQ_C`, `SUM_GEQ_C`, `SUM_EQ_C` and `SUM_EQ` with the rule of 5.2, one bound
     of each other term, without lifting. A `LINEAR_TERMS_*` constant tells how to read the factors and the constant.
     For an equality, the side that bounds the variable in the direction of the literal gives the explanation; for a

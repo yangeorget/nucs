@@ -76,6 +76,20 @@ class TestLinearLeqC(PropagatorTest):
             ),
             # a term with a zero factor has no literal
             ([(0, 9), (0, 9), (1, 5)], [1, 0, 1, 3], (0, DOMAIN_MAX, 2), [(2, DOMAIN_MIN, 1)]),
+            # a literal on a term with no factor: no side bounds it, so the naive explanation
+            (
+                [(0, 9), (0, 9), (1, 5)],
+                [1, 0, 1, 3],
+                (1, DOMAIN_MIN, 1),
+                [
+                    (0, DOMAIN_MIN, 0),
+                    (0, DOMAIN_MAX, 9),
+                    (1, DOMAIN_MIN, 0),
+                    (1, DOMAIN_MAX, 9),
+                    (2, DOMAIN_MIN, 1),
+                    (2, DOMAIN_MAX, 5),
+                ],
+            ),
         ],
     )
     def test_explain(
