@@ -1254,6 +1254,25 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     `RELATION`, `LINEAR_NEQ_C` and the rest of the table. Each function has its own brute-force test and its own
     measurement of the clause length. The count of explained rows from step 12 can change the order: a propagator that
     runs often but seldom sets a literal that the analysis visits gains little from an exact explanation.
+    *Done, the reified comparisons* (2026-12-01): `explain_eq_c_reif`, `explain_neq_c_reif`, `explain_eq_reif`,
+    `explain_neq_reif` and `explain_leq_c_reif`, with one to five literals (5.1). Each half reification uses the
+    function of its full reification, because it makes a part of the same inferences. The helpers
+    `explain_reified_eq_c` and `explain_reified_eq`, in the modules of `EQ_C_REIF` and `EQ_REIF`, take the literal
+    of b that means the equality, so `NEQ` is `EQ` with b inverted and imports the helper. `LEQ_C_IMP` is `b -> x <= y + c`, not the `b -> x <= c` of
+    5.1.
+    *Check:* `PropagatorTest.assert_explanations_against_brute_force` calls the propagator on each sub-box of a small
+    root box, also on those where b is 0 (the one sub-box of `assert_sound_against_brute_force` always fixes b to 1),
+    and checks each explanation against the solutions of the root box. `assert_explain` holds each rule to its rows,
+    so an explanation that is too long fails too. Seven mutants (a literal dropped, a literal too weak) fail both.
+    *Measure* (30 s for each run, LCG, annotated and `-f`, against 07fdf8f1, alternate order): on sdn-chain
+    (annotated), 107,717 choices and 737 conflicts instead of 735,761 and 3,049, and the optimum in 0.6 s instead of
+    3.2 s (mean LBD 20 instead of 40). Elsewhere, the mean clause length almost does not change (community 4,816 to
+    4,803; spot5 597 to 597; kitchen 242 to 242), and on rect-euler it goes from 35 to 60, on a different tree.
+    *Finding:* the count of explanations of step 12 does not give the right order. A temporary counter of the
+    literals of the explanations, for each algorithm, shows that `LINEAR_EQ_C` gives 97% of the literals on
+    community (`EQ_REIF` 2%, for 97% of the explanations), 99% on spot5 and 97% on kitchen: one explanation of a
+    linear objective has thousands of literals. Thus the linear group comes next, and the order of the rest of the
+    table must come from the literals, not from the explanations.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)

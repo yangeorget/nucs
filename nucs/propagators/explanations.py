@@ -76,3 +76,28 @@ def explain_naive(domains: NDArray, parameters: NDArray, var_idx: int, side: int
         out[row | 1, EXPLAIN_SIDE] = DOMAIN_MAX
         out[row | 1, EXPLAIN_VALUE] = domains[idx, DOMAIN_MAX]
     return len(domains) << 1
+
+
+@njit(cache=True, inline="always")
+def write_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -> int:
+    """
+    Writes one literal of an explanation.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the row to write
+    :type row: int
+    :param var_idx: the variable of the literal, as an index into the variables of the propagator
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: the next row
+    :rtype: int
+    """
+    out[row, EXPLAIN_VAR_IDX] = var_idx
+    out[row, EXPLAIN_SIDE] = side
+    out[row, EXPLAIN_VALUE] = value
+    return row + 1
