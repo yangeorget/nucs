@@ -1,7 +1,7 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 13 and step 21 of 7.0
-> are done.
+> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14 and step 21 of 7.0
+> are done. Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14).
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -671,6 +671,9 @@ documents best:
 | 8 | `EQ_C_REIF`, `LEQ_C_REIF`, `NEQ_C_IMP` | 0.39 together | orthorio, saeling | trivial |
 | 9 | `MUL_EQ`, `GCC` | 0.31 together | mcm, gcc-benchmark | fallback first |
 
+The counters of gate 1 changed this order (step 14 of 7.0): `EQ_REIF` joins the first group, and `MUL_EQ` comes
+after the linear group. Step 15 gives the order that the work follows.
+
 ### 5.1 Reified and half-reified comparisons with a constant
 
 These are the most called propagators in the 7 problems, and their explanations have one or two literals.
@@ -1213,15 +1216,44 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     400 seeds of a sweep; the debug mode alone does not find it, because it checks the explanations and the trail, not
     the clauses.
 14. **Gate 1** (7.1).
+    *Done* (2026-12-01, at 618248c2): the 16 medium instances, 120 s, four arms in the order `BacktrackSolver`, LCG,
+    LCG `-f`, `BacktrackSolver` `-f`, after a run that warms the Numba cache. The files are
+    `results_medium_nucs_618248c2{,_lcg,_flcg,_f}.csv` and `stats_medium_nucs_618248c2{,_lcg,_flcg,_f}.json`.
+    *Node rate:* **fails**. The choices per second of LCG are 0.03 to 0.77 of those of `BacktrackSolver`, with a median
+    of about 0.2 (tdtsp 0.03, gbac 0.05, community 0.06, mcm 0.06).
+    *Trees, on the instances that both runs solve:* filters has the same tree (44 choices; 35 with `-f`). With `-f`,
+    LCG proves tdtsp in 149,694 choices instead of 2,450,315 (40 s instead of 85 s of wall time). In the annotated arm,
+    `BacktrackSolver` proves tdtsp and atp-stage2, and LCG does not.
+    *sdn-chain* (the question of 7.1): in the annotated arm, LCG proves the optimum 12 in 6.5 s (735,761 choices, 3,049
+    conflicts). `BacktrackSolver`, Gecode and Choco find no solution in 120 s; Chuffed with the annotations needs 80,212
+    nodes and 1,093 failures. Thus the naive explanations give a smaller tree on sdn-chain. The conflicts are 2.8 times
+    those of Chuffed, so the two levels of an `EQ` decision (question 3 of 8.2) show no problem. With `-f`, LCG does
+    not solve sdn-chain.
+    *Best objective, on the other instances:* in the annotated arm, LCG is better on 2 (nside, sdn-chain), worse on 6,
+    and the same on 8. With `-f`, LCG is better on 7 (atp-stage2, community, gbac, kitchen, saeling, surface-based-tsp,
+    tdtsp), worse on 4 (mcm, nside, rect-euler, spot5 by 0.5%), and the same on 5. On surface-based-tsp, LCG `-f`
+    finds 9,250, the first solution of NuCS on this instance. The restarts help LCG: a new path lets the clauses apply
+    again, while the annotated order goes down the same path.
+    *Cause of the low node rate:* the learned clauses are long. The mean length is 4,818 literals on community (97% of
+    the explanations from `EQ_REIF`), 4,078 on nside (34,734 with `-f`; `MUL_EQ` first), 925 on gbac, 620 on
+    sdn-chain, and 597 on spot5 with a mean LBD of 573: such a clause is almost the nogood of the decisions, it seldom
+    propagates, and its backjump goes back one level. The clauses are shorter than 100 literals on atp-stage2,
+    filters, gcc-benchmark, rect-euler, saeling and tdtsp.
+    *Decision* (Yan, 2026-12-01): stage 2 starts, because exact explanations make the clauses shorter, and the long
+    clauses are the cause of the low node rate. Step 15 uses the order that the counters of the gate give.
+    *Trap:* on tdtsp with `-f`, `SOLVER_ELAPSED_TIME_MS` is much less than the wall time in both solvers (29 s for
+    85 s; 3.8 s for 40 s), as in the `-f` run of September. Use the wall time there.
 
 #### Phase 3 — Exact explanations (stage 2)
 
-15. **Write one `explain` function for each line of the Part 5 table, in its order.** First `EQ_C_IMP` and
-    `LEQ_C_IMP`. Then the linear group, with both bounds of each term for `LINEAR_EQ_C` (5.2). Then `REGULAR`
-    (measure the fallback on nonogram first), `LINEAR_NEQ_C` and the rest of the table. Each function has its own
-    brute-force test and its own measurement of the clause length. The count of explained rows from step 12 can
-    change the order: a propagator that runs often but seldom sets a literal that the analysis visits gains little
-    from an exact explanation.
+15. **Write one `explain` function for each propagator, in the order that gate 1 gives.** First the reified
+    comparisons: `EQ_C_IMP`, `LEQ_C_IMP`, `EQ_C_REIF`, `LEQ_C_REIF`, `NEQ_C_IMP`, and `EQ_REIF` (not in the Part 5
+    table: 97% of the explanations of community). Then the linear group, with both bounds of each term for
+    `LINEAR_EQ_C` (5.2): `LINEAR_EQ_C` is among the three propagators that explain the most on 13 of the 16 instances.
+    Then `MUL_EQ` (nside, mcm, gbac). Then `REGULAR` (measure the fallback on nonogram first), `ELEMENT_L_EQ`,
+    `RELATION`, `LINEAR_NEQ_C` and the rest of the table. Each function has its own brute-force test and its own
+    measurement of the clause length. The count of explained rows from step 12 can change the order: a propagator that
+    runs often but seldom sets a literal that the analysis visits gains little from an exact explanation.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
