@@ -99,6 +99,7 @@ from nucs.propagators.div_c_eq_propagator import (
 from nucs.propagators.dummy_propagator import compute_domains_dummy, get_complexity_dummy, get_triggers_dummy
 from nucs.propagators.element_eq_propagator import (
     compute_domains_element_eq,
+    explain_element_eq,
     get_complexity_element_eq,
     get_triggers_element_eq,
 )
@@ -116,12 +117,14 @@ from nucs.propagators.element_l_eq_c_alldifferent_propagator import (
 )
 from nucs.propagators.element_l_eq_c_propagator import (
     compute_domains_element_l_eq_c,
+    explain_element_l_eq_c,
     get_complexity_element_l_eq_c,
     get_state_element_l_eq_c,
     get_triggers_element_l_eq_c,
 )
 from nucs.propagators.element_l_eq_propagator import (
     compute_domains_element_l_eq,
+    explain_element_l_eq,
     get_complexity_element_l_eq,
     get_state_element_l_eq,
     get_triggers_element_l_eq,
@@ -714,13 +717,16 @@ ALG_DISJUNCTIVE = register_propagator(
 )
 ALG_DIV_C_EQ = register_propagator(get_triggers_div_c_eq, get_complexity_div_c_eq, compute_domains_div_c_eq)
 ALG_DUMMY = register_propagator(get_triggers_dummy, get_complexity_dummy, compute_domains_dummy)
-ALG_ELEMENT_EQ = register_propagator(get_triggers_element_eq, get_complexity_element_eq, compute_domains_element_eq)
+ALG_ELEMENT_EQ = register_propagator(
+    get_triggers_element_eq, get_complexity_element_eq, compute_domains_element_eq, explain_fct=explain_element_eq
+)
 ALG_ELEMENT_L_EQ = register_propagator(
     get_triggers_element_l_eq,
     get_complexity_element_l_eq,
     compute_domains_element_l_eq,
     get_state_fct=get_state_element_l_eq,
     reports_changes=True,
+    explain_fct=explain_element_l_eq,
 )
 ALG_ELEMENT_L_EQ_ALLDIFFERENT = register_propagator(
     get_triggers_element_l_eq_alldifferent,
@@ -735,6 +741,7 @@ ALG_ELEMENT_L_EQ_C = register_propagator(
     compute_domains_element_l_eq_c,
     get_state_fct=get_state_element_l_eq_c,
     reports_changes=True,
+    explain_fct=explain_element_l_eq_c,
 )
 ALG_ELEMENT_L_EQ_C_ALLDIFFERENT = register_propagator(
     get_triggers_element_l_eq_c_alldifferent,

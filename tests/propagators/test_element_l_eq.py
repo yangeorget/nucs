@@ -15,7 +15,7 @@ import random
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.element_l_eq_propagator import compute_domains_element_l_eq
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
@@ -61,3 +61,82 @@ class TestElementLEq(PropagatorTest):
                 [],
                 is_solution,
             )
+
+    @pytest.mark.parametrize("root", [[(0, 2), (0, 2), (-1, 2), (0, 3)], [(0, 1), (1, 3), (0, 1), (0, 3), (0, 2)]])
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]]) -> None:
+        # i also takes values outside the list, which the propagator cuts first
+        self.assert_explanations_against_brute_force(
+            compute_domains_element_l_eq,
+            root,
+            [],
+            lambda point: 0 <= point[-2] < len(point) - 2 and point[point[-2]] == point[-1],
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # i >= 1: l0 has no common value with v
+            (
+                [(5, 6), (0, 3), (0, 3), (0, 2), (0, 3)],
+                [],
+                (3, DOMAIN_MIN, 1),
+                [(0, DOMAIN_MIN, 4), (4, DOMAIN_MAX, 3)],
+            ),
+            # i <= 1: l2 has no common value with v
+            (
+                [(0, 9), (0, 9), (0, 1), (0, 2), (3, 9)],
+                [],
+                (3, DOMAIN_MAX, 1),
+                [(2, DOMAIN_MAX, 2), (4, DOMAIN_MIN, 3)],
+            ),
+            # v >= 2: the elements of the range of i are at least 2
+            (
+                [(0, 9), (2, 5), (3, 7), (1, 2), (0, 9)],
+                [],
+                (4, DOMAIN_MIN, 2),
+                [(1, DOMAIN_MIN, 2), (2, DOMAIN_MIN, 2), (3, DOMAIN_MIN, 1)],
+            ),
+            # l1 >= 2: i is 1, and v >= 2
+            (
+                [(0, 9), (0, 9), (0, 9), (1, 1), (2, 4)],
+                [],
+                (1, DOMAIN_MIN, 2),
+                [(3, DOMAIN_MIN, 1), (3, DOMAIN_MAX, 1), (4, DOMAIN_MIN, 2)],
+            ),
+            # a failure: no element of the range of i meets v
+            (
+                [(5, 6), (7, 8), (0, 9), (0, 1), (0, 3)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 4), (1, DOMAIN_MIN, 4), (4, DOMAIN_MAX, 3), (3, DOMAIN_MAX, 1)],
+            ),
+            # a failure: i is above the list
+            ([(0, 9), (0, 9), (0, 9), (3, 5), (0, 9)], [], (-1, DOMAIN_MIN, 0), [(3, DOMAIN_MIN, 3)]),
+            # the call fixes i to 1, then writes l1: the bounds that it read do not fix i, so the naive explanation
+            (
+                [(5, 6), (0, 9), (0, 9), (0, 1), (2, 4)],
+                [],
+                (1, DOMAIN_MIN, 2),
+                [
+                    (0, DOMAIN_MIN, 5),
+                    (0, DOMAIN_MAX, 6),
+                    (1, DOMAIN_MIN, 0),
+                    (1, DOMAIN_MAX, 9),
+                    (2, DOMAIN_MIN, 0),
+                    (2, DOMAIN_MAX, 9),
+                    (3, DOMAIN_MIN, 0),
+                    (3, DOMAIN_MAX, 1),
+                    (4, DOMAIN_MIN, 2),
+                    (4, DOMAIN_MAX, 4),
+                ],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_element_l_eq, domains, parameters, literal, expected_rows)

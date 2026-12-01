@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.element_l_eq_propagator import explain_element
 
 
 def get_complexity_element_eq(n: int, parameters: NDArray) -> int:
@@ -110,3 +111,27 @@ def compute_domains_element_eq(domains: NDArray, parameters: NDArray, prop_state
     if i[DOMAIN_MIN] == i[DOMAIN_MAX]:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
+
+
+@njit(cache=True)
+def explain_element_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of l[i] = v, where l is a list of constants and i and v are variables.
+
+    :param domains: the bounds that the call read: i, then v
+    :type domains: NDArray
+    :param parameters: the list l
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return explain_element(domains, parameters, True, False, var_idx, side, value, out)
