@@ -1258,8 +1258,8 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     `explain_neq_reif` and `explain_leq_c_reif`, with one to five literals (5.1). Each half reification uses the
     function of its full reification, because it makes a part of the same inferences. The helpers
     `explain_reified_eq_c` and `explain_reified_eq`, in the modules of `EQ_C_REIF` and `EQ_REIF`, take the literal
-    of b that means the equality, so `NEQ` is `EQ` with b inverted and imports the helper. `LEQ_C_IMP` is `b -> x <= y + c`, not the `b -> x <= c` of
-    5.1.
+    of b that means the equality, so `NEQ` is `EQ` with b inverted and imports the helper. `LEQ_C_IMP` is
+    `b -> x <= y + c`, not the `b -> x <= c` of 5.1.
     *Check:* `PropagatorTest.assert_explanations_against_brute_force` calls the propagator on each sub-box of a small
     root box, also on those where b is 0 (the one sub-box of `assert_sound_against_brute_force` always fixes b to 1),
     and checks each explanation against the solutions of the root box. `assert_explain` holds each rule to its rows,
@@ -1273,6 +1273,52 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     community (`EQ_REIF` 2%, for 97% of the explanations), 99% on spot5 and 97% on kitchen: one explanation of a
     linear objective has thousands of literals. Thus the linear group comes next, and the order of the rest of the
     table must come from the literals, not from the explanations.
+    *Done, the linear group* (2026-12-02): `explain_linear`, in `linear_leq_c_propagator.py`, explains `LINEAR_LEQ_C`,
+    `LINEAR_GEQ_C`, `LINEAR_EQ_C`, `SUM_LEQ_C`, `SUM_GEQ_C`, `SUM_EQ_C` and `SUM_EQ` with the rule of 5.2, one bound
+    of each other term, without lifting. A `LINEAR_TERMS_*` constant tells how to read the factors and the constant.
+    For an equality, the side that bounds the variable in the direction of the literal gives the explanation; for a
+    failure, the side that the bounds violate. For the loop of `LINEAR_EQ_C`, the design gave two options; this is a
+    third one: the function computes the bound that the side gives from the bounds that the call read, and uses the
+    one-bound rule only when this bound forces the literal (or when the side fails). Else the loop used a bound that
+    the call changed, and the function falls back to the naive explanation. On the small boxes of the tests, with
+    factors 2 and 3, 17% of the explanations of `LINEAR_EQ_C` fall back.
+    *Check:* the brute-force test on each sub-box and the rows of each rule, for the seven propagators. Seven mutants
+    fail them, also the one that removes the fallback. A first version of the test was not run at all: its methods
+    were added below a module function of the test file, so they were nested in that function. Count the collected
+    tests after a change of this kind.
+    *Measure* (30 s for each run, LCG, annotated and `-f`, against 663d5681, alternate order), the mean clause length,
+    then the choices per second:
+
+    | instance | length, annotated | length, `-f` | choices per second |
+    |---|---|---|---|
+    | kitchen | 242 to 33 | 280 to 39 | 1.67x, 1.50x |
+    | community | 4,803 to 2,471 | 4,622 to 2,285 | 2.09x, 2.01x |
+    | gbac | 924 to 409 | 937 to 420 | 1.23x, 1.55x |
+    | atp-stage2 | 26 to 20 | 28 to 20 | **13.2x**, 3.01x |
+    | saeling | 26 to 25 | 94 to 42 | 0.23x, 1.28x |
+    | rect-euler | 60 to 48 | 60 to 42 | 0.81x, 1.82x |
+    | tdtsp | 96 to 80 | 135 to 104 | 1.05x, 1.14x |
+    | spot5 | 598 to 590 | 304 to 278 | 1.52x, 1.48x |
+
+    atp-stage2 (annotated) reaches 7,986,771 instead of 8,063,950 (the optimum is 7,985,080); tdtsp `-f` proves its
+    optimum in 29 s; saeling (annotated) finds a solution (187), which no annotated LCG run found before; community
+    is better in both arms. On saeling, the lower node rate of the annotated arm comes with the first solution: the
+    search is probably in another part of the tree. On spot5, the length does not change and the LBD (575) is almost the
+    length: its clauses are almost the nogoods of the decisions.
+    *The order after the linear group* (the temporary counter of the literals, 20 s, the 16 medium instances, both
+    arms). The propagator that gives the most literals, by instance:
+
+    | propagator | instances, share of the literals |
+    |---|---|
+    | `ELEMENT_L_EQ`, `ELEMENT_L_EQ_C`, `ELEMENT_EQ` | surface-based-tsp 93-97%, tdtsp 66-74%, orthorio 65-70%, sdn-chain `-f` 99%, mcm 12% |
+    | `GCC` | gcc-benchmark 95-99%, mcm 34-35% |
+    | `MAX_EQ` | nside `-f` 96% (1,771 literals for each clause), filters 21-28%, rect-euler `-f` 18%, gbac 4-5% |
+    | `MUL_EQ` | mcm 24-35%, gbac 4-7% |
+    | `LINEAR_EQ_C`, an objective | community 95-96%, spot5 98-99%, kitchen 88-89%, gbac 52-66%: only lifting (5.2) can make these explanations shorter |
+    | `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `ALLDIFFERENT` | gbac 23-32%; nonogram 100%; atp-stage2 15-44%; orthorio 21-25% |
+
+    Thus step 15 continues with the element group, then `GCC`, `MAX_EQ` and `MUL_EQ`; lifting of the linear
+    explanations comes after, with a measurement on community and spot5.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)

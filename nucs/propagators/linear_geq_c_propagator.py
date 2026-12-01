@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.linear_leq_c_propagator import LINEAR_RELATION_GEQ, LINEAR_TERMS_FACTORS, explain_linear
 
 
 def get_complexity_linear_geq_c(n: int, parameters: NDArray) -> int:
@@ -145,3 +146,29 @@ def compute_domains_linear_geq_c(domains: NDArray, parameters: NDArray, prop_sta
     if not changed:
         prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
     return PROP_CONSISTENCY
+
+
+@njit(cache=True)
+def explain_linear_geq_c(
+    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, of sum(a_i * x_i) >= c.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the factors a_i, then c
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return explain_linear(domains, parameters, LINEAR_TERMS_FACTORS, LINEAR_RELATION_GEQ, var_idx, side, value, out)
