@@ -15,7 +15,7 @@ import random
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.sum_eq_propagator import compute_domains_sum_eq
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
@@ -54,3 +54,29 @@ class TestSumEq(PropagatorTest):
             n = rng.randint(2, 4)
             bounds = random_bounds(rng, n - 1, -2, 3) + random_bounds(rng, 1, -3, 6)
             self.assert_sound_against_brute_force(compute_domains_sum_eq, bounds, [], lambda p: sum(p[:-1]) == p[-1])
+
+    @pytest.mark.parametrize("z_bounds", [(0, 4), (1, 3), (2, 6)])
+    def test_explanations_against_brute_force(self, z_bounds: tuple[int, int]) -> None:
+        self.assert_explanations_against_brute_force(
+            compute_domains_sum_eq, [(0, 2), (-1, 2), z_bounds], [], lambda point: point[0] + point[1] == point[2]
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # the minimum of the sum z
+            ([(1, 3), (2, 4), (0, 9)], [], (2, DOMAIN_MIN, 3), [(0, DOMAIN_MIN, 1), (1, DOMAIN_MIN, 2)]),
+            # the maximum of the sum z
+            ([(1, 3), (2, 4), (0, 9)], [], (2, DOMAIN_MAX, 7), [(0, DOMAIN_MAX, 3), (1, DOMAIN_MAX, 4)]),
+            # the maximum of a term x
+            ([(0, 9), (2, 4), (0, 5)], [], (0, DOMAIN_MAX, 3), [(1, DOMAIN_MIN, 2), (2, DOMAIN_MAX, 5)]),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_sum_eq, domains, parameters, literal, expected_rows)

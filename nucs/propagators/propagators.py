@@ -197,18 +197,21 @@ from nucs.propagators.lexleq_propagator import (
 )
 from nucs.propagators.linear_eq_c_propagator import (
     compute_domains_linear_eq_c,
+    explain_linear_eq_c,
     get_complexity_linear_eq_c,
     get_state_linear_eq_c,
     get_triggers_linear_eq_c,
 )
 from nucs.propagators.linear_geq_c_propagator import (
     compute_domains_linear_geq_c,
+    explain_linear_geq_c,
     get_complexity_linear_geq_c,
     get_state_linear_geq_c,
     get_triggers_linear_geq_c,
 )
 from nucs.propagators.linear_leq_c_propagator import (
     compute_domains_linear_leq_c,
+    explain_linear_leq_c,
     get_complexity_linear_leq_c,
     get_state_linear_leq_c,
     get_triggers_linear_leq_c,
@@ -299,24 +302,28 @@ from nucs.propagators.subcircuit_propagator import (
 )
 from nucs.propagators.sum_eq_c_propagator import (
     compute_domains_sum_eq_c,
+    explain_sum_eq_c,
     get_complexity_sum_eq_c,
     get_state_sum_eq_c,
     get_triggers_sum_eq_c,
 )
 from nucs.propagators.sum_eq_propagator import (
     compute_domains_sum_eq,
+    explain_sum_eq,
     get_complexity_sum_eq,
     get_state_sum_eq,
     get_triggers_sum_eq,
 )
 from nucs.propagators.sum_geq_c_propagator import (
     compute_domains_sum_geq_c,
+    explain_sum_geq_c,
     get_complexity_sum_geq_c,
     get_state_sum_geq_c,
     get_triggers_sum_geq_c,
 )
 from nucs.propagators.sum_leq_c_propagator import (
     compute_domains_sum_leq_c,
+    explain_sum_leq_c,
     get_complexity_sum_leq_c,
     get_state_sum_leq_c,
     get_triggers_sum_leq_c,
@@ -617,6 +624,7 @@ ALG_LINEAR_EQ_C = register_propagator(
     compute_domains_linear_eq_c,
     get_state_fct=get_state_linear_eq_c,
     reports_changes=True,
+    explain_fct=explain_linear_eq_c,
 )
 ALG_LINEAR_GEQ_C = register_propagator(
     get_triggers_linear_geq_c,
@@ -624,6 +632,7 @@ ALG_LINEAR_GEQ_C = register_propagator(
     compute_domains_linear_geq_c,
     get_state_fct=get_state_linear_geq_c,
     reports_changes=True,
+    explain_fct=explain_linear_geq_c,
 )
 ALG_LINEAR_LEQ_C = register_propagator(
     get_triggers_linear_leq_c,
@@ -631,6 +640,7 @@ ALG_LINEAR_LEQ_C = register_propagator(
     compute_domains_linear_leq_c,
     get_state_fct=get_state_linear_leq_c,
     reports_changes=True,
+    explain_fct=explain_linear_leq_c,
 )
 ALG_LINEAR_NEQ_C = register_propagator(
     get_triggers_linear_neq_c,
@@ -842,6 +852,7 @@ ALG_SUM_EQ = register_propagator(
     compute_domains_sum_eq,
     get_state_fct=get_state_sum_eq,
     reports_changes=True,
+    explain_fct=explain_sum_eq,
 )
 ALG_SUM_EQ_C = register_propagator(
     get_triggers_sum_eq_c,
@@ -849,6 +860,7 @@ ALG_SUM_EQ_C = register_propagator(
     compute_domains_sum_eq_c,
     get_state_fct=get_state_sum_eq_c,
     reports_changes=True,
+    explain_fct=explain_sum_eq_c,
 )
 ALG_SUM_GEQ_C = register_propagator(
     get_triggers_sum_geq_c,
@@ -856,6 +868,7 @@ ALG_SUM_GEQ_C = register_propagator(
     compute_domains_sum_geq_c,
     get_state_fct=get_state_sum_geq_c,
     reports_changes=True,
+    explain_fct=explain_sum_geq_c,
 )
 ALG_SUM_LEQ_C = register_propagator(
     get_triggers_sum_leq_c,
@@ -863,6 +876,7 @@ ALG_SUM_LEQ_C = register_propagator(
     compute_domains_sum_leq_c,
     get_state_fct=get_state_sum_leq_c,
     reports_changes=True,
+    explain_fct=explain_sum_leq_c,
 )
 ALG_VALUE_PRECEDE = register_propagator(
     get_triggers_value_precede, get_complexity_value_precede, compute_domains_value_precede
