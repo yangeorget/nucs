@@ -17,7 +17,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   no explain function does not change. The reified and half-reified comparisons (`eq_c_reif`, `eq_c_imp`,
   `neq_c_reif`, `neq_c_imp`, `eq_reif`, `eq_imp`, `neq_reif`, `neq_imp`, `leq_c_reif`, `leq_c_imp`) have exact
   explanations, of one to five literals. The linear propagators (`linear_leq_c`, `linear_geq_c`, `linear_eq_c`,
-  `sum_leq_c`, `sum_geq_c`, `sum_eq_c`, `sum_eq`) explain a bound with one bound of each other term.
+  `sum_leq_c`, `sum_geq_c`, `sum_eq_c`, `sum_eq`) explain a bound with one bound of each other term, except when the
+  loop inside a call of `linear_eq_c` used a bound that the call changed: then the explanation has all the bounds.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc

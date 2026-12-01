@@ -281,8 +281,8 @@ def explain_linear(
             return explain_naive(domains, parameters, var_idx, side, value, out)
         factor = sign * linear_factor(parameters, terms, var_idx, n)
         slack = linear_slack(domains, parameters, terms, sign, var_idx)
-        # factor * x <= slack
-        if (factor > 0 and slack // factor > value) or (factor < 0 and -(slack // -factor) < value):
+        # factor * x <= slack; a term with no factor is bounded by no side
+        if factor == 0 or (factor > 0 and slack // factor > value) or (factor < 0 and -(slack // -factor) < value):
             return explain_naive(domains, parameters, var_idx, side, value, out)
     else:
         if relation != LINEAR_RELATION_GEQ and linear_slack(domains, parameters, terms, 1, -1) < 0:
