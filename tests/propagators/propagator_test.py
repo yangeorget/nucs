@@ -322,6 +322,87 @@ class PropagatorTest:
             if idempotent or status != PROP_CONSISTENCY or np.array_equal(previous, domains):
                 return
 
+    def assert_explanations_against_brute_force(
+        self,
+        compute_domains_fct: Callable,
+        root_bounds: list[tuple[int, int]],
+        parameters: list[int],
+        is_solution: Callable[[tuple[int, ...]], bool],
+    ) -> None:
+        """
+        Calls a propagator on each sub-box of a root box, and checks the explanations of each call against the
+        solutions of the root box (design/proposals/lcg.md, 7.2).
+
+        An explanation that is too short lets a solution of the root box in, outside the box of the call. The
+        sub-box check of assert_sound_against_brute_force sees only one sub-box; this check sees all of them, also
+        those where a Boolean is 0.
+
+        :param compute_domains_fct: the compute_domains function under test
+        :type compute_domains_fct: Callable
+        :param root_bounds: the root box, small enough to enumerate its sub-boxes
+        :type root_bounds: list[tuple[int, int]]
+        :param parameters: the propagator parameters
+        :type parameters: list[int]
+        :param is_solution: whether a point of the root box satisfies the constraint
+        :type is_solution: Callable[[tuple[int, ...]], bool]
+        """
+        root = np.array(root_bounds, dtype=np.int32)
+        parameters_arr = np.array(parameters, dtype=np.int32)
+        solutions = [
+            point for point in itertools.product(*[range(lo, hi + 1) for lo, hi in root_bounds]) if is_solution(point)
+        ]
+        explain_fct = _get_explain_fct(compute_domains_fct)
+        idempotent = _is_idempotent(compute_domains_fct)
+        intervals = [
+            [(lo, hi) for lo in range(root_lo, root_hi + 1) for hi in range(lo, root_hi + 1)]
+            for root_lo, root_hi in root_bounds
+        ]
+        for sub_box in itertools.product(*intervals):
+            domains = np.array(sub_box, dtype=np.int32)
+            trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
+            state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
+            report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+            while True:
+                previous = domains.copy()
+                status = self._call(compute_domains_fct, domains, parameters_arr, state, report_idx)
+                _assert_explanations(explain_fct, parameters_arr, root, previous, domains, status, solutions)
+                if idempotent or status != PROP_CONSISTENCY or np.array_equal(previous, domains):
+                    break
+
+    @staticmethod
+    def assert_explain(
+        compute_domains_fct: Callable,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        """
+        Holds the explanation of one literal, or of a failure, to the rows that a rule of the explain function gives.
+
+        The brute-force checks find an explanation that is too short; this check finds one that is too long, such as
+        the naive explanation.
+
+        :param compute_domains_fct: the compute_domains function of the propagator
+        :type compute_domains_fct: Callable
+        :param domains: the bounds that the call read
+        :type domains: list[tuple[int, int]]
+        :param parameters: the propagator parameters
+        :type parameters: list[int]
+        :param literal: the literal to explain, as (var_idx, side, value), with var_idx -1 for a failure
+        :type literal: tuple[int, int, int]
+        :param expected_rows: the expected rows (var_idx, side, value), in any order
+        :type expected_rows: list[tuple[int, int, int]]
+        """
+        domains_arr = np.array(domains, dtype=np.int32)
+        out = np.zeros((2 * len(domains), 3), dtype=np.int32)
+        var_idx, side, value = literal
+        row_nb = _get_explain_fct(compute_domains_fct)(
+            domains_arr, np.array(parameters, dtype=np.int32), var_idx, side, value, out
+        )
+        rows = out[:row_nb, [EXPLAIN_VAR_IDX, EXPLAIN_SIDE, EXPLAIN_VALUE]].tolist()
+        assert sorted(map(tuple, rows)) == sorted(expected_rows), f"{literal} in {domains}: {rows}"
+
 
 def random_bounds(rng: random.Random, k: int, lo: int, hi: int) -> list[tuple[int, int]]:
     """

@@ -21,6 +21,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.explanations import explain_reified_eq
 
 
 def get_complexity_eq_reif(n: int, parameters: NDArray) -> int:
@@ -121,3 +122,27 @@ def compute_domains_eq_reif(domains: NDArray, parameters: NDArray, prop_state: N
         b[:] = 1 if x[DOMAIN_MIN] == y[DOMAIN_MIN] else 0
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
+
+
+@njit(cache=True)
+def explain_eq_reif(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of b <-> x = y, and of b -> x = y, whose inferences are a part of these.
+
+    :param domains: the bounds of b, x and y when the call read them
+    :type domains: NDArray
+    :param parameters: unused
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, 0 for b, 1 for x, 2 for y, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return explain_reified_eq(domains, True, var_idx, side, value, out)

@@ -76,3 +76,137 @@ def explain_naive(domains: NDArray, parameters: NDArray, var_idx: int, side: int
         out[row | 1, EXPLAIN_SIDE] = DOMAIN_MAX
         out[row | 1, EXPLAIN_VALUE] = domains[idx, DOMAIN_MAX]
     return len(domains) << 1
+
+
+@njit(cache=True, inline="always")
+def write_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -> int:
+    """
+    Writes one literal of an explanation.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the row to write
+    :type row: int
+    :param var_idx: the variable of the literal, as an index into the variables of the propagator
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: the next row
+    :rtype: int
+    """
+    out[row, EXPLAIN_VAR_IDX] = var_idx
+    out[row, EXPLAIN_SIDE] = side
+    out[row, EXPLAIN_VALUE] = value
+    return row + 1
+
+
+@njit(cache=True, inline="always")
+def explain_reified_eq_c(domains: NDArray, c: int, b_true_means_eq: bool, var_idx: int, side: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of a reification of x = c or x != c for a constant c (design/proposals/lcg.md,
+    5.1): b <-> x = c, b <-> x != c, and their half reifications, whose inferences are a part of these.
+
+    The domains are b, then x. When b means x = c, the call fixes x to c, or fails on an x without c. When b means
+    x != c, the call moves the bound of x that is c, or fails on x = c. When b is free, the call fixes b.
+
+    :param domains: the bounds of b and x when the call read them
+    :type domains: NDArray
+    :param c: the constant
+    :type c: int
+    :param b_true_means_eq: True when b = 1 means x = c, False when b = 1 means x != c
+    :type b_true_means_eq: bool
+    :param var_idx: the variable of the literal, 0 for b, 1 for x, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    # the literals of b that mean x = c and x != c
+    eq_side = DOMAIN_MIN if b_true_means_eq else DOMAIN_MAX
+    eq_value = 1 if b_true_means_eq else 0
+    neq_side = DOMAIN_MAX if b_true_means_eq else DOMAIN_MIN
+    b_means_eq = domains[0, eq_side] == eq_value
+    if var_idx == 1:
+        if b_means_eq:
+            return write_literal(out, 0, 0, eq_side, eq_value)
+        # the bound of x that moved was c
+        row = write_literal(out, 0, 0, neq_side, 1 - eq_value)
+        return write_literal(out, row, 1, side, c)
+    if (var_idx < 0 and b_means_eq) or (var_idx == 0 and side == neq_side):
+        # x has no c
+        row = write_literal(out, 0, 0, eq_side, eq_value) if var_idx < 0 else 0
+        if domains[1, DOMAIN_MIN] > c:
+            return write_literal(out, row, 1, DOMAIN_MIN, c + 1)
+        return write_literal(out, row, 1, DOMAIN_MAX, c - 1)
+    # x is c
+    row = write_literal(out, 0, 0, neq_side, 1 - eq_value) if var_idx < 0 else 0
+    row = write_literal(out, row, 1, DOMAIN_MIN, c)
+    return write_literal(out, row, 1, DOMAIN_MAX, c)
+
+
+@njit(cache=True, inline="always")
+def explain_reified_eq(
+    domains: NDArray, b_true_means_eq: bool, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, of a reification of x = y or x != y (design/proposals/lcg.md, 5.1): b <-> x = y,
+    b <-> x != y, and their half reifications, whose inferences are a part of these.
+
+    The domains are b, x, then y. When b means x = y, the call narrows x and y to their intersection, or fails on
+    two disjoint domains. When b means x != y, the call moves the bound of one variable that is the value of the
+    other, fixed variable, or fails on two variables fixed to the same value. When b is free, the call fixes b.
+
+    :param domains: the bounds of b, x and y when the call read them
+    :type domains: NDArray
+    :param b_true_means_eq: True when b = 1 means x = y, False when b = 1 means x != y
+    :type b_true_means_eq: bool
+    :param var_idx: the variable of the literal, 0 for b, 1 for x, 2 for y, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    # the literals of b that mean x = y and x != y
+    eq_side = DOMAIN_MIN if b_true_means_eq else DOMAIN_MAX
+    eq_value = 1 if b_true_means_eq else 0
+    neq_side = DOMAIN_MAX if b_true_means_eq else DOMAIN_MIN
+    b_means_eq = domains[0, eq_side] == eq_value
+    if var_idx > 0:
+        other = 3 - var_idx
+        if b_means_eq:
+            row = write_literal(out, 0, 0, eq_side, eq_value)
+            return write_literal(out, row, other, side, value)
+        # the bound that moved was the value of the other variable
+        fixed = value - 1 if side == DOMAIN_MIN else value + 1
+        row = write_literal(out, 0, 0, neq_side, 1 - eq_value)
+        row = write_literal(out, row, other, DOMAIN_MIN, fixed)
+        row = write_literal(out, row, other, DOMAIN_MAX, fixed)
+        return write_literal(out, row, var_idx, side, fixed)
+    if (var_idx < 0 and b_means_eq) or (var_idx == 0 and side == neq_side):
+        # x and y are disjoint
+        row = write_literal(out, 0, 0, eq_side, eq_value) if var_idx < 0 else 0
+        if domains[1, DOMAIN_MAX] < domains[2, DOMAIN_MIN]:
+            row = write_literal(out, row, 1, DOMAIN_MAX, domains[1, DOMAIN_MAX])
+            return write_literal(out, row, 2, DOMAIN_MIN, domains[1, DOMAIN_MAX] + 1)
+        row = write_literal(out, row, 2, DOMAIN_MAX, domains[2, DOMAIN_MAX])
+        return write_literal(out, row, 1, DOMAIN_MIN, domains[2, DOMAIN_MAX] + 1)
+    # x and y are fixed to the same value
+    fixed = domains[1, DOMAIN_MIN]
+    row = write_literal(out, 0, 0, neq_side, 1 - eq_value) if var_idx < 0 else 0
+    row = write_literal(out, row, 1, DOMAIN_MIN, fixed)
+    row = write_literal(out, row, 1, DOMAIN_MAX, fixed)
+    row = write_literal(out, row, 2, DOMAIN_MIN, fixed)
+    return write_literal(out, row, 2, DOMAIN_MAX, fixed)

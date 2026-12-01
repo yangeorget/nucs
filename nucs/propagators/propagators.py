@@ -133,6 +133,7 @@ from nucs.propagators.eq_c_imp_propagator import (
 )
 from nucs.propagators.eq_c_reif_propagator import (
     compute_domains_eq_c_reif,
+    explain_eq_c_reif,
     get_complexity_eq_c_reif,
     get_triggers_eq_c_reif,
 )
@@ -144,6 +145,7 @@ from nucs.propagators.eq_imp_propagator import (
 from nucs.propagators.eq_propagator import compute_domains_eq, get_complexity_eq, get_triggers_eq
 from nucs.propagators.eq_reif_propagator import (
     compute_domains_eq_reif,
+    explain_eq_reif,
     get_complexity_eq_reif,
     get_triggers_eq_reif,
 )
@@ -183,6 +185,7 @@ from nucs.propagators.leq_c_propagator import (
 )
 from nucs.propagators.leq_c_reif_propagator import (
     compute_domains_leq_c_reif,
+    explain_leq_c_reif,
     get_complexity_leq_c_reif,
     get_triggers_leq_c_reif,
 )
@@ -248,6 +251,7 @@ from nucs.propagators.neq_c_imp_propagator import (
 )
 from nucs.propagators.neq_c_reif_propagator import (
     compute_domains_neq_c_reif,
+    explain_neq_c_reif,
     get_complexity_neq_c_reif,
     get_triggers_neq_c_reif,
 )
@@ -259,6 +263,7 @@ from nucs.propagators.neq_imp_propagator import (
 from nucs.propagators.neq_propagator import compute_domains_neq, get_complexity_neq, get_triggers_neq
 from nucs.propagators.neq_reif_propagator import (
     compute_domains_neq_reif,
+    explain_neq_reif,
     get_complexity_neq_reif,
     get_triggers_neq_reif,
 )
@@ -729,10 +734,20 @@ ALG_ELEMENT_L_EQ_C_ALLDIFFERENT = register_propagator(
     reports_changes=True,
 )
 ALG_EQ = register_propagator(get_triggers_eq, get_complexity_eq, compute_domains_eq)
-ALG_EQ_C_IMP = register_propagator(get_triggers_eq_c_imp, get_complexity_eq_c_imp, compute_domains_eq_c_imp)
-ALG_EQ_C_REIF = register_propagator(get_triggers_eq_c_reif, get_complexity_eq_c_reif, compute_domains_eq_c_reif)
-ALG_EQ_IMP = register_propagator(get_triggers_eq_imp, get_complexity_eq_imp, compute_domains_eq_imp)
-ALG_EQ_REIF = register_propagator(get_triggers_eq_reif, get_complexity_eq_reif, compute_domains_eq_reif)
+# A half reification makes a part of the inferences of its full reification: the explain function of the full
+# reification also explains it (EQ_C_IMP here, and EQ_IMP, LEQ_C_IMP, NEQ_C_IMP and NEQ_IMP below).
+ALG_EQ_C_IMP = register_propagator(
+    get_triggers_eq_c_imp, get_complexity_eq_c_imp, compute_domains_eq_c_imp, explain_fct=explain_eq_c_reif
+)
+ALG_EQ_C_REIF = register_propagator(
+    get_triggers_eq_c_reif, get_complexity_eq_c_reif, compute_domains_eq_c_reif, explain_fct=explain_eq_c_reif
+)
+ALG_EQ_IMP = register_propagator(
+    get_triggers_eq_imp, get_complexity_eq_imp, compute_domains_eq_imp, explain_fct=explain_eq_reif
+)
+ALG_EQ_REIF = register_propagator(
+    get_triggers_eq_reif, get_complexity_eq_reif, compute_domains_eq_reif, explain_fct=explain_eq_reif
+)
 ALG_GCC = register_propagator(
     get_triggers_gcc,
     get_complexity_gcc,
@@ -754,8 +769,12 @@ ALG_INVERSE = register_propagator(
     reports_changes=True,
 )
 ALG_LEQ_C = register_propagator(get_triggers_leq_c, get_complexity_leq_c, compute_domains_leq_c)
-ALG_LEQ_C_IMP = register_propagator(get_triggers_leq_c_imp, get_complexity_leq_c_imp, compute_domains_leq_c_imp)
-ALG_LEQ_C_REIF = register_propagator(get_triggers_leq_c_reif, get_complexity_leq_c_reif, compute_domains_leq_c_reif)
+ALG_LEQ_C_IMP = register_propagator(
+    get_triggers_leq_c_imp, get_complexity_leq_c_imp, compute_domains_leq_c_imp, explain_fct=explain_leq_c_reif
+)
+ALG_LEQ_C_REIF = register_propagator(
+    get_triggers_leq_c_reif, get_complexity_leq_c_reif, compute_domains_leq_c_reif, explain_fct=explain_leq_c_reif
+)
 ALG_LEXLEQ = register_propagator(
     get_triggers_lexleq,
     get_complexity_lexleq,
@@ -773,10 +792,18 @@ ALG_MOD_EQ = register_propagator(get_triggers_mod_eq, get_complexity_mod_eq, com
 ALG_MUL_C_EQ = register_propagator(get_triggers_mul_c_eq, get_complexity_mul_c_eq, compute_domains_mul_c_eq)
 ALG_MUL_EQ = register_propagator(get_triggers_mul_eq, get_complexity_mul_eq, compute_domains_mul_eq)
 ALG_NEQ = register_propagator(get_triggers_neq, get_complexity_neq, compute_domains_neq)
-ALG_NEQ_IMP = register_propagator(get_triggers_neq_imp, get_complexity_neq_imp, compute_domains_neq_imp)
-ALG_NEQ_C_IMP = register_propagator(get_triggers_neq_c_imp, get_complexity_neq_c_imp, compute_domains_neq_c_imp)
-ALG_NEQ_C_REIF = register_propagator(get_triggers_neq_c_reif, get_complexity_neq_c_reif, compute_domains_neq_c_reif)
-ALG_NEQ_REIF = register_propagator(get_triggers_neq_reif, get_complexity_neq_reif, compute_domains_neq_reif)
+ALG_NEQ_IMP = register_propagator(
+    get_triggers_neq_imp, get_complexity_neq_imp, compute_domains_neq_imp, explain_fct=explain_neq_reif
+)
+ALG_NEQ_C_IMP = register_propagator(
+    get_triggers_neq_c_imp, get_complexity_neq_c_imp, compute_domains_neq_c_imp, explain_fct=explain_neq_c_reif
+)
+ALG_NEQ_C_REIF = register_propagator(
+    get_triggers_neq_c_reif, get_complexity_neq_c_reif, compute_domains_neq_c_reif, explain_fct=explain_neq_c_reif
+)
+ALG_NEQ_REIF = register_propagator(
+    get_triggers_neq_reif, get_complexity_neq_reif, compute_domains_neq_reif, explain_fct=explain_neq_reif
+)
 ALG_NVALUE = register_propagator(
     get_triggers_nvalue,
     get_complexity_nvalue,

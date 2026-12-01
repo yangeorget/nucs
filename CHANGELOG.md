@@ -14,12 +14,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   propagator set a bound, or failed, with the signature `SIGN_EXPLAIN` (`nucs.propagators.propagators`). Only
   `LcgSolver` (lazy clause generation) uses it. The default, `explain_naive`
   (`nucs.propagators.explanations`), is correct for each sound propagator, so a propagator that is registered with
-  no explain function does not change.
+  no explain function does not change. The reified and half-reified comparisons (`eq_c_reif`, `eq_c_imp`,
+  `neq_c_reif`, `neq_c_imp`, `eq_reif`, `eq_imp`, `neq_reif`, `neq_imp`, `leq_c_reif`, `leq_c_imp`) have exact
+  explanations, of one to five literals.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
-  (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: its explanations are naive, so it is
-  slower than the default.
+  (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
+  it is slower than the default.
 - **Three options for the examples: `--last-conflict`, `--restart` and `--time-limit`.**
   - `--last-conflict` / `--no-last-conflict` turns last-conflict reasoning on or off. Without it, each example keeps
     its own default: on for `alphanumeric`, `cryptarithmetic`, `employee_scheduling`, `magic_sequence`,
