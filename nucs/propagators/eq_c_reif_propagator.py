@@ -104,7 +104,7 @@ def explain_eq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side:
     """
     Explains a literal, or a failure, of b <-> x = c, and of b -> x = c, whose inferences are a part of these.
 
-    :param domains: the bounds of b, x when the call read them
+    :param domains: the bounds of b and x when the call read them
     :type domains: NDArray
     :param parameters: c is the first parameter
     :type parameters: NDArray

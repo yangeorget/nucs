@@ -310,6 +310,31 @@ class PropagatorTest:
                     domains[i, DOMAIN_MAX] -= 1
                 else:
                     domains[i, DOMAIN_MIN] += 1
+        self._assert_explanations_in_box(compute_domains_fct, root, domains, parameters, solutions)
+
+    def _assert_explanations_in_box(
+        self,
+        compute_domains_fct: Callable,
+        root: np.ndarray,
+        domains: np.ndarray,
+        parameters: np.ndarray,
+        solutions: list[tuple[int, ...]],
+    ) -> None:
+        """
+        Calls a propagator on a box, from a fresh state block and to its fixpoint when it is not idempotent, and checks
+        the explanations of each call against the solutions of the root box.
+
+        :param compute_domains_fct: the compute_domains function under test
+        :type compute_domains_fct: Callable
+        :param root: the root box, the root bounds of the explanations
+        :type root: np.ndarray
+        :param domains: the box of the first call, inside the root box; the calls narrow it
+        :type domains: np.ndarray
+        :param parameters: the propagator parameters
+        :type parameters: np.ndarray
+        :param solutions: the solutions inside the root box
+        :type solutions: list[tuple[int, ...]]
+        """
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters.tolist())
         state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
         report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
@@ -351,23 +376,13 @@ class PropagatorTest:
         solutions = [
             point for point in itertools.product(*[range(lo, hi + 1) for lo, hi in root_bounds]) if is_solution(point)
         ]
-        explain_fct = _get_explain_fct(compute_domains_fct)
-        idempotent = _is_idempotent(compute_domains_fct)
         intervals = [
             [(lo, hi) for lo in range(root_lo, root_hi + 1) for hi in range(lo, root_hi + 1)]
             for root_lo, root_hi in root_bounds
         ]
         for sub_box in itertools.product(*intervals):
             domains = np.array(sub_box, dtype=np.int32)
-            trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
-            state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
-            report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
-            while True:
-                previous = domains.copy()
-                status = self._call(compute_domains_fct, domains, parameters_arr, state, report_idx)
-                _assert_explanations(explain_fct, parameters_arr, root, previous, domains, status, solutions)
-                if idempotent or status != PROP_CONSISTENCY or np.array_equal(previous, domains):
-                    break
+            self._assert_explanations_in_box(compute_domains_fct, root, domains, parameters_arr, solutions)
 
     @staticmethod
     def assert_explain(
