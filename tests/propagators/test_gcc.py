@@ -192,6 +192,15 @@ class TestGCC(PropagatorTest):
                 (2, DOMAIN_MIN, 2),
                 [(2, DOMAIN_MIN, 0), (0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, 0), (1, DOMAIN_MAX, 1)],
             ),
+            # the mirror: x0 and x1 fill the values 2 and 3, so x2 <= 1
+            (
+                [(2, 3), (2, 3), (0, 3)],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1],
+                (2, DOMAIN_MAX, 1),
+                [(2, DOMAIN_MAX, 3), (0, DOMAIN_MIN, 2), (0, DOMAIN_MAX, 3), (1, DOMAIN_MIN, 2), (1, DOMAIN_MAX, 3)],
+            ),
+            # the mirror: the value 0 needs 2 variables, and x2 cannot take it, so x0 <= 0
+            ([(0, 3), (0, 1), (2, 3)], [0, 2, 0, 0, 0, 3, 3, 3, 3], (0, DOMAIN_MAX, 0), [(2, DOMAIN_MIN, 1)]),
             # a capacity of 0: x0 >= 1 needs only the bound of x0
             ([(0, 3), (1, 3), (1, 3)], [0, 0, 0, 0, 0, 0, 1, 1, 1], (0, DOMAIN_MIN, 1), [(0, DOMAIN_MIN, 0)]),
             # the lower capacities: the value 3 needs 2 variables, and x2 cannot take it, so x0 >= 3

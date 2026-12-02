@@ -727,15 +727,18 @@ def skip_zero_capacities(domains: NDArray, parameters: NDArray, m: int) -> int:
 
 
 @njit(cache=True, inline="always")
-def gcc_capacity(parameters: NDArray, m: int, value: int, upper: bool) -> int:
+def gcc_capacity(parameters: NDArray, m: int, n: int, value: int, upper: bool) -> int:
     """
     Returns the lower, or upper, capacity of a value. A value outside the values of the constraint has the lower
-    capacity 0 and no upper capacity, so the explanations stay correct for any such value.
+    capacity 0 and the upper capacity n, which no variable can fill, so the explanations stay correct for any such
+    value.
 
     :param parameters: the first value, then the m lower capacities, then the m upper capacities
     :type parameters: NDArray
     :param m: the number of values
     :type m: int
+    :param n: the number of variables
+    :type n: int
     :param value: the value
     :type value: int
     :param upper: True for the upper capacity, False for the lower one
@@ -747,7 +750,7 @@ def gcc_capacity(parameters: NDArray, m: int, value: int, upper: bool) -> int:
     first_value = int(parameters[0])
     if first_value <= value < first_value + m:
         return int(parameters[1 + m + value - first_value] if upper else parameters[1 + value - first_value])
-    return 1 << 40 if upper else 0
+    return n if upper else 0
 
 
 @njit(cache=True, inline="always")
@@ -843,7 +846,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
     - the lower capacities: at most the lower capacity of [a, b] minus 1 other variables can take a value in [a, b],
       so x takes a value in [a, b]; for [x >= v], the interval is [v, b];
     - a failure: the naive explanation. An interval that has too many variables inside, or too few that can reach
-      it, explains a failure too, but it measured worse: the search of the interval costs O(m * m) on mcm (512 values),
+      it, explains a failure too, but it measured worse: the search of the interval costs O(m * (n + m)) on mcm (512 values),
       and on gcc-benchmark its explanations gave longer clauses than the naive ones, whose root bounds the solver
       drops.
 
@@ -866,6 +869,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
     :return: the number of rows written in out
     :rtype: int
     """
+    n = len(domains)
     m = (len(parameters) - 1) >> 1
     first_value = int(parameters[0])
     last_value = first_value + m - 1
@@ -882,9 +886,12 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
             # the upper capacities: x takes no value in [a, value - 1], for the largest a <= x_min that shows it
             up = 0
             for a in range(value - 1, x_min, -1):
-                up += gcc_capacity(parameters, m, a, True)
+                up += gcc_capacity(parameters, m, n, a, True)
             for a in range(x_min, max(first_value, span_lo) - 1, -1):
-                up += gcc_capacity(parameters, m, a, True)
+                up += gcc_capacity(parameters, m, n, a, True)
+                if up >= n:
+                    # the n - 1 other variables cannot fill a larger interval either
+                    break
                 row = gcc_explain_full(domains, var_idx, a, value - 1, up, 1, out)
                 if row >= 0:
                     # row 0 is the bound of x that puts x in front of the interval
@@ -893,16 +900,18 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
             # the lower capacities: x takes a value in [value, b]
             low = 0
             for b in range(value, min(last_value, span_hi) + 1):
-                low += gcc_capacity(parameters, m, b, False)
+                low += gcc_capacity(parameters, m, n, b, False)
                 row = gcc_explain_short(domains, var_idx, value, b, low, 0, out)
                 if row >= 0:
                     return row
         else:
             up = 0
             for b in range(value + 1, x_max):
-                up += gcc_capacity(parameters, m, b, True)
+                up += gcc_capacity(parameters, m, n, b, True)
             for b in range(x_max, min(last_value, span_hi) + 1):
-                up += gcc_capacity(parameters, m, b, True)
+                up += gcc_capacity(parameters, m, n, b, True)
+                if up >= n:
+                    break
                 row = gcc_explain_full(domains, var_idx, value + 1, b, up, 1, out)
                 if row >= 0:
                     # row 0 is the bound of x that puts x in front of the interval
@@ -910,7 +919,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
                     return row
             low = 0
             for a in range(value, max(first_value, span_lo) - 1, -1):
-                low += gcc_capacity(parameters, m, a, False)
+                low += gcc_capacity(parameters, m, n, a, False)
                 row = gcc_explain_short(domains, var_idx, a, value, low, 0, out)
                 if row >= 0:
                     return row
