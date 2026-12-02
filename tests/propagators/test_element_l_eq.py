@@ -110,6 +110,17 @@ class TestElementLEq(PropagatorTest):
                 (-1, DOMAIN_MIN, 0),
                 [(0, DOMAIN_MIN, 4), (1, DOMAIN_MIN, 4), (4, DOMAIN_MAX, 3), (3, DOMAIN_MAX, 1)],
             ),
+            # l0 >= 2: i is 0, and the constraint implies i >= 0
+            (
+                [(0, 9), (0, 9), (0, 9), (0, 0), (2, 4)],
+                [],
+                (0, DOMAIN_MIN, 2),
+                [(3, DOMAIN_MAX, 0), (4, DOMAIN_MIN, 2)],
+            ),
+            # a failure: i is below the list, with the weakest literal
+            ([(0, 9), (0, 9), (0, 9), (-5, -3), (0, 9)], [], (-1, DOMAIN_MIN, 0), [(3, DOMAIN_MAX, -1)]),
+            # a failure: i is above the list, with the weakest literal
+            ([(0, 9), (0, 9), (0, 9), (4, 5), (0, 9)], [], (-1, DOMAIN_MIN, 0), [(3, DOMAIN_MIN, 3)]),
             # a failure: i is above the list
             ([(0, 9), (0, 9), (0, 9), (3, 5), (0, 9)], [], (-1, DOMAIN_MIN, 0), [(3, DOMAIN_MIN, 3)]),
             # the call fixes i to 1, then writes l1: the bounds that it read do not fix i, so the naive explanation

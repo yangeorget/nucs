@@ -330,8 +330,8 @@ def explain_element(
         if hi < lo:
             # no index of the list in the range of i
             if i_max < 0:
-                return write_literal(out, 0, i_pos, DOMAIN_MAX, i_max)
-            return write_literal(out, 0, i_pos, DOMAIN_MIN, i_min)
+                return write_literal(out, 0, i_pos, DOMAIN_MAX, -1)
+            return write_literal(out, 0, i_pos, DOMAIN_MIN, m)
         cut_lo, cut_hi = lo, hi
     elif var_idx == v_pos:
         cut_lo, cut_hi = 1, 0
@@ -352,8 +352,11 @@ def explain_element(
             return explain_naive(domains, parameters, var_idx, side, value, out)
         if (side == DOMAIN_MIN and value > v_min) or (side == DOMAIN_MAX and value < v_max):
             return explain_naive(domains, parameters, var_idx, side, value, out)
-        row = write_literal(out, row, i_pos, DOMAIN_MIN, var_idx)
-        row = write_literal(out, row, i_pos, DOMAIN_MAX, var_idx)
+        # the constraint implies i >= 0 and i <= m - 1
+        if var_idx > 0:
+            row = write_literal(out, row, i_pos, DOMAIN_MIN, var_idx)
+        if var_idx < m - 1:
+            row = write_literal(out, row, i_pos, DOMAIN_MAX, var_idx)
         if not v_constant:
             row = write_literal(out, row, v_pos, side, value)
         return row

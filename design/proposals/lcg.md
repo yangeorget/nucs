@@ -1326,9 +1326,10 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     allow. A bound of i: the bound of i that the cut starts from, and why each index that is cut is cut. A bound w of
     v: the bounds of i, and for each index of the range, `[l_j >= w]` (or `<=`), or why the index is cut. A bound of
     l_j: `[i >= j]`, `[i <= j]` and the bound of v. A failure: the bounds of i, and why each index is cut. The bounds
-    `i >= 0` and `i <= n - 1` need no literal: the constraint implies them. `ELEMENT_L_EQ` can fix i and then write
-    l_j in the same call; then the bounds that it read do not fix i, and the explanation falls back to the naive one.
-    The `_ALLDIFFERENT` variants keep the naive explanation.
+    `i >= 0` and `i <= n - 1` need no literal: the constraint implies them; a range of i outside the list fails with
+    `[i <= -1]` or `[i >= n]`. `ELEMENT_L_EQ` and `ELEMENT_L_EQ_C` can fix i and then write l_j in the same call; then
+    the bounds that the call read do not fix i, and the explanation falls back to the naive one. The `_ALLDIFFERENT`
+    variants keep the naive explanation.
     *Check:* the brute-force test on each sub-box (with values of i outside the list) and the rows of each rule. Eight
     mutants fail them. The brute-force test found two errors of the first draft: the bounds of i were inverted for a
     literal of i, and the marker "no literal of v" (`v_min - 1`) was a value that a constant list can need.
