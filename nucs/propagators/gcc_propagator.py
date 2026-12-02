@@ -13,6 +13,7 @@
 import math
 from collections.abc import Sequence
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -833,6 +834,70 @@ def gcc_explain_short(domains: NDArray, x: int, a: int, b: int, needed: int, row
 
 
 @njit(cache=True)
+def gcc_failing_interval(domains: NDArray, parameters: NDArray, m: int) -> int:
+    """
+    Finds the interval [a, b] of values with the shortest explanation of a failure, in O(m * (n + m)): an interval
+    with more variables inside than its upper capacity (2 literals for each of its upper capacity plus 1 variables),
+    or with fewer variables that can take one of its values than its lower capacity (1 literal for each variable
+    that cannot).
+
+    For each a, the variables whose minimum is at least a are counted by their maximum, so that one sweep over b
+    counts the variables inside [a, b]. The variables that cannot reach [a, b] are those with a maximum below a and
+    those with a minimum above b, counted once by value.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the first value, then the m lower capacities, then the m upper capacities
+    :type parameters: NDArray
+    :param m: the number of values
+    :type m: int
+
+    :return: (a - first value) * m + (b - first value), or -1 when the bounds inside the values show no such interval
+    :rtype: int
+    """
+    first_value = int(parameters[0])
+    n = len(domains)
+    # counts[0]: the variables of the current a by their maximum; counts[1, v]: the maximums below the value v;
+    # counts[2, v]: the minimums above the value v
+    counts = np.zeros((3, m + 1), dtype=np.int64)
+    for y in range(n):
+        y_min = int(domains[y, DOMAIN_MIN]) - first_value
+        y_max = int(domains[y, DOMAIN_MAX]) - first_value
+        if y_min < 0 or y_max >= m:
+            return -1
+        counts[1, y_max + 1] += 1
+        counts[2, y_min] += 1
+    for v in range(1, m + 1):
+        counts[1, v] += counts[1, v - 1]
+    for v in range(m - 2, -1, -1):
+        counts[2, v] += counts[2, v + 1]
+    for v in range(m - 1):
+        counts[2, v] = counts[2, v + 1]
+    counts[2, m - 1] = 0
+    best = -1
+    best_cost = 2 * n + 1
+    for a in range(m):
+        counts[0, :] = 0
+        for y in range(n):
+            if int(domains[y, DOMAIN_MIN]) - first_value >= a:
+                counts[0, int(domains[y, DOMAIN_MAX]) - first_value] += 1
+        inside = 0
+        up = 0
+        low = 0
+        for b in range(a, m):
+            inside += counts[0, b]
+            up += int(parameters[1 + m + b])
+            low += int(parameters[1 + b])
+            if inside > up and 2 * (up + 1) < best_cost:
+                best = a * m + b
+                best_cost = 2 * (up + 1)
+            if n - counts[1, a] - counts[2, b] < low and counts[1, a] + counts[2, b] < best_cost:
+                best = a * m + b
+                best_cost = counts[1, a] + counts[2, b]
+    return best
+
+
+@njit(cache=True)
 def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
     Explains a literal, or a failure, of the global cardinality constraint (design/proposals/lcg.md, 5.3), from one
@@ -907,16 +972,22 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
                 if row >= 0:
                     return row
     else:
-        for a in range(first_value, last_value + 1):
+        interval = gcc_failing_interval(domains, parameters, m)
+        if interval >= 0:
+            a = first_value + interval // m
+            b = first_value + interval % m
             up = 0
             low = 0
-            for b in range(a, last_value + 1):
-                up += gcc_capacity(parameters, m, b, True)
-                low += gcc_capacity(parameters, m, b, False)
-                row = gcc_explain_full(domains, -1, a, b, up + 1, 0, out)
-                if row >= 0:
-                    return row
-                row = gcc_explain_short(domains, -1, a, b, low, 0, out)
-                if row >= 0:
-                    return row
+            for v in range(a, b + 1):
+                up += gcc_capacity(parameters, m, v, True)
+                low += gcc_capacity(parameters, m, v, False)
+            # the cheaper of the two reasons, as gcc_failing_interval chose it
+            short = gcc_explain_short(domains, -1, a, b, low, 0, out)
+            if short >= 0 and short < 2 * (up + 1):
+                return short
+            row = gcc_explain_full(domains, -1, a, b, up + 1, 0, out)
+            if row >= 0:
+                return row
+            if short >= 0:
+                return gcc_explain_short(domains, -1, a, b, low, 0, out)
     return explain_naive(domains, parameters, var_idx, side, value, out)

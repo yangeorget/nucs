@@ -210,6 +210,20 @@ class TestGCC(PropagatorTest):
                     (2, DOMAIN_MAX, 1),
                 ],
             ),
+            # a failure: [0, 0] is full but not too full, [1, 2] has three variables for a capacity of 2
+            (
+                [(0, 0), (1, 2), (1, 2), (1, 2)],
+                [0, 0, 0, 0, 1, 1, 1],
+                (-1, DOMAIN_MIN, 0),
+                [
+                    (1, DOMAIN_MIN, 1),
+                    (1, DOMAIN_MAX, 2),
+                    (2, DOMAIN_MIN, 1),
+                    (2, DOMAIN_MAX, 2),
+                    (3, DOMAIN_MIN, 1),
+                    (3, DOMAIN_MAX, 2),
+                ],
+            ),
             # a failure of the lower capacities: the value 1 needs 2 variables, and only x2 can take it
             ([(0, 0), (0, 0), (0, 1)], [0, 0, 2, 3, 3], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 0), (1, DOMAIN_MAX, 0)]),
         ],
