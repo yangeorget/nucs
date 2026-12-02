@@ -1384,8 +1384,8 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     widened when the propagator, run on the box, still forces the literal (or fails). The bounds that are left are the
     explanation, and no one of them can be removed. The propagator is the test, so its loop inside a call needs no
     special case, and no explanation falls back to the naive one. For three variables, this costs six more calls of
-    the propagator: about 0.3 microseconds more than the naive explanation, with one allocation for each explanation
-    (three for each test made it 0.6).
+    the propagator: about 0.3 microseconds more than the naive explanation, with three allocations for each
+    explanation (three for each of the seven tests made it 0.6).
     *Check:* the brute-force test on each sub-box of three root boxes (0 inside and outside the factors) and the rows
     of four cases; six mutants fail them.
     *Measure* (30 s for each run, against ca7b3a4b, alternate order): mcm `-f` finds a solution (12, the value of
