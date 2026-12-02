@@ -1365,6 +1365,20 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     *Measure* (30 s for each run, against 1e364e10, alternate order), the conflicts per second, then the mean clause
     length: gcc-benchmark 1.05x and 87 to 66 (annotated), 1.13x and 77 to 61 (`-f`); mcm 1.33x and 149 to 141
     (annotated), 0.92x and 99 to 81 (`-f`). No instance found a solution in either version.
+    *Done, `MAX_EQ`* (2026-12-02): `explain_extremum`, in `max_eq_propagator.py`, explains `MAX_EQ` (y = max(x_i))
+    from the bounds that the call read, and `MIN_EQ` through the negation of all the values. `[y >= w]`: one x_k with
+    `[x_k >= w]`. `[y <= w]`: `[x_i <= w]` for each i. The cap `[x_i <= w]`: `[y <= w]`. The only x_c that can reach
+    the minimum of y, `[x_c >= w]`: `[y >= v]` and `[x_i <= v - 1]` for each other i, with the smallest `v >= w` that
+    the bounds of the other x_i allow. A failure: an x_k above y (`[x_k >= y_max + 1]`, `[y <= y_max]`), or all the
+    x_i below y (`[x_i <= y_min - 1]`, `[y >= y_min]`). The propagator reads only the bounds of the start of the call:
+    on random boxes, no explanation of 12,038 falls back to the naive one.
+    *Check:* the brute-force test on each sub-box and the rows of each rule, for both propagators; eight mutants fail
+    them, also one that does not negate the values for `MIN_EQ`.
+    *Measure* (30 s for each run, against 43a2914e, alternate order): on nside `-f`, where `MAX_EQ` gave 96% of the
+    literals, the mean clause length goes from 1,800 to 72, at 1.17x the choices per second, and the objective from
+    2,531 to 2,658 (a maximum); annotated, 17 to 13 and 4,555 to 4,575. filters: 41 to 2 and 36 to 0.7, the same
+    optimum in the same time. rect-euler `-f`: 42 to 30, and 4,385 to 3,853 (a minimum). gbac and rect-euler
+    (annotated): about the same, `MAX_EQ` gives 3-5% of their literals.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
