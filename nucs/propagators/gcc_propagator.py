@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
 )
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm, path_max, path_min, path_set
+from nucs.propagators.explanations import explain_naive, write_literal
 
 
 def get_complexity_gcc(n: int, parameters: NDArray) -> int:
@@ -723,3 +724,199 @@ def skip_zero_capacities(domains: NDArray, parameters: NDArray, m: int) -> int:
             domains[i, DOMAIN_MAX] = hi
             moved = 1
     return moved
+
+
+@njit(cache=True, inline="always")
+def gcc_capacity(parameters: NDArray, m: int, value: int, upper: bool) -> int:
+    """
+    Returns the lower, or upper, capacity of a value. A value outside the values of the constraint has the lower
+    capacity 0 and no upper capacity, so the explanations stay correct for any such value.
+
+    :param parameters: the first value, then the m lower capacities, then the m upper capacities
+    :type parameters: NDArray
+    :param m: the number of values
+    :type m: int
+    :param value: the value
+    :type value: int
+    :param upper: True for the upper capacity, False for the lower one
+    :type upper: bool
+
+    :return: the capacity
+    :rtype: int
+    """
+    first_value = int(parameters[0])
+    if first_value <= value < first_value + m:
+        return int(parameters[1 + m + value - first_value] if upper else parameters[1 + value - first_value])
+    return 1 << 40 if upper else 0
+
+
+@njit(cache=True, inline="always")
+def gcc_explain_full(domains: NDArray, x: int, a: int, b: int, needed: int, row: int, out: NDArray) -> int:
+    """
+    Writes [y >= a] and [y <= b] for the first variables other than x whose domain is inside [a, b], when there are
+    at least needed of them: they fill the upper capacity of [a, b].
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param x: the variable to leave out, -1 for none
+    :type x: int
+    :param a: the first value of the interval
+    :type a: int
+    :param b: the last value of the interval
+    :type b: int
+    :param needed: the number of variables to write
+    :type needed: int
+    :param row: the next row of the explanation
+    :type row: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the next row, or -1 when there are fewer than needed such variables
+    :rtype: int
+    """
+    found = 0
+    for y in range(len(domains)):
+        if found == needed:
+            break
+        if y != x and domains[y, DOMAIN_MIN] >= a and domains[y, DOMAIN_MAX] <= b:
+            found += 1
+    if found < needed:
+        return -1
+    found = 0
+    for y in range(len(domains)):
+        if found == needed:
+            break
+        if y != x and domains[y, DOMAIN_MIN] >= a and domains[y, DOMAIN_MAX] <= b:
+            row = write_literal(out, row, y, DOMAIN_MIN, a)
+            row = write_literal(out, row, y, DOMAIN_MAX, b)
+            found += 1
+    return row
+
+
+@njit(cache=True, inline="always")
+def gcc_explain_short(domains: NDArray, x: int, a: int, b: int, needed: int, row: int, out: NDArray) -> int:
+    """
+    Writes, for each variable other than x that cannot take a value in [a, b], why it cannot, when at most needed - 1
+    other variables can: the lower capacity of [a, b] then needs x, or fails when x is -1.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param x: the variable to leave out, -1 for none
+    :type x: int
+    :param a: the first value of the interval
+    :type a: int
+    :param b: the last value of the interval
+    :type b: int
+    :param needed: the lower capacity of [a, b]
+    :type needed: int
+    :param row: the next row of the explanation
+    :type row: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the next row, or -1 when needed or more other variables can take a value in [a, b]
+    :rtype: int
+    """
+    reach = 0
+    for y in range(len(domains)):
+        if y != x and domains[y, DOMAIN_MIN] <= b and domains[y, DOMAIN_MAX] >= a:
+            reach += 1
+    if reach >= needed:
+        return -1
+    for y in range(len(domains)):
+        if y != x:
+            if domains[y, DOMAIN_MAX] < a:
+                row = write_literal(out, row, y, DOMAIN_MAX, a - 1)
+            elif domains[y, DOMAIN_MIN] > b:
+                row = write_literal(out, row, y, DOMAIN_MIN, b + 1)
+    return row
+
+
+@njit(cache=True)
+def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of the global cardinality constraint (design/proposals/lcg.md, 5.3), from one
+    interval [a, b] of values and the bounds that the call read:
+
+    - the upper capacities: the other variables whose domain is inside [a, b] fill its upper capacity, so x takes no
+      value in [a, b]; for [x >= v], the interval is [a, v - 1] with a <= x_min, and [x >= a] is in the explanation;
+    - the lower capacities: at most the lower capacity of [a, b] minus 1 other variables can take a value in [a, b],
+      so x takes a value in [a, b]; for [x >= v], the interval is [v, b];
+    - a failure: an interval that has more variables inside than its upper capacity, or fewer variables that can
+      reach it than its lower capacity.
+
+    The passes of one call can use a bound that an earlier pass changed: when no interval explains the literal from
+    the bounds that the call read, the explanation falls back to the naive one.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the first value, then the m lower capacities, then the m upper capacities
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    m = (len(parameters) - 1) >> 1
+    first_value = int(parameters[0])
+    last_value = first_value + m - 1
+    if var_idx >= 0:
+        x_min = int(domains[var_idx, DOMAIN_MIN])
+        x_max = int(domains[var_idx, DOMAIN_MAX])
+        if side == DOMAIN_MIN:
+            # the upper capacities: x takes no value in [a, value - 1], for the largest a <= x_min that shows it
+            up = 0
+            for a in range(value - 1, x_min, -1):
+                up += gcc_capacity(parameters, m, a, True)
+            for a in range(x_min, first_value - 1, -1):
+                up += gcc_capacity(parameters, m, a, True)
+                row = gcc_explain_full(domains, var_idx, a, value - 1, up, 1, out)
+                if row >= 0:
+                    # row 0 is the bound of x that puts x in front of the interval
+                    write_literal(out, 0, var_idx, DOMAIN_MIN, a)
+                    return row
+            # the lower capacities: x takes a value in [value, b]
+            low = 0
+            for b in range(value, last_value + 1):
+                low += gcc_capacity(parameters, m, b, False)
+                row = gcc_explain_short(domains, var_idx, value, b, low, 0, out)
+                if row >= 0:
+                    return row
+        else:
+            up = 0
+            for b in range(value + 1, x_max):
+                up += gcc_capacity(parameters, m, b, True)
+            for b in range(x_max, last_value + 1):
+                up += gcc_capacity(parameters, m, b, True)
+                row = gcc_explain_full(domains, var_idx, value + 1, b, up, 1, out)
+                if row >= 0:
+                    # row 0 is the bound of x that puts x in front of the interval
+                    write_literal(out, 0, var_idx, DOMAIN_MAX, b)
+                    return row
+            low = 0
+            for a in range(value, first_value - 1, -1):
+                low += gcc_capacity(parameters, m, a, False)
+                row = gcc_explain_short(domains, var_idx, a, value, low, 0, out)
+                if row >= 0:
+                    return row
+    else:
+        for a in range(first_value, last_value + 1):
+            up = 0
+            low = 0
+            for b in range(a, last_value + 1):
+                up += gcc_capacity(parameters, m, b, True)
+                low += gcc_capacity(parameters, m, b, False)
+                row = gcc_explain_full(domains, -1, a, b, up + 1, 0, out)
+                if row >= 0:
+                    return row
+                row = gcc_explain_short(domains, -1, a, b, low, 0, out)
+                if row >= 0:
+                    return row
+    return explain_naive(domains, parameters, var_idx, side, value, out)

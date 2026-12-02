@@ -16,7 +16,7 @@ import random
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT
 from nucs.problems.problem import Problem
 from nucs.propagators.alldifferent_propagator import SORT_MAX_N
 from nucs.propagators.gcc_propagator import compute_domains_gcc, get_state_gcc, is_vacuous_gcc
@@ -159,3 +159,66 @@ class TestGCC(PropagatorTest):
                 [first_value] + lows + ups,
                 is_solution,
             )
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            # an alldifferent: the upper capacities alone
+            ([(0, 2), (0, 2), (0, 2)], [0, 0, 0, 0, 1, 1, 1]),
+            # lower capacities that force the values 0 and 2
+            ([(0, 2), (0, 2), (0, 2)], [0, 1, 0, 1, 1, 2, 1]),
+            # a capacity of 0
+            ([(0, 2), (0, 2), (0, 2)], [0, 0, 1, 0, 2, 1, 0]),
+            # two values for four variables
+            ([(1, 2), (1, 2), (1, 2), (1, 2)], [1, 1, 2, 2, 2]),
+        ],
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        m = (len(parameters) - 1) >> 1
+        first_value = parameters[0]
+
+        def is_solution(point: tuple[int, ...]) -> bool:
+            return all(parameters[1 + j] <= point.count(first_value + j) <= parameters[1 + m + j] for j in range(m))
+
+        self.assert_explanations_against_brute_force(compute_domains_gcc, root, parameters, is_solution)
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # the upper capacities: x0 and x1 fill the values 0 and 1, so x2 >= 2
+            (
+                [(0, 1), (0, 1), (0, 3)],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1],
+                (2, DOMAIN_MIN, 2),
+                [(2, DOMAIN_MIN, 0), (0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, 0), (1, DOMAIN_MAX, 1)],
+            ),
+            # a capacity of 0: x0 >= 1 needs only the bound of x0
+            ([(0, 3), (1, 3), (1, 3)], [0, 0, 0, 0, 0, 0, 1, 1, 1], (0, DOMAIN_MIN, 1), [(0, DOMAIN_MIN, 0)]),
+            # the lower capacities: the value 3 needs 2 variables, and x2 cannot take it, so x0 >= 3
+            ([(0, 3), (2, 3), (0, 1)], [0, 0, 0, 0, 2, 3, 3, 3, 3], (0, DOMAIN_MIN, 3), [(2, DOMAIN_MAX, 2)]),
+            # a failure of the upper capacities: three variables for the values 0 and 1, of capacity 1 each
+            (
+                [(0, 1), (0, 1), (0, 1)],
+                [0, 0, 0, 1, 1],
+                (-1, DOMAIN_MIN, 0),
+                [
+                    (0, DOMAIN_MIN, 0),
+                    (0, DOMAIN_MAX, 1),
+                    (1, DOMAIN_MIN, 0),
+                    (1, DOMAIN_MAX, 1),
+                    (2, DOMAIN_MIN, 0),
+                    (2, DOMAIN_MAX, 1),
+                ],
+            ),
+            # a failure of the lower capacities: the value 1 needs 2 variables, and only x2 can take it
+            ([(0, 0), (0, 0), (0, 1)], [0, 0, 2, 3, 3], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 0), (1, DOMAIN_MAX, 0)]),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_gcc, domains, parameters, literal, expected_rows)
