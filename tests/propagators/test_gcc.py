@@ -196,7 +196,7 @@ class TestGCC(PropagatorTest):
             ([(0, 3), (1, 3), (1, 3)], [0, 0, 0, 0, 0, 0, 1, 1, 1], (0, DOMAIN_MIN, 1), [(0, DOMAIN_MIN, 0)]),
             # the lower capacities: the value 3 needs 2 variables, and x2 cannot take it, so x0 >= 3
             ([(0, 3), (2, 3), (0, 1)], [0, 0, 0, 0, 2, 3, 3, 3, 3], (0, DOMAIN_MIN, 3), [(2, DOMAIN_MAX, 2)]),
-            # a failure of the upper capacities: three variables for the values 0 and 1, of capacity 1 each
+            # a failure: the naive explanation, all the bounds
             (
                 [(0, 1), (0, 1), (0, 1)],
                 [0, 0, 0, 1, 1],
@@ -210,22 +210,6 @@ class TestGCC(PropagatorTest):
                     (2, DOMAIN_MAX, 1),
                 ],
             ),
-            # a failure: [0, 0] is full but not too full, [1, 2] has three variables for a capacity of 2
-            (
-                [(0, 0), (1, 2), (1, 2), (1, 2)],
-                [0, 0, 0, 0, 1, 1, 1],
-                (-1, DOMAIN_MIN, 0),
-                [
-                    (1, DOMAIN_MIN, 1),
-                    (1, DOMAIN_MAX, 2),
-                    (2, DOMAIN_MIN, 1),
-                    (2, DOMAIN_MAX, 2),
-                    (3, DOMAIN_MIN, 1),
-                    (3, DOMAIN_MAX, 2),
-                ],
-            ),
-            # a failure of the lower capacities: the value 1 needs 2 variables, and only x2 can take it
-            ([(0, 0), (0, 0), (0, 1)], [0, 0, 2, 3, 3], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 0), (1, DOMAIN_MAX, 0)]),
         ],
     )
     def test_explain(

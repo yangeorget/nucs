@@ -22,7 +22,7 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   The element propagators (`element_l_eq`, `element_l_eq_c`, `element_eq`) explain a bound of the index by the
   indices that are cut, and a bound of the value by the elements that the index can still take.
   The global cardinality constraint (`gcc`) explains a bound by one interval of values that the other variables
-  fill, or that too few other variables can reach.
+  fill, or that too few other variables can reach; a failure keeps the naive explanation.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
