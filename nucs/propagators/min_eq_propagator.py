@@ -14,6 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MIN_MAX, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.propagators.max_eq_propagator import explain_extremum
 
 
 def get_complexity_min_eq(n: int, parameters: NDArray) -> int:
@@ -98,3 +99,27 @@ def compute_domains_min_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     if candidates_nb == 1:
         x[candidate_idx, DOMAIN_MAX] = y_max
     return PROP_CONSISTENCY
+
+
+@njit(cache=True)
+def explain_min_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of y = min(x_i), as y = max(x_i) through the negation of all the values.
+
+    :param domains: the bounds that the call read: the x_i, then y
+    :type domains: NDArray
+    :param parameters: unused
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return explain_extremum(domains, parameters, False, var_idx, side, value, out)
