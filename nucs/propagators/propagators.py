@@ -155,6 +155,7 @@ from nucs.propagators.eq_reif_propagator import (
 from nucs.propagators.explanations import explain_naive
 from nucs.propagators.gcc_propagator import (
     compute_domains_gcc,
+    explain_gcc,
     get_complexity_gcc,
     get_state_gcc,
     get_triggers_gcc,
@@ -772,6 +773,7 @@ ALG_GCC = register_propagator(
     is_vacuous_gcc,
     get_state_fct=get_state_gcc,
     reports_changes=True,
+    explain_fct=explain_gcc,
 )
 ALG_IF_THEN_ELSE = register_propagator(
     get_triggers_if_then_else, get_complexity_if_then_else, compute_domains_if_then_else, idempotent=False

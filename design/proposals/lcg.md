@@ -1346,6 +1346,25 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     | mcm | 147 to 149 | 76 to 99 | no change: the element group gives 12% of its literals |
 
     On tdtsp, the annotated search of `LcgSolver` is now faster than `BacktrackSolver` (10.4 s and 2.1M choices).
+    *Done, `GCC`* (2026-12-02): `explain_gcc` explains a bound of x with one interval of values and the bounds that
+    the call read. The upper capacities: the other variables whose domain is inside `[a, v - 1]` fill its upper
+    capacity (a Hall interval), so `[x >= v]`, with `[x >= a]` for `a <= x_min`; the explanation is `[y >= a]` and
+    `[y <= v - 1]` for as many variables as the capacity. The lower capacities: at most the lower capacity of
+    `[v, b]` minus 1 other variables can take a value in it, so x must; the explanation is, for each other variable
+    that cannot, `[y <= v - 1]` or `[y >= b + 1]`. The searches stay in the span of the domains. The four passes of
+    one call can chain: when no interval explains the literal, the explanation falls back to the naive one (1.3% of
+    the explanations on random boxes). A value outside the values of the constraint has the lower capacity 0 and no
+    upper capacity, which keeps the explanations correct for any such value.
+    *A failure keeps the naive explanation,* by measurement. A search for the interval with the fewest literals (too
+    many variables inside, or too few that can reach it) costs O(m * (n + m)): on mcm (one `gcc` of 13 variables
+    over 512 values), it made the conflicts 0.77 times as fast; on gcc-benchmark (m = 12), its explanations gave
+    longer clauses than the naive ones (90 against 66), because the solver drops the root bounds of a naive
+    explanation. A first version searched all the intervals in O(m * m * n).
+    *Check:* the brute-force test on each sub-box for four capacity tables (an alldifferent, lower capacities, a
+    capacity of 0, two values) and the rows of each rule; six mutants fail them.
+    *Measure* (30 s for each run, against 1e364e10, alternate order), the conflicts per second, then the mean clause
+    length: gcc-benchmark 1.05x and 87 to 66 (annotated), 1.13x and 77 to 61 (`-f`); mcm 1.33x and 149 to 141
+    (annotated), 0.92x and 99 to 81 (`-f`). No instance found a solution in either version.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
