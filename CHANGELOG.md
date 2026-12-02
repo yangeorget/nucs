@@ -19,6 +19,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   explanations, of one to five literals. The linear propagators (`linear_leq_c`, `linear_geq_c`, `linear_eq_c`,
   `sum_leq_c`, `sum_geq_c`, `sum_eq_c`, `sum_eq`) explain a bound with one bound of each other term, except when the
   loop inside a call of `linear_eq_c` used a bound that the call changed: then the explanation has all the bounds.
+  The element propagators (`element_l_eq`, `element_l_eq_c`, `element_eq`) explain a bound of the index by the
+  indices that are cut, and a bound of the value by the elements that the index can still take.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
