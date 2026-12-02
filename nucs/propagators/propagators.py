@@ -260,7 +260,12 @@ from nucs.propagators.mul_c_eq_propagator import (
     get_complexity_mul_c_eq,
     get_triggers_mul_c_eq,
 )
-from nucs.propagators.mul_eq_propagator import compute_domains_mul_eq, get_complexity_mul_eq, get_triggers_mul_eq
+from nucs.propagators.mul_eq_propagator import (
+    compute_domains_mul_eq,
+    explain_mul_eq,
+    get_complexity_mul_eq,
+    get_triggers_mul_eq,
+)
 from nucs.propagators.neq_c_imp_propagator import (
     compute_domains_neq_c_imp,
     get_complexity_neq_c_imp,
@@ -823,7 +828,9 @@ ALG_MIN_EQ = register_propagator(
 ALG_MOD_C_EQ = register_propagator(get_triggers_mod_c_eq, get_complexity_mod_c_eq, compute_domains_mod_c_eq)
 ALG_MOD_EQ = register_propagator(get_triggers_mod_eq, get_complexity_mod_eq, compute_domains_mod_eq, idempotent=False)
 ALG_MUL_C_EQ = register_propagator(get_triggers_mul_c_eq, get_complexity_mul_c_eq, compute_domains_mul_c_eq)
-ALG_MUL_EQ = register_propagator(get_triggers_mul_eq, get_complexity_mul_eq, compute_domains_mul_eq)
+ALG_MUL_EQ = register_propagator(
+    get_triggers_mul_eq, get_complexity_mul_eq, compute_domains_mul_eq, explain_fct=explain_mul_eq
+)
 ALG_NEQ = register_propagator(get_triggers_neq, get_complexity_neq, compute_domains_neq)
 ALG_NEQ_IMP = register_propagator(
     get_triggers_neq_imp, get_complexity_neq_imp, compute_domains_neq_imp, explain_fct=explain_neq_reif
