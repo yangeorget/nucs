@@ -61,6 +61,13 @@ class TestMinEq(PropagatorTest):
             ([(0, 9), (3, 9)], [], (0, DOMAIN_MIN, 3), [(1, DOMAIN_MIN, 3)]),
             # x0 <= 4: y <= 4, and x1 >= 5 cannot reach it
             ([(0, 9), (6, 9), (0, 4)], [], (0, DOMAIN_MAX, 4), [(2, DOMAIN_MAX, 4), (1, DOMAIN_MIN, 5)]),
+            # a failure: all the x_i are above y
+            (
+                [(4, 9), (5, 9), (0, 3)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 4), (1, DOMAIN_MIN, 4), (2, DOMAIN_MAX, 3)],
+            ),
             # a failure: x0 is below y
             ([(0, 1), (5, 9), (3, 9)], [], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 2), (2, DOMAIN_MIN, 3)]),
         ],

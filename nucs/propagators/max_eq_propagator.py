@@ -170,7 +170,7 @@ def explain_extremum(
 
     :param domains: the bounds that the call read: the x_i, then y
     :type domains: NDArray
-    :param parameters: the parameters of the propagator, unused but by the naive explanation
+    :param parameters: the parameters of the propagator, unused here
     :type parameters: NDArray
     :param is_max: True for max_eq, False for min_eq
     :type is_max: bool
