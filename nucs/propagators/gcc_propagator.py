@@ -843,7 +843,8 @@ def gcc_failing_interval(domains: NDArray, parameters: NDArray, m: int) -> int:
 
     For each a, the variables whose minimum is at least a are counted by their maximum, so that one sweep over b
     counts the variables inside [a, b]. The variables that cannot reach [a, b] are those with a maximum below a and
-    those with a minimum above b, counted once by value.
+    those with a minimum above b, counted once by value. The sweeps stay in the span of the domains: outside it, only
+    the values below, or above, all the domains can fail, by their lower capacities, and no variable reaches them.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -860,6 +861,8 @@ def gcc_failing_interval(domains: NDArray, parameters: NDArray, m: int) -> int:
     # counts[0]: the variables of the current a by their maximum; counts[1, v]: the maximums below the value v;
     # counts[2, v]: the minimums above the value v
     counts = np.zeros((3, m + 1), dtype=np.int64)
+    span_lo = m
+    span_hi = -1
     for y in range(n):
         y_min = int(domains[y, DOMAIN_MIN]) - first_value
         y_max = int(domains[y, DOMAIN_MAX]) - first_value
@@ -867,6 +870,8 @@ def gcc_failing_interval(domains: NDArray, parameters: NDArray, m: int) -> int:
             return -1
         counts[1, y_max + 1] += 1
         counts[2, y_min] += 1
+        span_lo = min(span_lo, y_min)
+        span_hi = max(span_hi, y_max)
     for v in range(1, m + 1):
         counts[1, v] += counts[1, v - 1]
     for v in range(m - 2, -1, -1):
@@ -876,15 +881,28 @@ def gcc_failing_interval(domains: NDArray, parameters: NDArray, m: int) -> int:
     counts[2, m - 1] = 0
     best = -1
     best_cost = 2 * n + 1
-    for a in range(m):
-        counts[0, :] = 0
+    # the values below, or above, all the domains: no variable reaches them, and the explanation has n literals
+    low = 0
+    for v in range(span_lo):
+        low += int(parameters[1 + v])
+    if low > 0:
+        best = span_lo - 1
+        best_cost = n
+    low = 0
+    for v in range(span_hi + 1, m):
+        low += int(parameters[1 + v])
+    if low > 0 and n < best_cost:
+        best = (span_hi + 1) * m + m - 1
+        best_cost = n
+    for a in range(span_lo, span_hi + 1):
+        counts[0, span_lo : span_hi + 1] = 0
         for y in range(n):
             if int(domains[y, DOMAIN_MIN]) - first_value >= a:
                 counts[0, int(domains[y, DOMAIN_MAX]) - first_value] += 1
         inside = 0
         up = 0
         low = 0
-        for b in range(a, m):
+        for b in range(a, span_hi + 1):
             inside += counts[0, b]
             up += int(parameters[1 + m + b])
             low += int(parameters[1 + b])
@@ -932,6 +950,12 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
     m = (len(parameters) - 1) >> 1
     first_value = int(parameters[0])
     last_value = first_value + m - 1
+    # no variable has a value outside the span of the domains: the searches stay in it
+    span_lo = last_value
+    span_hi = first_value
+    for y in range(len(domains)):
+        span_lo = min(span_lo, int(domains[y, DOMAIN_MIN]))
+        span_hi = max(span_hi, int(domains[y, DOMAIN_MAX]))
     if var_idx >= 0:
         x_min = int(domains[var_idx, DOMAIN_MIN])
         x_max = int(domains[var_idx, DOMAIN_MAX])
@@ -940,7 +964,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
             up = 0
             for a in range(value - 1, x_min, -1):
                 up += gcc_capacity(parameters, m, a, True)
-            for a in range(x_min, first_value - 1, -1):
+            for a in range(x_min, max(first_value, span_lo) - 1, -1):
                 up += gcc_capacity(parameters, m, a, True)
                 row = gcc_explain_full(domains, var_idx, a, value - 1, up, 1, out)
                 if row >= 0:
@@ -949,7 +973,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
                     return row
             # the lower capacities: x takes a value in [value, b]
             low = 0
-            for b in range(value, last_value + 1):
+            for b in range(value, min(last_value, span_hi) + 1):
                 low += gcc_capacity(parameters, m, b, False)
                 row = gcc_explain_short(domains, var_idx, value, b, low, 0, out)
                 if row >= 0:
@@ -958,7 +982,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
             up = 0
             for b in range(value + 1, x_max):
                 up += gcc_capacity(parameters, m, b, True)
-            for b in range(x_max, last_value + 1):
+            for b in range(x_max, min(last_value, span_hi) + 1):
                 up += gcc_capacity(parameters, m, b, True)
                 row = gcc_explain_full(domains, var_idx, value + 1, b, up, 1, out)
                 if row >= 0:
@@ -966,7 +990,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
                     write_literal(out, 0, var_idx, DOMAIN_MAX, b)
                     return row
             low = 0
-            for a in range(value, first_value - 1, -1):
+            for a in range(value, max(first_value, span_lo) - 1, -1):
                 low += gcc_capacity(parameters, m, a, False)
                 row = gcc_explain_short(domains, var_idx, a, value, low, 0, out)
                 if row >= 0:
