@@ -16,7 +16,7 @@ import itertools
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.mul_eq_propagator import compute_domains_mul_eq
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -88,3 +88,39 @@ class TestMulEq(PropagatorTest):
             fixpoint = domains.copy()
             status = compute_domains_mul_eq(domains, empty, np.zeros(1, dtype=np.int32))
             assert status != PROP_INCONSISTENCY and np.array_equal(domains, fixpoint), (x0, x1, y0, y1, z0, z1)
+
+    @pytest.mark.parametrize(
+        "root", [[(-1, 2), (-1, 2), (-2, 3)], [(1, 3), (0, 2), (0, 6)], [(-2, 0), (1, 3), (-6, 1)]]
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]]) -> None:
+        # 0 inside, and outside, the factors, so that the divisions run, and do not run
+        self.assert_explanations_against_brute_force(
+            compute_domains_mul_eq, root, [], lambda point: point[0] * point[1] == point[2]
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # z >= 6: x >= 2 and y >= 3
+            ([(2, 5), (3, 7), (0, 100)], [], (2, DOMAIN_MIN, 6), [(0, DOMAIN_MIN, 2), (1, DOMAIN_MIN, 3)]),
+            # x <= 3: y >= 4 and z <= 12, since x >= 4 gives z >= 16
+            ([(0, 9), (4, 9), (0, 12)], [], (0, DOMAIN_MAX, 3), [(1, DOMAIN_MIN, 4), (2, DOMAIN_MAX, 12)]),
+            # z <= -2: x <= -1 and y >= 2
+            ([(-3, -1), (2, 4), (-100, 100)], [], (2, DOMAIN_MAX, -2), [(0, DOMAIN_MAX, -1), (1, DOMAIN_MIN, 2)]),
+            # a failure: y > 0 and x * y >= 10 give x >= 4; each of the four bounds is needed
+            (
+                [(2, 3), (2, 3), (10, 20)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MAX, 3), (1, DOMAIN_MIN, 2), (1, DOMAIN_MAX, 3), (2, DOMAIN_MIN, 10)],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_mul_eq, domains, parameters, literal, expected_rows)

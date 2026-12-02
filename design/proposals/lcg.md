@@ -1379,6 +1379,20 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     2,531 to 2,658 (a maximum); annotated, 17 to 13 and 4,555 to 4,575. filters: 41 to 2 and 36 to 0.7, the same
     optimum in the same time. rect-euler `-f`: 42 to 30, and 4,385 to 3,853 (a minimum). gbac and rect-euler
     (annotated): about the same, `MAX_EQ` gives 3-5% of their literals.
+    *Done, `MUL_EQ`* (2026-12-02): `explain_mul_eq` explains by deletion. From the six bounds that the call read, each
+    bound in turn is widened to the bound of int32, which says nothing since every value lies inside it, and stays
+    widened when the propagator, run on the box, still forces the literal (or fails). The bounds that are left are the
+    explanation, and no one of them can be removed. The propagator is the test, so its loop inside a call needs no
+    special case, and no explanation falls back to the naive one. For three variables, this costs six more calls of
+    the propagator: about 0.3 microseconds more than the naive explanation, with three allocations for each
+    explanation (three for each of the seven tests made it 0.6).
+    *Check:* the brute-force test on each sub-box of three root boxes (0 inside and outside the factors) and the rows
+    of four cases; six mutants fail them.
+    *Measure* (30 s for each run, against ca7b3a4b, alternate order): mcm `-f` finds a solution (12, the value of
+    Chuffed), the first one of LCG on mcm, at 1.17x the conflicts per second, with longer clauses (81 to 104); mcm
+    annotated: 0.75x the conflicts per second, 140 to 132. gbac: 401 to 374 and 408 to 385, at 0.95x and 1.04x.
+    nside: the same, `MUL_EQ` gives few of its literals after `MAX_EQ`. One-step rules for each case of the signs,
+    with the deletion as the fallback, could remove the cost on mcm.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
