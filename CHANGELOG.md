@@ -25,6 +25,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   fill, or that too few other variables can reach; a failure keeps the naive explanation.
   `max_eq` and `min_eq` explain a bound of the extremum by the bounds of the terms, and a bound of a term by the
   extremum and the other terms.
+  `mul_eq` explains by deletion: of the bounds that the call read, it keeps only those without which the propagator
+  no longer forces the bound.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc

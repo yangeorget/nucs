@@ -190,13 +190,17 @@ def compute_domains_mul_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     return PROP_CONSISTENCY
 
 
-@njit(cache=True)
-def mul_eq_forces(box: NDArray, var_idx: int, side: int, value: int) -> bool:
+@njit(cache=True, inline="always")
+def mul_eq_forces(box: NDArray, work: NDArray, empty: NDArray, var_idx: int, side: int, value: int) -> bool:
     """
     Tells whether x * y = z, propagated on a box, forces a literal, or a failure.
 
     :param box: the bounds of x, y and z
     :type box: NDArray
+    :param work: a scratch array of the shape of box, which the propagation writes
+    :type work: NDArray
+    :param empty: an empty array, for the parameters and the state of the propagator
+    :type empty: NDArray
     :param var_idx: the variable of the literal, -1 for a failure
     :type var_idx: int
     :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
@@ -207,14 +211,14 @@ def mul_eq_forces(box: NDArray, var_idx: int, side: int, value: int) -> bool:
     :return: True when the propagation fails, or sets the literal
     :rtype: bool
     """
-    domains = box.copy()
-    if compute_domains_mul_eq(domains, np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32)) == PROP_INCONSISTENCY:
+    work[:] = box
+    if compute_domains_mul_eq(work, empty, empty) == PROP_INCONSISTENCY:
         return True
     if var_idx < 0:
         return False
     if side == DOMAIN_MIN:
-        return domains[var_idx, DOMAIN_MIN] >= value
-    return domains[var_idx, DOMAIN_MAX] <= value
+        return work[var_idx, DOMAIN_MIN] >= value
+    return work[var_idx, DOMAIN_MAX] <= value
 
 
 @njit(cache=True)
@@ -243,11 +247,13 @@ def explain_mul_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: in
     :rtype: int
     """
     box = domains.copy()
+    work = np.empty_like(box)
+    empty = np.empty(0, dtype=np.int32)
     for i in range(3):
         for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
             bound = box[i, bound_side]
             box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
-            if not mul_eq_forces(box, var_idx, side, value):
+            if not mul_eq_forces(box, work, empty, var_idx, side, value):
                 box[i, bound_side] = bound
     row = 0
     for i in range(3):
