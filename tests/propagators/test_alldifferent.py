@@ -11,15 +11,19 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
+import itertools
+
 import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
 from nucs.propagators.alldifferent_propagator import (
     SORT_MAX_N,
     argsort_into,
     argsort_into_warm,
     compute_domains_alldifferent,
+    explain_alldifferent,
+    get_state_alldifferent,
     path_max,
     path_min,
     path_set,
@@ -138,6 +142,46 @@ class TestAlldifferent(PropagatorTest):
             return len(set(shifted)) == len(shifted)
 
         self.assert_explanations_against_brute_force(compute_domains_alldifferent, root, parameters, is_solution)
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            ([(0, 2), (0, 2), (0, 2), (0, 2)], []),
+            ([(0, 2), (0, 2), (0, 2), (0, 2)], [0, 1, 2, -1]),
+            ([(0, 3), (0, 3), (0, 3)], []),
+        ],
+    )
+    def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        # the naive fallback is sound, so the brute-force test cannot see a Hall search that misses its interval;
+        # a Hall explanation of a literal has at most 2n - 1 rows, the naive one 2n
+        n = len(root)
+        parameters_arr = np.array(parameters, dtype=np.int32)
+        out = np.zeros((2 * n, 3), dtype=np.int32)
+        intervals = [
+            [(lo, hi) for lo in range(root_lo, root_hi + 1) for hi in range(lo, root_hi + 1)]
+            for root_lo, root_hi in root
+        ]
+        for sub_box in itertools.product(*intervals):
+            before = np.array(sub_box, dtype=np.int32)
+            domains = before.copy()
+            state = np.zeros(sum(get_state_alldifferent(n, parameters)), dtype=np.int32)
+            if compute_domains_alldifferent(domains, parameters_arr, state) == PROP_INCONSISTENCY:
+                continue
+            for var_idx in range(n):
+                literals = []
+                if domains[var_idx, DOMAIN_MIN] > before[var_idx, DOMAIN_MIN]:
+                    literals += [
+                        (DOMAIN_MIN, int(domains[var_idx, DOMAIN_MIN])),
+                        (DOMAIN_MIN, int(before[var_idx, DOMAIN_MIN]) + 1),
+                    ]
+                if domains[var_idx, DOMAIN_MAX] < before[var_idx, DOMAIN_MAX]:
+                    literals += [
+                        (DOMAIN_MAX, int(domains[var_idx, DOMAIN_MAX])),
+                        (DOMAIN_MAX, int(before[var_idx, DOMAIN_MAX]) - 1),
+                    ]
+                for side, value in literals:
+                    row_nb = explain_alldifferent(before, parameters_arr, var_idx, side, value, out)
+                    assert row_nb < 2 * n, f"{(var_idx, side, value)} in {sub_box}: the naive explanation"
 
     @pytest.mark.parametrize(
         "domains,parameters,literal,expected_rows",

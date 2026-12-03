@@ -25,7 +25,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import explain_naive, write_literal
+from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, write_literal
 
 SORT_MAX_N = 64  # above this arity, np.argsort amortizes its fixed cost and beats the insertion sort
 # Above SORT_MAX_N, how many shifts per variable a warm insertion sort may spend before handing over to
@@ -577,6 +577,10 @@ def explain_alldifferent(
     comes from a Hall interval, or from adjacent Hall intervals, whose union is a Hall interval. Thus the interval
     exists for each literal that the call wrote. When none is found, the explanation falls back to the naive one.
 
+    An interval of the other variables has at most n - 1 values. Thus a literal tries at most n values of b, and a
+    failure at most n upper bounds, each with an O(n) count: O(n * n), against O(n log n) for the propagator. The
+    counts use the first column of out, which has 2 * n rows, before the explanation is written: no allocation.
+
     :param domains: the bounds that the call read
     :type domains: NDArray
     :param parameters: either empty or the offsets o_y
@@ -594,8 +598,9 @@ def explain_alldifferent(
     :rtype: int
     """
     n = len(domains)
-    # an interval of n - 1 values or more is never too small for the other variables
-    inside = np.empty(max(n - 1, 0), dtype=np.int32)
+    # an interval of n - 1 values or more is never too small for the other variables; the counts are in rows that
+    # the explanation overwrites only after the search
+    inside = out[: max(n - 1, 0), EXPLAIN_VAR_IDX]
     if var_idx >= 0:
         negated = side == DOMAIN_MAX
         offset = int(parameters[var_idx]) if len(parameters) != 0 else 0
@@ -613,6 +618,13 @@ def explain_alldifferent(
     else:
         for z in range(n):
             b = alldifferent_bound(domains, parameters, False, z, DOMAIN_MAX)
+            tried = False
+            for y in range(z):
+                if alldifferent_bound(domains, parameters, False, y, DOMAIN_MAX) == b:
+                    tried = True
+                    break
+            if tried:
+                continue
             count_inside(domains, parameters, False, -1, b, inside)
             found = 0
             for d in range(n - 1):
