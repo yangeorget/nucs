@@ -178,6 +178,8 @@ class TestRegular(PropagatorTest):
             ([(2, 2)] + [(1, 2)] * 5, CLUE_3, (4, DOMAIN_MAX, 1), [(0, DOMAIN_MIN, 2)]),
             # a failure: the block of 3 does not fit between two white cells
             ([(1, 1), (1, 2), (1, 2), (1, 1)], CLUE_3, (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 1), (3, DOMAIN_MAX, 1)]),
+            # a failure where the shortest accepted word has n symbols: the bounds cut it, not the length
+            ([(1, 1), (1, 2), (1, 2)], CLUE_3, (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 1)]),
             # a weaker literal than the bound: x0 >= 2 is enough to force x1 = 3
             ([(3, 3), (1, 3)], FIRST_1_OR_SECOND_3, (1, DOMAIN_MIN, 3), [(0, DOMAIN_MIN, 2)]),
             # the own bound, made weaker: only the symbol 1 is accepted below 3

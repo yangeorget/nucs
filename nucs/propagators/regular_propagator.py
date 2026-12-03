@@ -268,10 +268,110 @@ def regular_transition(parameters: NDArray, s_nb: int, q: int, v: int) -> int:
 
 
 @njit(cache=True, inline="always")
-def mark_regular_reachable(domains: NDArray, parameters: NDArray, fwd_end: int, bwd_start: int, reach: NDArray) -> None:
+def regular_predecessors(parameters: NDArray, pred_start: NDArray, pred_fill: NDArray, pred: NDArray) -> None:
+    """
+    Groups the transitions by their next state, by a counting sort.
+
+    :param parameters: the DFA description
+    :type parameters: NDArray
+    :param pred_start: Q + 2 cells; the transitions into the state t get the cells pred_start[t] to
+                       pred_start[t + 1] - 1 of pred
+    :type pred_start: NDArray
+    :param pred_fill: Q + 1 cells of scratch
+    :type pred_fill: NDArray
+    :param pred: two rows of Q * S cells, which get the state and the symbol of each transition
+    :type pred: NDArray
+    """
+    q_nb = parameters[0]
+    s_nb = parameters[1]
+    pred_start[:] = 0
+    for q in range(1, q_nb + 1):
+        for v in range(1, s_nb + 1):
+            nq = regular_transition(parameters, s_nb, q, v)
+            if nq != 0:
+                pred_start[nq + 1] += 1
+    for q in range(1, q_nb + 2):
+        pred_start[q] += pred_start[q - 1]
+    pred_fill[:] = pred_start[: q_nb + 1]
+    for q in range(1, q_nb + 1):
+        for v in range(1, s_nb + 1):
+            nq = regular_transition(parameters, s_nb, q, v)
+            if nq != 0:
+                pred[0, pred_fill[nq]] = q
+                pred[1, pred_fill[nq]] = v
+                pred_fill[nq] += 1
+
+
+@njit(cache=True, inline="always")
+def regular_distances(parameters: NDArray, pred_start: NDArray, pred: NDArray, queue: NDArray, dist: NDArray) -> None:
+    """
+    Computes, for each state, the length of the shortest word from the initial state to it, and from it to an
+    accepting state, over the whole alphabet. A state farther than j from the initial state is unreachable at the
+    layer j whatever the bounds are, thus an explanation needs no literal to keep it dead.
+
+    :param parameters: the DFA description
+    :type parameters: NDArray
+    :param pred_start: the start of the transitions into each state, from regular_predecessors
+    :type pred_start: NDArray
+    :param pred: the transitions grouped by their next state, from regular_predecessors
+    :type pred: NDArray
+    :param queue: Q + 1 cells of scratch
+    :type queue: NDArray
+    :param dist: two rows of Q + 1 cells, which get the distances from the initial state and to acceptance; a state
+                 with no such word gets REGULAR_FAR
+    :type dist: NDArray
+    """
+    q_nb = parameters[0]
+    s_nb = parameters[1]
+    acc_off = 3 + q_nb * s_nb
+    dist[:, :] = REGULAR_FAR
+    q0 = parameters[2]
+    dist[0, q0] = 0
+    queue[0] = q0
+    head = 0
+    tail = 1
+    while head < tail:
+        q = queue[head]
+        head += 1
+        for v in range(1, s_nb + 1):
+            nq = regular_transition(parameters, s_nb, q, v)
+            if nq != 0 and dist[0, nq] == REGULAR_FAR:
+                dist[0, nq] = dist[0, q] + 1
+                queue[tail] = nq
+                tail += 1
+    tail = 0
+    for q in range(1, q_nb + 1):
+        if parameters[acc_off + q - 1]:
+            dist[1, q] = 0
+            queue[tail] = q
+            tail += 1
+    head = 0
+    while head < tail:
+        q = queue[head]
+        head += 1
+        for k in range(pred_start[q], pred_start[q + 1]):
+            p = pred[0, k]
+            if dist[1, p] == REGULAR_FAR:
+                dist[1, p] = dist[1, q] + 1
+                queue[tail] = p
+                tail += 1
+
+
+@njit(cache=True, inline="always")
+def mark_regular_reachable(
+    domains: NDArray,
+    parameters: NDArray,
+    fwd_end: int,
+    bwd_start: int,
+    pred_start: NDArray,
+    pred: NDArray,
+    lists: NDArray,
+    reach: NDArray,
+) -> None:
     """
     Marks the states that the initial state reaches at the layers 0 to fwd_end, and the states that reach an accepting
-    state from the layers bwd_start to n, with the bounds that the call read, as the propagator does.
+    state from the layers bwd_start to n, with the bounds that the call read, as the propagator does. The marks of a
+    layer come from the list of the marked states of the layer next to it.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -281,36 +381,63 @@ def mark_regular_reachable(domains: NDArray, parameters: NDArray, fwd_end: int, 
     :type fwd_end: int
     :param bwd_start: the first layer of the backward marks
     :type bwd_start: int
+    :param pred_start: the start of the transitions into each state, from regular_predecessors
+    :type pred_start: NDArray
+    :param pred: the transitions grouped by their next state, from regular_predecessors
+    :type pred: NDArray
+    :param lists: two rows of Q + 1 cells of scratch
+    :type lists: NDArray
     :param reach: the zeroed marks, the forward layer j in row j and the backward layer j in row n + 1 + j
     :type reach: NDArray
     """
     n = len(domains)
     q_nb = parameters[0]
     s_nb = parameters[1]
-    reach[0, parameters[2]] = True
+    q0 = parameters[2]
+    reach[0, q0] = True
+    lists[0, 0] = q0
+    nb = 1
+    cur = 0
     for j in range(fwd_end):
         lo = max(1, domains[j, DOMAIN_MIN])
         hi = min(s_nb, domains[j, DOMAIN_MAX])
-        for q in range(1, q_nb + 1):
-            if reach[j, q]:
-                for v in range(lo, hi + 1):
-                    nq = regular_transition(parameters, s_nb, q, v)
-                    if nq != 0:
-                        reach[j + 1, nq] = True
+        nxt = 1 - cur
+        nxt_nb = 0
+        for k in range(nb):
+            q = lists[cur, k]
+            for v in range(lo, hi + 1):
+                nq = regular_transition(parameters, s_nb, q, v)
+                if nq != 0 and not reach[j + 1, nq]:
+                    reach[j + 1, nq] = True
+                    lists[nxt, nxt_nb] = nq
+                    nxt_nb += 1
+        cur = nxt
+        nb = nxt_nb
     acc_off = 3 + q_nb * s_nb
     bwd = n + 1
+    nb = 0
+    cur = 0
     for q in range(1, q_nb + 1):
         if parameters[acc_off + q - 1]:
             reach[bwd + n, q] = True
+            lists[cur, nb] = q
+            nb += 1
     for j in range(n - 1, bwd_start - 1, -1):
-        lo = max(1, domains[j, DOMAIN_MIN])
-        hi = min(s_nb, domains[j, DOMAIN_MAX])
-        for q in range(1, q_nb + 1):
-            for v in range(lo, hi + 1):
-                nq = regular_transition(parameters, s_nb, q, v)
-                if nq != 0 and reach[bwd + j + 1, nq]:
-                    reach[bwd + j, q] = True
-                    break
+        lo = domains[j, DOMAIN_MIN]
+        hi = domains[j, DOMAIN_MAX]
+        nxt = 1 - cur
+        nxt_nb = 0
+        for k in range(nb):
+            t = lists[cur, k]
+            for e in range(pred_start[t], pred_start[t + 1]):
+                p = pred[0, e]
+                v = pred[1, e]
+                if lo <= v <= hi and not reach[bwd + j, p]:
+                    reach[bwd + j, p] = True
+                    lists[nxt, nxt_nb] = p
+                    nxt_nb += 1
+        cur = nxt
+        nb = nxt_nb
 
 
 @njit(cache=True, inline="always")
@@ -348,78 +475,6 @@ def write_regular_cuts(domains: NDArray, j: int, cut_lo: int, cut_hi: int, s_nb:
 
 
 @njit(cache=True, inline="always")
-def regular_distances(parameters: NDArray, scratch: NDArray, dist: NDArray) -> None:
-    """
-    Computes, for each state, the length of the shortest word from the initial state to it, and from it to an
-    accepting state, over the whole alphabet. A state farther than j from the initial state is unreachable at the
-    layer j whatever the bounds are, thus an explanation needs no literal to keep it dead.
-
-    :param parameters: the DFA description
-    :type parameters: NDArray
-    :param scratch: 3 * (Q + 1) + 1 + Q * S cells, for the queue and the predecessors
-    :type scratch: NDArray
-    :param dist: two rows of Q + 1 cells, which get the distances from the initial state and to acceptance; a state
-                 with no such word gets REGULAR_FAR
-    :type dist: NDArray
-    """
-    q_nb = parameters[0]
-    s_nb = parameters[1]
-    acc_off = 3 + q_nb * s_nb
-    queue = scratch[: q_nb + 1]
-    pred_start = scratch[q_nb + 1 : 2 * q_nb + 3]
-    pred_fill = scratch[2 * q_nb + 3 : 3 * q_nb + 4]
-    pred = scratch[3 * q_nb + 4 :]
-    dist[:, :] = REGULAR_FAR
-    # from the initial state, by a breadth-first search on the transitions
-    q0 = parameters[2]
-    dist[0, q0] = 0
-    queue[0] = q0
-    head = 0
-    tail = 1
-    while head < tail:
-        q = queue[head]
-        head += 1
-        for v in range(1, s_nb + 1):
-            nq = regular_transition(parameters, s_nb, q, v)
-            if nq != 0 and dist[0, nq] == REGULAR_FAR:
-                dist[0, nq] = dist[0, q] + 1
-                queue[tail] = nq
-                tail += 1
-    # to acceptance, by a breadth-first search on the predecessors, which a counting sort groups by state
-    pred_start[:] = 0
-    for q in range(1, q_nb + 1):
-        for v in range(1, s_nb + 1):
-            nq = regular_transition(parameters, s_nb, q, v)
-            if nq != 0:
-                pred_start[nq + 1] += 1
-    for q in range(1, q_nb + 2):
-        pred_start[q] += pred_start[q - 1]
-    pred_fill[:] = pred_start[: q_nb + 1]
-    for q in range(1, q_nb + 1):
-        for v in range(1, s_nb + 1):
-            nq = regular_transition(parameters, s_nb, q, v)
-            if nq != 0:
-                pred[pred_fill[nq]] = q
-                pred_fill[nq] += 1
-    tail = 0
-    for q in range(1, q_nb + 1):
-        if parameters[acc_off + q - 1]:
-            dist[1, q] = 0
-            queue[tail] = q
-            tail += 1
-    head = 0
-    while head < tail:
-        q = queue[head]
-        head += 1
-        for k in range(pred_start[q], pred_start[q + 1]):
-            p = pred[k]
-            if dist[1, p] == REGULAR_FAR:
-                dist[1, p] = dist[1, q] + 1
-                queue[tail] = p
-                tail += 1
-
-
-@njit(cache=True, inline="always")
 def is_regular_far(dist: NDArray, q: int, j: int, n: int) -> bool:
     """
     Returns whether a state is on no accepted word at the layer j, whatever the bounds are.
@@ -446,18 +501,22 @@ def write_regular_cuts_before(
     i: int,
     reach: NDArray,
     dist: NDArray,
+    pred_start: NDArray,
+    pred: NDArray,
     dead: NDArray,
+    dead_lists: NDArray,
+    dead_nb: int,
     row: int,
     out: NDArray,
 ) -> int:
     """
-    Writes the literals of the layers before i that keep the states marked in dead[0] unreachable at the layer i.
+    Writes the literals of the layers before i that keep the dead states of the layer i unreachable.
 
     At each layer j, an edge into a dead state from a reachable state must be cut by a literal on x_j: its symbol is
     out of the bounds of x_j, else the dead state would be reachable. Each other edge into a dead state comes from an
     unreachable state, which becomes dead at the layer j, unless the literal cuts the edge already, or unless it is
     on no accepted word at the layer j (is_regular_far). The initial state is reachable, thus no dead state is left at
-    the layer 0.
+    the layer 0. Each layer walks only the edges into the dead states.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -469,8 +528,16 @@ def write_regular_cuts_before(
     :type reach: NDArray
     :param dist: the distances of regular_distances
     :type dist: NDArray
-    :param dead: two rows of Q + 1 cells, the first with the dead states of the layer i
+    :param pred_start: the start of the transitions into each state, from regular_predecessors
+    :type pred_start: NDArray
+    :param pred: the transitions grouped by their next state, from regular_predecessors
+    :type pred: NDArray
+    :param dead: two rows of Q + 1 marks, the first with the dead states of the layer i, the second clear
     :type dead: NDArray
+    :param dead_lists: two rows of Q + 1 cells, the first with the dead states of the layer i
+    :type dead_lists: NDArray
+    :param dead_nb: the number of dead states of the layer i
+    :type dead_nb: int
     :param row: the next row of out
     :type row: int
     :param out: the explanation
@@ -480,18 +547,23 @@ def write_regular_cuts_before(
     :rtype: int
     """
     n = len(domains)
-    q_nb = parameters[0]
     s_nb = parameters[1]
     cur = 0
+    nb = dead_nb
     for j in range(i - 1, -1, -1):
+        if nb == 0:
+            break
+        lo = domains[j, DOMAIN_MIN]
+        hi = domains[j, DOMAIN_MAX]
         cut_lo = 0
         cut_hi = s_nb + 1
-        for p in range(1, q_nb + 1):
-            if reach[j, p]:
-                for v in range(1, s_nb + 1):
-                    nq = regular_transition(parameters, s_nb, p, v)
-                    if nq != 0 and dead[cur, nq]:
-                        if v < domains[j, DOMAIN_MIN]:
+        if lo > 1 or hi < s_nb:  # else no edge from a reachable state goes into a dead state
+            for k in range(nb):
+                t = dead_lists[cur, k]
+                for e in range(pred_start[t], pred_start[t + 1]):
+                    if reach[j, pred[0, e]]:
+                        v = pred[1, e]
+                        if v < lo:
                             cut_lo = max(cut_lo, v)
                         else:
                             cut_hi = min(cut_hi, v)
@@ -499,20 +571,19 @@ def write_regular_cuts_before(
         if row < 0:
             return row
         nxt = 1 - cur
-        dead[nxt, :] = False
-        any_dead = False
-        for p in range(1, q_nb + 1):
-            if not reach[j, p]:
-                for v in range(cut_lo + 1, cut_hi):
-                    nq = regular_transition(parameters, s_nb, p, v)
-                    if nq != 0 and dead[cur, nq]:
-                        if not is_regular_far(dist, p, j, n):
-                            dead[nxt, p] = True
-                        any_dead = True
-                        break
-        if not any_dead:
-            break
+        nxt_nb = 0
+        for k in range(nb):
+            t = dead_lists[cur, k]
+            dead[cur, t] = False
+            for e in range(pred_start[t], pred_start[t + 1]):
+                v = pred[1, e]
+                p = pred[0, e]
+                if cut_lo < v < cut_hi and not reach[j, p] and not dead[nxt, p] and not is_regular_far(dist, p, j, n):
+                    dead[nxt, p] = True
+                    dead_lists[nxt, nxt_nb] = p
+                    nxt_nb += 1
         cur = nxt
+        nb = nxt_nb
     return row
 
 
@@ -524,18 +595,20 @@ def write_regular_cuts_after(
     reach: NDArray,
     dist: NDArray,
     dead: NDArray,
+    dead_lists: NDArray,
+    dead_nb: int,
     row: int,
     out: NDArray,
 ) -> int:
     """
-    Writes the literals of the layers from i that keep the states marked in dead[0] from an accepting state at the
+    Writes the literals of the layers from i that keep the dead states of the layer i from an accepting state at the
     layer n.
 
     At each layer j, an edge from a dead state into a state that reaches acceptance must be cut by a literal on x_j:
     its symbol is out of the bounds of x_j, else the dead state would reach acceptance. Each other edge from a dead
     state goes into a state that does not reach acceptance, which becomes dead at the layer j + 1, unless the literal
     cuts the edge already, or unless it is on no accepted word at the layer j + 1 (is_regular_far). The dead states of
-    the layer n are not accepting.
+    the layer n are not accepting. Each layer walks only the edges from the dead states.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -547,8 +620,12 @@ def write_regular_cuts_after(
     :type reach: NDArray
     :param dist: the distances of regular_distances
     :type dist: NDArray
-    :param dead: two rows of Q + 1 cells, the first with the dead states of the layer i
+    :param dead: two rows of Q + 1 marks, the first with the dead states of the layer i, the second clear
     :type dead: NDArray
+    :param dead_lists: two rows of Q + 1 cells, the first with the dead states of the layer i
+    :type dead_lists: NDArray
+    :param dead_nb: the number of dead states of the layer i
+    :type dead_nb: int
     :param row: the next row of out
     :type row: int
     :param out: the explanation
@@ -558,19 +635,24 @@ def write_regular_cuts_after(
     :rtype: int
     """
     n = len(domains)
-    q_nb = parameters[0]
     s_nb = parameters[1]
     bwd = n + 1
     cur = 0
+    nb = dead_nb
     for j in range(i, n):
+        if nb == 0:
+            break
+        lo = domains[j, DOMAIN_MIN]
+        hi = domains[j, DOMAIN_MAX]
         cut_lo = 0
         cut_hi = s_nb + 1
-        for p in range(1, q_nb + 1):
-            if dead[cur, p]:
+        if lo > 1 or hi < s_nb:  # else no edge from a dead state goes into a state that reaches acceptance
+            for k in range(nb):
+                p = dead_lists[cur, k]
                 for v in range(1, s_nb + 1):
                     nq = regular_transition(parameters, s_nb, p, v)
                     if nq != 0 and reach[bwd + j + 1, nq]:
-                        if v < domains[j, DOMAIN_MIN]:
+                        if v < lo:
                             cut_lo = max(cut_lo, v)
                         else:
                             cut_hi = min(cut_hi, v)
@@ -578,18 +660,18 @@ def write_regular_cuts_after(
         if row < 0:
             return row
         nxt = 1 - cur
-        dead[nxt, :] = False
-        any_dead = False
-        for p in range(1, q_nb + 1):
-            if dead[cur, p]:
-                for v in range(cut_lo + 1, cut_hi):
-                    nq = regular_transition(parameters, s_nb, p, v)
-                    if nq != 0 and not is_regular_far(dist, nq, j + 1, n):
-                        dead[nxt, nq] = True
-                        any_dead = True
-        if not any_dead:
-            break
+        nxt_nb = 0
+        for k in range(nb):
+            p = dead_lists[cur, k]
+            dead[cur, p] = False
+            for v in range(cut_lo + 1, cut_hi):
+                nq = regular_transition(parameters, s_nb, p, v)
+                if nq != 0 and not dead[nxt, nq] and not is_regular_far(dist, nq, j + 1, n):
+                    dead[nxt, nq] = True
+                    dead_lists[nxt, nxt_nb] = nq
+                    nxt_nb += 1
         cur = nxt
+        nb = nxt_nb
     return row
 
 
@@ -603,14 +685,14 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
       reach, or goes into a state that does not reach acceptance. The explanation keeps these states dead, layer by
       layer away from i, and writes a bound of x_j only at a layer j where an edge from a dead state reaches a live
       one, as weak as it can be; the bound of x_i itself only for the symbols below its own bound that no dead state
-      cuts. A state that is dead from both sides is kept dead after the layer i;
+      cuts. A state that is dead from both sides is kept dead after the layer i. A state on no accepted word at its
+      layer, whatever the bounds are, needs no literal (is_regular_far);
     - [x_i <= v]: the same, for the symbols above v;
     - a failure: the initial state does not reach acceptance; the same rule keeps it dead from the layer 0.
 
-    The marks of the reachable states and of the dead states take (2 * n + 6) * (Q + 1) bytes, which the explanation
-    allocates:
-    the signature of the explain functions gives no state, and out has only 6 * n cells. The cost is O(n * Q * S), the
-    cost of a call of the propagator.
+    The explanation allocates its marks, (2 * n + 6) * (Q + 1) bytes, and its lists, O(Q * S) cells: the signature of
+    the explain functions gives no state, and out has only 6 * n cells. The cost is O(Q * S) for the distances and the
+    predecessors, then the marks and the sweeps walk only the edges of the states in their lists.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -633,24 +715,32 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
         return 0
     q_nb = parameters[0]
     s_nb = parameters[1]
-    reach = np.zeros((2 * n + 6, q_nb + 1), dtype=np.bool_)
+    qr = q_nb + 1
+    qs = q_nb * s_nb
+    reach = np.zeros((2 * n + 6, qr), dtype=np.bool_)
     dead = reach[2 * n + 2 : 2 * n + 4]
     dead_after = reach[2 * n + 4 :]
-    scratch = np.empty(5 * (q_nb + 1) + 1 + q_nb * s_nb, dtype=np.int32)
-    dist = scratch[: 2 * (q_nb + 1)].reshape((2, q_nb + 1))
-    regular_distances(parameters, scratch[2 * (q_nb + 1) :], dist)
+    cells = np.empty(8 * qr + 1 + 2 * qs, dtype=np.int32)
+    dist = cells[: 2 * qr].reshape((2, qr))
+    lists = cells[2 * qr : 6 * qr].reshape((4, qr))
+    pred_start = cells[6 * qr : 7 * qr + 1]
+    pred_fill = cells[7 * qr + 1 : 8 * qr + 1]
+    pred = cells[8 * qr + 1 :].reshape((2, qs))
+    regular_predecessors(parameters, pred_start, pred_fill, pred)
+    regular_distances(parameters, pred_start, pred, pred_fill, dist)
     if var_idx < 0:
-        mark_regular_reachable(domains, parameters, 0, 0, reach)
         q0 = parameters[2]
-        if reach[n + 1, q0]:
-            return explain_naive(domains, parameters, var_idx, side, value, out)
         if dist[1, q0] > n:
             return 0  # no word of length n is accepted
+        mark_regular_reachable(domains, parameters, 0, 0, pred_start, pred, lists, reach)
+        if reach[n + 1, q0]:
+            return explain_naive(domains, parameters, var_idx, side, value, out)
         dead_after[0, q0] = True
-        row = write_regular_cuts_after(domains, parameters, 0, reach, dist, dead_after, 0, out)
+        lists[2, 0] = q0
+        row = write_regular_cuts_after(domains, parameters, 0, reach, dist, dead_after, lists[2:], 1, 0, out)
         return row if row >= 0 else explain_naive(domains, parameters, var_idx, side, value, out)
     i = var_idx
-    mark_regular_reachable(domains, parameters, i, i + 1, reach)
+    mark_regular_reachable(domains, parameters, i, i + 1, pred_start, pred, lists, reach)
     if side == DOMAIN_MIN:
         v_lo = 1
         v_hi = min(s_nb, value - 1)
@@ -662,13 +752,14 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
     cut_lo = 0
     cut_hi = s_nb + 1
     for q in range(1, q_nb + 1):
-        for v in range(v_lo, v_hi + 1):
-            nq = regular_transition(parameters, s_nb, q, v)
-            if nq != 0 and reach[i, q] and reach[bwd_next, nq]:
-                if side == DOMAIN_MIN:
-                    cut_lo = max(cut_lo, v)
-                else:
-                    cut_hi = min(cut_hi, v)
+        if reach[i, q]:
+            for v in range(v_lo, v_hi + 1):
+                nq = regular_transition(parameters, s_nb, q, v)
+                if nq != 0 and reach[bwd_next, nq]:
+                    if side == DOMAIN_MIN:
+                        cut_lo = max(cut_lo, v)
+                    else:
+                        cut_hi = min(cut_hi, v)
     row = write_regular_cuts(domains, i, cut_lo, cut_hi, s_nb, 0, out)
     if row < 0:
         return explain_naive(domains, parameters, var_idx, side, value, out)
@@ -676,19 +767,26 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
         v_lo = max(v_lo, cut_lo + 1)
     else:
         v_hi = min(v_hi, cut_hi - 1)
-    # dead[0] gets the states to keep unreachable at the layer i, dead_after[0] the states to keep dead at the layer
-    # i + 1
+    # the states to keep unreachable at the layer i, and the states to keep dead at the layer i + 1
+    before_nb = 0
+    after_nb = 0
     for q in range(1, q_nb + 1):
         for v in range(v_lo, v_hi + 1):
             nq = regular_transition(parameters, s_nb, q, v)
             if nq != 0:
                 if not reach[bwd_next, nq]:
-                    if not is_regular_far(dist, nq, i + 1, n):
+                    if not dead_after[0, nq] and not is_regular_far(dist, nq, i + 1, n):
                         dead_after[0, nq] = True
-                elif not is_regular_far(dist, q, i, n):
+                        lists[2, after_nb] = nq
+                        after_nb += 1
+                elif not dead[0, q] and not is_regular_far(dist, q, i, n):
                     dead[0, q] = True
-    row = write_regular_cuts_before(domains, parameters, i, reach, dist, dead, row, out)
+                    lists[0, before_nb] = q
+                    before_nb += 1
+    row = write_regular_cuts_before(
+        domains, parameters, i, reach, dist, pred_start, pred, dead, lists[:2], before_nb, row, out
+    )
     if row < 0:
         return explain_naive(domains, parameters, var_idx, side, value, out)
-    row = write_regular_cuts_after(domains, parameters, i + 1, reach, dist, dead_after, row, out)
+    row = write_regular_cuts_after(domains, parameters, i + 1, reach, dist, dead_after, lists[2:], after_nb, row, out)
     return row if row >= 0 else explain_naive(domains, parameters, var_idx, side, value, out)
