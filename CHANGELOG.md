@@ -27,6 +27,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   extremum and the other terms.
   `mul_eq` explains by deletion: of the bounds that the call read, it keeps only those without which the propagator
   no longer forces the bound.
+  `alldifferent` explains a bound by a Hall interval, which the other variables fill, and a failure by an interval
+  with more variables inside than values.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc

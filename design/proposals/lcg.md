@@ -788,7 +788,7 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
   propagators is in [gange-mdd]. The exact explanation follows the paths that the bounds cut. Start with the fallback, and measure nonogram. If the fallback is too
   weak, compare an exact explanation with a decomposition of `regular` into clauses at model build.
 - **`MUL_EQ`, `GCC`, `ALLDIFFERENT`**: fallback first. The bounds-consistent `alldifferent` has a known explanation
-  based on Hall intervals ([downing-alldiff]).
+  based on Hall intervals ([downing-alldiff]). Step 15 explains each of the three (7.0).
 - **The globals where NuCS is strong**: `circuit_chains`, `disjunctive`, `cumulative`. NuCS wins atp-stage2 and
   tdtsp with them. In the LCG mode, they keep their propagation, with the fallback explanation at first. Later
   stages can add the explanations of the literature: circuit ([francis-circuit]), the unary resource, which is
@@ -1442,6 +1442,31 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     needs each term that is at 1, thus no term can go. When there is room, the sort of the costs over thousands of
     terms costs more than the shorter clauses give back. A shorter clause for the objective needs another idea,
     for example to not learn the clauses that the objective explains.
+    *Done, `ALLDIFFERENT`* (2026-12-03): `explain_alldifferent`, in `alldifferent_propagator.py`, explains on the
+    shifted values `s_y = y + o_y` (the offsets), and a bound `[x <= v]` with the same rule on the negated values
+    ([downing-alldiff]). `[x >= v]`: a Hall interval `[a, b]` with `a <= x_min` and `b >= v - 1`, which `b - a + 1`
+    other variables fill; the explanation is `[x >= a]`, and `[y >= a]` and `[y <= b]` for these variables, with the
+    smallest b first, then the largest a. A failure: an interval with more variables inside than values, and the
+    bounds of `b - a + 2` of them. Both passes of the propagator read the ranks of the bounds at the start of the
+    call, and adjacent Hall intervals make a Hall interval: on random boxes, no explanation of 17,754 falls back to
+    the naive one, with 4.4 literals against 12.2. An interval of the other variables has at most `n - 1` values,
+    thus the search tries at most `n` values of b and `n` of a, in O(n * n), with a count array and no sort.
+    *Check:* the brute-force test on each sub-box of three root boxes (also with offsets) and the rows of each rule;
+    ten mutants fail them. Queens 6 learns 154 literals instead of 162.
+    *Measure* (30 s for each run, against b985d7a6, alternate order), the mean clause length and the conflicts per
+    second:
+
+    | instance | annotated | `-f` |
+    |---|---|---|
+    | orthorio | 186 to 191, 0.64x | 192 to 134, 0.76x |
+    | tdtsp | 72 to 64, 0.99x, the optimum in 4.5 s | 60 to 55, 1.20x, proved in 19.0 s instead of 19.4 s |
+    | atp-stage2 | 20 to 17, 1.01x | 20 to 14, 0.44x, 8,100,689 instead of 8,061,959 |
+    | kitchen (control) | 33 to 33, 1.00x | 39 to 39, 0.99x |
+
+    The cost of the explanation alone is small. A variant that computes the explanation and then returns the naive
+    one has the same tree as the base: 0.99x and 1.02x on atp-stage2, 0.94x and 0.96x on orthorio. Thus the low
+    rates of atp-stage2 `-f` and orthorio come from the search, which the new clauses send to another part of the
+    tree, and one run of 30 s does not tell if that part is worse. Gate 2 measures it on 120 s runs.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
