@@ -786,7 +786,8 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
   decomposition of `element` into implications (`i = k -> z = a[k]`), and check it with the brute-force test.
 - **`REGULAR`**: the propagator works on a layered graph of the automaton, which is an MDD. The explanation of MDD
   propagators is in [gange-mdd]. The exact explanation follows the paths that the bounds cut. Start with the fallback, and measure nonogram. If the fallback is too
-  weak, compare an exact explanation with a decomposition of `regular` into clauses at model build.
+  weak, compare an exact explanation with a decomposition of `regular` into clauses at model build. Step 15 writes
+  the exact explanation (7.0).
 - **`MUL_EQ`, `GCC`, `ALLDIFFERENT`**: fallback first. The bounds-consistent `alldifferent` has a known explanation
   based on Hall intervals ([downing-alldiff]). Step 15 explains each of the three (7.0).
 - **The globals where NuCS is strong**: `circuit_chains`, `disjunctive`, `cumulative`. NuCS wins atp-stage2 and
@@ -1467,6 +1468,49 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     one has the same tree as the base: 0.99x and 1.02x on atp-stage2, 0.94x and 0.96x on orthorio. Thus the low
     rates of atp-stage2 `-f` and orthorio come from the search, which the new clauses send to another part of the
     tree, and one run of 30 s does not tell if that part is worse. Gate 2 measures it on 120 s runs.
+    *Done, `REGULAR`* (2026-12-03): `explain_regular`, in `regular_propagator.py`, explains on the layered graph of the
+    automaton ([gange-mdd]). `[x_i >= v]`: each edge of the layer i with a symbol below v leaves a state that the initial
+    state does not reach, or goes into a state that does not reach acceptance, with the bounds that the call read. The
+    explanation keeps these states dead, layer by layer away from i: at the layer j, an edge from a dead state to a live
+    state must be cut by a bound of `x_j`, which is as weak as it can be; each other edge leads to a state that becomes
+    dead. A state that is farther than j from the initial state, or farther than n - j from acceptance, is on no
+    accepted word whatever the bounds are, and needs no literal; the sweeps stop when no dead state is left. A failure:
+    the same rule keeps the initial state dead from the layer 0. *Departure:* the explanation allocates its marks
+    ((2n + 6) * (Q + 1) bytes) and its lists (O(Q * S)), because the explain signature gives no state block and `out`
+    has only 6n cells; the allocation is 90 ns of a call.
+    *Check:* the brute-force test on each sub-box of three automata (a nonogram row, three symbols with interior values,
+    values out of the alphabet), a test that no explanation falls back to the naive one, and the rows of six rules; 21
+    mutants fail them.
+    *Cost:* a row of 35 cells with 26 states, on random boxes: 1.6 µs for each explanation, with 3.7 literals against
+    70 for the naive one. A first version, which walked all the states at each layer and did not drop the far states,
+    cost 3.4 µs. Its cost-only variant (the same tree as the base) ran nonogram at 0.68x and 0.73x conflicts per
+    second: on nonogram, the conflict analysis asks `REGULAR` for 35 explanations for each conflict.
+    *Measure 1* (30 s, nonogram `hard_0`, against 404e0317): the mean clause length 270 to 118 (annotated) and 142 to
+    62 (`-f`), the LBD 27.1 to 21.2 and 21.9 to 13.6, the conflicts per second 0.71x and 0.81x, the choices per second
+    0.77x and 0.95x; kitchen (control) 1.02x and 1.03x. Each conflict now gives fewer conflicts for each choice, and the
+    conflict rate does not tell if the search is better. No version solves `hard_0` in 120 s.
+    *Measure 2*, the time to the solution (60 s for each run, the 15 nonograms of 2011, 2012 and 2026 that compile,
+    one run for each version, alternate order), in seconds, "-" when not solved:
+
+    | instance | annotated | `-f` |
+    |---|---|---|
+    | 2011 non_awful_1 | -, - | - to 4.9 |
+    | 2011 non_fast_3 | 13.8 to 1.2 | 26.7 to 5.3 |
+    | 2011 non_fast_6 | 35.0 to 0.48 | - to 0.035 |
+    | 2011 non_med_1 | - to 1.7 | 2.3 to - |
+    | 2011 non_med_3 | - to 2.0 | 0.046 to 0.034 |
+    | 2012 non_awful_3 | - to 9.1 | 0.51 to 0.21 |
+    | 2012 non_awful_5 | - to 1.7 | 0.16 to 0.10 |
+    | 2012 non_fast_11 | 0.37 to 0.21 | - to 0.39 |
+    | 2012 non_fast_4 | 6.5 to 0.89 | 0.19 to 0.24 |
+    | 2012 non_fast_8 | 0.36 to 0.19 | - to 5.1 |
+    | 2026 easy_01 | 0.03 to 0.02 | 0.04 to 0.03 |
+    | 2026 medium_05 | 0.82 to 0.14 | 15.9 to 8.0 |
+    | 2026 hard_01, hard_02, hard_03 | -, - | -, - |
+
+    The new explanation is faster on 11 instances of 15 annotated, and slower on none; on 10 with `-f`, and slower on
+    two. The search `-f` is not deterministic: two more runs of 2011 non_med_1 `-f` solve it with neither version. The
+    annotated search follows the same order of the choices with both versions, thus it measures the clauses alone.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
