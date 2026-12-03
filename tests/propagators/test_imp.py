@@ -172,3 +172,27 @@ class TestImp(PropagatorTest):
         expected_domains: list[Any],
     ) -> None:
         self.assert_compute_domains(compute_fn, domains, parameters, consistency_result, expected_domains)
+
+    @pytest.mark.parametrize(
+        "compute_fn,pred,n_ops,params",
+        [
+            (compute_domains_eq_c_imp, _pred_eq_c, 1, [-1]),
+            (compute_domains_eq_c_imp, _pred_eq_c, 1, [1]),
+            (compute_domains_eq_imp, _pred_eq, 2, []),
+            (compute_domains_leq_c_imp, _pred_leq_c, 2, [-1]),
+            (compute_domains_leq_c_imp, _pred_leq_c, 2, [1]),
+            (compute_domains_neq_imp, _pred_neq, 2, []),
+            (compute_domains_neq_c_imp, _pred_neq_c, 1, [0]),
+            (compute_domains_neq_c_imp, _pred_neq_c, 1, [2]),
+        ],
+    )
+    def test_explanations_against_brute_force(
+        self, compute_fn: Callable, pred: Callable, n_ops: int, params: list[int]
+    ) -> None:
+        # the explain function of the full reification explains the half reification too
+        self.assert_explanations_against_brute_force(
+            compute_fn,
+            [(0, 1)] + [(-1, 2)] * n_ops,
+            params,
+            lambda point: pred(point[0], list(point[1:]), params),
+        )

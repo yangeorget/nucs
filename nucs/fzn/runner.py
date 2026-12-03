@@ -11,7 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Drives a built :class:`FznModel` through a :class:`BacktrackSolver` and streams the solutions.
+Drives a built :class:`FznModel` through a :class:`BacktrackSolver`, or an :class:`LcgSolver` on request, and streams
+the solutions.
 """
 
 import logging
@@ -27,9 +28,11 @@ from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
 from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options
-from nucs.solvers.backtrack_solver import BacktrackSolver
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.restart_policies import RestartPolicy
 from nucs.solvers.solver import OPTIM_PRUNE
+from nucs.solvers.tree_search_solver import TreeSearchSolver
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,7 @@ def run(
     last_conflict: bool | None = None,
     free_search: bool = False,
     restart: RestartPolicy | None = None,
+    lcg: bool = False,
 ) -> None:
     """
     Solves the model and writes the FlatZinc solution stream.
@@ -85,6 +89,9 @@ def run(
     :type free_search: bool
     :param restart: the restart policy, or None for the mode's default (see search_options)
     :type restart: Optional[RestartPolicy]
+    :param lcg: whether an LcgSolver, which learns a clause from each failure, solves the model instead of a
+        BacktrackSolver
+    :type lcg: bool
     """
     # Resolve the objective before constructing the solver, since the solver snapshots the domains on init.
     objective_var = None
@@ -93,7 +100,7 @@ def run(
             raise FznUnsupportedError("an optimization objective is required")
         objective_var = model.var_index_of(model.solve.objective)
     last_conflict, restart_policy = search_options(model, free_search, last_conflict, restart)
-    solver = BacktrackSolver(
+    solver = (LcgSolver if lcg else BacktrackSolver)(
         model.problem,
         searches=free_search_heuristics(model) if free_search else search_heuristics(model),
         log_level="ERROR",
@@ -121,7 +128,7 @@ def run(
         _print_statistics(solver, out)
 
 
-def _interrupt_on_sigterm(solver: BacktrackSolver) -> None:
+def _interrupt_on_sigterm(solver: TreeSearchSolver) -> None:
     """
     Makes SIGTERM interrupt the search, so that the run still prints its best solution, its terminator and
     its statistics.
@@ -134,7 +141,7 @@ def _interrupt_on_sigterm(solver: BacktrackSolver) -> None:
     runs, merely does the same.
 
     :param solver: the solver to interrupt
-    :type solver: BacktrackSolver
+    :type solver: TreeSearchSolver
     """
     reader, writer = socket.socketpair()
     writer.setblocking(False)
@@ -153,7 +160,7 @@ def _interrupt_on_sigterm(solver: BacktrackSolver) -> None:
 
 def _run_optimize(
     model: FznModel,
-    solver: BacktrackSolver,
+    solver: TreeSearchSolver,
     objective_var: int,
     out: TextIO,
     output_mode: str,
@@ -182,7 +189,7 @@ def _run_optimize(
     :param model: the built model
     :type model: FznModel
     :param solver: the solver
-    :type solver: BacktrackSolver
+    :type solver: TreeSearchSolver
     :param objective_var: the NuCS variable index of the objective
     :type objective_var: int
     :param out: the solution output stream
@@ -256,7 +263,7 @@ def _print_optimization_solution(
 
 def _run_satisfy(
     model: FznModel,
-    solver: BacktrackSolver,
+    solver: TreeSearchSolver,
     out: TextIO,
     all_solutions: bool,
     num_solutions: int | None,
@@ -269,7 +276,7 @@ def _run_satisfy(
     :param model: the built model
     :type model: FznModel
     :param solver: the solver
-    :type solver: BacktrackSolver
+    :type solver: TreeSearchSolver
     :param out: the solution output stream
     :type out: TextIO
     :param all_solutions: whether to enumerate every solution
@@ -300,7 +307,7 @@ def _run_satisfy(
     out.flush()
 
 
-def _print_statistics(solver: BacktrackSolver, out: TextIO) -> None:
+def _print_statistics(solver: TreeSearchSolver, out: TextIO) -> None:
     """
     Prints solver statistics as MiniZinc-style comment lines on the solution stream.
 
@@ -309,7 +316,7 @@ def _print_statistics(solver: BacktrackSolver, out: TextIO) -> None:
     specification allows as concluding output.
 
     :param solver: the solver
-    :type solver: BacktrackSolver
+    :type solver: TreeSearchSolver
     :param out: the solution output stream
     :type out: TextIO
     """
