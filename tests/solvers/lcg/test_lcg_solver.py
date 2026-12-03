@@ -332,7 +332,7 @@ class TestLcgSolver:
 
     def test_statistics_count_the_learned_clauses(self) -> None:
         # the counters of the learning agree with the clauses that the debug mode logs; queens 6 learns 36 clauses,
-        # and its clauses have fewer levels than literals (an LBD sum of 70 for 162 literals); its search is the
+        # and its clauses have fewer levels than literals (an LBD sum of 70 for 154 literals); its search is the
         # same at each run, so the counters are exact
         solver = LcgSolver(QueensProblem(6), debug=True)
         assert len(list(solver.find_all())) == 4
@@ -342,7 +342,7 @@ class TestLcgSolver:
         asserting_clause_nb = sum(1 for _, _, assertion_level, _ in clauses if assertion_level >= 0)
         assert statistics[STATS_LBL_SOLUTION_NB] == 4  # the statistics of TreeSearchSolver are still there
         assert statistics[STATS_LCG_LBL_CONFLICT_NB] == len(clauses) == 36
-        assert statistics[STATS_LCG_LBL_LEARNED_LIT_NB] == literal_nb == 162
+        assert statistics[STATS_LCG_LBL_LEARNED_LIT_NB] == literal_nb == 154
         # an asserting clause has at least one level, and at most one for each literal
         assert asserting_clause_nb <= statistics[STATS_LCG_LBL_LEARNED_LBD_SUM] == 70 < literal_nb
         # each conflict is at the level of the search, and the backjump goes from there to the assertion level

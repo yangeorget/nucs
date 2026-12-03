@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.explanations import explain_naive, write_literal
 
 SORT_MAX_N = 64  # above this arity, np.argsort amortizes its fixed cost and beats the insertion sort
 # Above SORT_MAX_N, how many shifts per variable a warm insertion sort may spend before handing over to
@@ -429,3 +430,193 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
     if not (lower_changed or upper_changed):
         prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
     return PROP_CONSISTENCY
+
+
+@njit(cache=True, inline="always")
+def alldifferent_bound(domains: NDArray, parameters: NDArray, negated: bool, y: int, side: int) -> int:
+    """
+    Returns a bound of the shifted value s_y = y + o_y, or of -s_y when the values are negated.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: either empty or the offsets o_y
+    :type parameters: NDArray
+    :param negated: True to negate the shifted values
+    :type negated: bool
+    :param y: the variable
+    :type y: int
+    :param side: DOMAIN_MIN for the lower bound, DOMAIN_MAX for the upper bound
+    :type side: int
+
+    :return: the bound
+    :rtype: int
+    """
+    offset = int(parameters[y]) if len(parameters) != 0 else 0
+    if negated:
+        return -(int(domains[y, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN]) + offset)
+    return int(domains[y, side]) + offset
+
+
+@njit(cache=True, inline="always")
+def write_alldifferent_literal(
+    out: NDArray, row: int, parameters: NDArray, negated: bool, y: int, side: int, value: int
+) -> int:
+    """
+    Writes a literal on the shifted value of a variable, [s_y >= value] or [s_y <= value], as a literal of y.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the row to write
+    :type row: int
+    :param parameters: either empty or the offsets o_y
+    :type parameters: NDArray
+    :param negated: True when the shifted values are negated
+    :type negated: bool
+    :param y: the variable
+    :type y: int
+    :param side: DOMAIN_MIN for [s_y >= value], DOMAIN_MAX for [s_y <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: the next row
+    :rtype: int
+    """
+    offset = int(parameters[y]) if len(parameters) != 0 else 0
+    if negated:
+        return write_literal(out, row, y, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, -value - offset)
+    return write_literal(out, row, y, side, value - offset)
+
+
+@njit(cache=True, inline="always")
+def write_alldifferent_interval(
+    domains: NDArray, parameters: NDArray, negated: bool, x: int, a: int, b: int, needed: int, row: int, out: NDArray
+) -> int:
+    """
+    Writes [s_y >= a] and [s_y <= b] for the first needed variables y other than x whose shifted values are inside
+    [a, b].
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: either empty or the offsets o_y
+    :type parameters: NDArray
+    :param negated: True when the shifted values are negated
+    :type negated: bool
+    :param x: the variable to leave out, -1 for none
+    :type x: int
+    :param a: the first value of the interval
+    :type a: int
+    :param b: the last value of the interval
+    :type b: int
+    :param needed: the number of variables to write
+    :type needed: int
+    :param row: the next row of the explanation
+    :type row: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the next row
+    :rtype: int
+    """
+    for y in range(len(domains)):
+        if needed == 0:
+            break
+        if (
+            y != x
+            and alldifferent_bound(domains, parameters, negated, y, DOMAIN_MIN) >= a
+            and alldifferent_bound(domains, parameters, negated, y, DOMAIN_MAX) <= b
+        ):
+            row = write_alldifferent_literal(out, row, parameters, negated, y, DOMAIN_MIN, a)
+            row = write_alldifferent_literal(out, row, parameters, negated, y, DOMAIN_MAX, b)
+            needed -= 1
+    return row
+
+
+@njit(cache=True, inline="always")
+def count_inside(domains: NDArray, parameters: NDArray, negated: bool, x: int, b: int, inside: NDArray) -> None:
+    """
+    Counts the variables y other than x whose shifted values are inside [b - d, b], by the distance d = b - s_y_min,
+    for d < len(inside).
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: either empty or the offsets o_y
+    :type parameters: NDArray
+    :param negated: True when the shifted values are negated
+    :type negated: bool
+    :param x: the variable to leave out, -1 for none
+    :type x: int
+    :param b: the last value of the intervals
+    :type b: int
+    :param inside: the counts, written in place: inside[d] is the number of variables with s_y_min = b - d
+    :type inside: NDArray
+    """
+    inside[:] = 0
+    for y in range(len(domains)):
+        if y != x and alldifferent_bound(domains, parameters, negated, y, DOMAIN_MAX) <= b:
+            d = b - alldifferent_bound(domains, parameters, negated, y, DOMAIN_MIN)
+            if d < len(inside):
+                inside[d] += 1
+
+
+@njit(cache=True)
+def explain_alldifferent(
+    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, of the alldifferent constraint on the shifted values s_y = y + o_y
+    (design/proposals/lcg.md, 5.3), with one interval [a, b] of values and the bounds that the call read:
+
+    - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, which b - a + 1 other variables fill; the
+      explanation is [x >= a], and [y >= a] and [y <= b] for these variables; the smallest b is first, then the
+      largest a;
+    - [x <= v]: the same rule on the negated values;
+    - a failure: an interval [a, b] with more than b - a + 1 variables inside, and the bounds of b - a + 2 of them.
+
+    The two passes of the propagator read only the bounds of the start of the call, and each bound that they write
+    comes from a Hall interval, or from adjacent Hall intervals, whose union is a Hall interval. Thus the interval
+    exists for each literal that the call wrote. When none is found, the explanation falls back to the naive one.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: either empty or the offsets o_y
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    n = len(domains)
+    # an interval of n - 1 values or more is never too small for the other variables
+    inside = np.empty(max(n - 1, 0), dtype=np.int32)
+    if var_idx >= 0:
+        negated = side == DOMAIN_MAX
+        offset = int(parameters[var_idx]) if len(parameters) != 0 else 0
+        v = -(value + offset) if negated else value + offset
+        x_min = alldifferent_bound(domains, parameters, negated, var_idx, DOMAIN_MIN)
+        for b in range(v - 1, x_min + n - 1):
+            count_inside(domains, parameters, negated, var_idx, b, inside)
+            found = 0
+            for d in range(n - 1):
+                found += inside[d]
+                a = b - d
+                if a <= x_min and found >= d + 1:
+                    row = write_alldifferent_literal(out, 0, parameters, negated, var_idx, DOMAIN_MIN, a)
+                    return write_alldifferent_interval(domains, parameters, negated, var_idx, a, b, d + 1, row, out)
+    else:
+        for z in range(n):
+            b = alldifferent_bound(domains, parameters, False, z, DOMAIN_MAX)
+            count_inside(domains, parameters, False, -1, b, inside)
+            found = 0
+            for d in range(n - 1):
+                found += inside[d]
+                if found > d + 1:
+                    return write_alldifferent_interval(domains, parameters, False, -1, b - d, b, d + 2, 0, out)
+    return explain_naive(domains, parameters, var_idx, side, value, out)

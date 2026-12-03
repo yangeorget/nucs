@@ -29,6 +29,7 @@ from nucs.propagators.add_c_eq_propagator import (
 )
 from nucs.propagators.alldifferent_propagator import (
     compute_domains_alldifferent,
+    explain_alldifferent,
     get_complexity_alldifferent,
     get_state_alldifferent,
     get_triggers_alldifferent,
@@ -674,6 +675,7 @@ ALG_ALLDIFFERENT = register_propagator(
     compute_domains_alldifferent,
     get_state_fct=get_state_alldifferent,
     reports_changes=True,
+    explain_fct=explain_alldifferent,
 )
 ALG_CIRCUIT_CHAINS = register_propagator(
     get_triggers_circuit_chains,

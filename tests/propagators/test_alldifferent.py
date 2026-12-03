@@ -118,3 +118,87 @@ class TestAlldifferent(PropagatorTest):
         self.assert_compute_domains(
             compute_domains_alldifferent, domains, parameters, consistency_result, expected_domains
         )
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            # four variables, three values: failures and Hall intervals
+            ([(0, 2), (0, 2), (0, 2), (0, 2)], []),
+            # the same with offsets, also a negative one
+            ([(0, 2), (0, 2), (0, 2), (0, 2)], [0, 1, 2, -1]),
+            # three variables, four values: Hall intervals that do not cover all the values
+            ([(0, 3), (0, 3), (0, 3)], []),
+        ],
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        offsets = parameters or [0] * len(root)
+
+        def is_solution(point: tuple[int, ...]) -> bool:
+            shifted = [value + offset for value, offset in zip(point, offsets)]
+            return len(set(shifted)) == len(shifted)
+
+        self.assert_explanations_against_brute_force(compute_domains_alldifferent, root, parameters, is_solution)
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # x0 and x1 fill the Hall interval [0, 1], so x2 >= 2
+            (
+                [(0, 1), (0, 1), (0, 3)],
+                [],
+                (2, DOMAIN_MIN, 2),
+                [(2, DOMAIN_MIN, 0), (0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, 0), (1, DOMAIN_MAX, 1)],
+            ),
+            # the mirror: x0 and x1 fill [2, 3], so x2 <= 1
+            (
+                [(2, 3), (2, 3), (0, 3)],
+                [],
+                (2, DOMAIN_MAX, 1),
+                [(2, DOMAIN_MAX, 3), (0, DOMAIN_MIN, 2), (0, DOMAIN_MAX, 3), (1, DOMAIN_MIN, 2), (1, DOMAIN_MAX, 3)],
+            ),
+            # a weaker literal than the call wrote: [x3 >= 3] needs the Hall interval [1, 3], not [1, 2]
+            (
+                [(1, 3), (1, 3), (1, 3), (2, 5)],
+                [],
+                (3, DOMAIN_MIN, 3),
+                [
+                    (3, DOMAIN_MIN, 1),
+                    (0, DOMAIN_MIN, 1),
+                    (0, DOMAIN_MAX, 3),
+                    (1, DOMAIN_MIN, 1),
+                    (1, DOMAIN_MAX, 3),
+                    (2, DOMAIN_MIN, 1),
+                    (2, DOMAIN_MAX, 3),
+                ],
+            ),
+            # the offsets: x0 + 0 and x1 + 1 fill [0, 1], so x2 >= 2
+            (
+                [(0, 1), (0, 0), (0, 3)],
+                [0, 1, 0],
+                (2, DOMAIN_MIN, 2),
+                [(2, DOMAIN_MIN, 0), (0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, -1), (1, DOMAIN_MAX, 0)],
+            ),
+            # a failure: three variables inside [0, 1], and nothing on x3
+            (
+                [(0, 1), (0, 1), (0, 1), (0, 5)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [
+                    (0, DOMAIN_MIN, 0),
+                    (0, DOMAIN_MAX, 1),
+                    (1, DOMAIN_MIN, 0),
+                    (1, DOMAIN_MAX, 1),
+                    (2, DOMAIN_MIN, 0),
+                    (2, DOMAIN_MAX, 1),
+                ],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_alldifferent, domains, parameters, literal, expected_rows)
