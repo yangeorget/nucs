@@ -20,7 +20,12 @@ import pytest
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_REGULAR
-from nucs.propagators.regular_propagator import compute_domains_regular, get_state_regular, is_vacuous_regular
+from nucs.propagators.regular_propagator import (
+    compute_domains_regular,
+    explain_regular,
+    get_state_regular,
+    is_vacuous_regular,
+)
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -29,6 +34,21 @@ AT_LEAST_ONE_2 = [2, 2, 1, 1, 2, 2, 2, 0, 1]
 
 # Q=1, S=2, q0=1, both symbols self-loop on the single accepting state: accepts every word over {1, 2}
 ALL_ACCEPTING = [1, 2, 1, 1, 1, 1]
+
+# a nonogram row with the clue 3, 1 is white and 2 is black: before the block, 1, 2 or 3 blacks, after the block
+CLUE_3 = [5, 2, 1, 1, 2, 0, 3, 0, 4, 5, 0, 5, 0, 0, 0, 0, 1, 1]
+
+# a nonogram row with the clue 2 1
+CLUE_2_1 = [6, 2, 1, 1, 2, 0, 3, 4, 0, 4, 5, 6, 0, 6, 0, 0, 0, 0, 0, 1, 1]
+
+# over {1, 2, 3}: no symbol twice in a row, and the last symbol is 3; the state is the last symbol + 1
+NO_REPEAT_LAST_3 = [4, 3, 1, 2, 3, 4, 0, 3, 4, 2, 0, 4, 2, 3, 0, 0, 0, 0, 1]
+
+# over {1, 2, 3}, two symbols: the first is 1, or the second is 3
+FIRST_1_OR_SECOND_3 = [4, 3, 1, 2, 3, 3, 4, 4, 4, 0, 0, 4, 0, 0, 0, 0, 0, 0, 1]
+
+# over {1, 2, 3}, one symbol: 1 or 3; the initial state is 2, not 1
+ONE_OR_THREE = [2, 3, 2, 0, 0, 0, 1, 0, 1, 1, 0]
 
 
 class TestRegular(PropagatorTest):
@@ -87,6 +107,93 @@ class TestRegular(PropagatorTest):
                     doms,
                     var,
                 )
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            # cuts on both sides of the layer, and failures
+            ([(1, 2)] * 6, CLUE_2_1),
+            # interior symbols, which a bound cuts only with the symbols beyond them
+            ([(1, 3)] * 4, NO_REPEAT_LAST_3),
+            # values out of the alphabet
+            ([(0, 3)] * 3, AT_LEAST_ONE_2),
+        ],
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        q_nb, s_nb, q0 = parameters[:3]
+        d = parameters[3 : 3 + q_nb * s_nb]
+        accept = parameters[3 + q_nb * s_nb :]
+
+        def is_solution(point: tuple[int, ...]) -> bool:
+            return all(1 <= v <= s_nb for v in point) and _accepts(point, q_nb, s_nb, d, q0, accept)
+
+        self.assert_explanations_against_brute_force(compute_domains_regular, root, parameters, is_solution)
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            ([(1, 2)] * 6, CLUE_2_1),
+            ([(1, 3)] * 4, NO_REPEAT_LAST_3),
+            ([(0, 3)] * 3, AT_LEAST_ONE_2),
+        ],
+    )
+    def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        # the naive fallback is sound, so the brute-force test cannot see a cut that the explanation misses; the
+        # explanation of a literal has at most 2n - 1 rows, the naive one 2n
+        n = len(root)
+        parameters_arr = np.array(parameters, dtype=np.int32)
+        out = np.zeros((2 * n, 3), dtype=np.int32)
+        intervals = [
+            [(lo, hi) for lo in range(root_lo, root_hi + 1) for hi in range(lo, root_hi + 1)]
+            for root_lo, root_hi in root
+        ]
+        for sub_box in itertools.product(*intervals):
+            before = np.array(sub_box, dtype=np.int32)
+            domains = before.copy()
+            state = np.zeros(sum(get_state_regular(n, parameters)), dtype=np.int32)
+            if compute_domains_regular(domains, parameters_arr, state) == PROP_INCONSISTENCY:
+                row_nb = explain_regular(before, parameters_arr, -1, DOMAIN_MIN, 0, out)
+                assert row_nb < 2 * n, f"failure in {sub_box}: the naive explanation"
+                continue
+            for var_idx in range(n):
+                literals = []
+                if domains[var_idx, DOMAIN_MIN] > before[var_idx, DOMAIN_MIN]:
+                    literals += [
+                        (DOMAIN_MIN, int(domains[var_idx, DOMAIN_MIN])),
+                        (DOMAIN_MIN, int(before[var_idx, DOMAIN_MIN]) + 1),
+                    ]
+                if domains[var_idx, DOMAIN_MAX] < before[var_idx, DOMAIN_MAX]:
+                    literals += [
+                        (DOMAIN_MAX, int(domains[var_idx, DOMAIN_MAX])),
+                        (DOMAIN_MAX, int(before[var_idx, DOMAIN_MAX]) - 1),
+                    ]
+                for side, value in literals:
+                    row_nb = explain_regular(before, parameters_arr, var_idx, side, value, out)
+                    assert row_nb < 2 * n, f"{(var_idx, side, value)} in {sub_box}: the naive explanation"
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # the block starts at x0, thus x4 is white: the dead states go back to x0, and the free cells cut nothing
+            ([(2, 2)] + [(1, 2)] * 5, CLUE_3, (4, DOMAIN_MAX, 1), [(0, DOMAIN_MIN, 2)]),
+            # a failure: the block of 3 does not fit between two white cells
+            ([(1, 1), (1, 2), (1, 2), (1, 1)], CLUE_3, (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MAX, 1), (3, DOMAIN_MAX, 1)]),
+            # a weaker literal than the bound: x0 >= 2 is enough to force x1 = 3
+            ([(3, 3), (1, 3)], FIRST_1_OR_SECOND_3, (1, DOMAIN_MIN, 3), [(0, DOMAIN_MIN, 2)]),
+            # the own bound, made weaker: only the symbol 1 is accepted below 3
+            ([(2, 3)], ONE_OR_THREE, (0, DOMAIN_MIN, 3), [(0, DOMAIN_MIN, 2)]),
+            # out of the alphabet: the constraint alone gives x0 >= 1
+            ([(0, 2), (1, 2)], AT_LEAST_ONE_2, (0, DOMAIN_MIN, 1), []),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_regular, domains, parameters, literal, expected_rows)
 
     @pytest.mark.parametrize(
         "parameters,domains,vacuous",

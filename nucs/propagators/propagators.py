@@ -298,6 +298,7 @@ from nucs.propagators.nvalue_propagator import (
 )
 from nucs.propagators.regular_propagator import (
     compute_domains_regular,
+    explain_regular,
     get_complexity_regular,
     get_state_regular,
     get_triggers_regular,
@@ -861,6 +862,7 @@ ALG_REGULAR = register_propagator(
     idempotent=False,
     get_state_fct=get_state_regular,
     reports_changes=True,
+    explain_fct=explain_regular,
 )
 ALG_RELATION = register_propagator(
     get_triggers_relation,
