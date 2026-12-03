@@ -692,7 +692,8 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
 
     The explanation allocates its marks, (2 * n + 6) * (Q + 1) bytes, and its lists, O(Q * S) cells: the signature of
     the explain functions gives no state, and out has only 6 * n cells. The cost is O(Q * S) for the distances and the
-    predecessors, then the marks and the sweeps walk only the edges of the states in their lists.
+    predecessors, then the marks and the sweeps walk only the edges of the states in their lists. The distances and
+    the predecessors depend only on the automaton, but without a state each call computes them again.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

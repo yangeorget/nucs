@@ -1477,7 +1477,9 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     accepted word whatever the bounds are, and needs no literal; the sweeps stop when no dead state is left. A failure:
     the same rule keeps the initial state dead from the layer 0. *Departure:* the explanation allocates its marks
     ((2n + 6) * (Q + 1) bytes) and its lists (O(Q * S)), because the explain signature gives no state block and `out`
-    has only 6n cells; the allocation is 90 ns of a call.
+    has only 6n cells; the allocation is 90 ns of a call. For the same reason, each call computes again the
+    predecessors and the distances, which depend only on the automaton: O(Q * S), about 375 ns of the 1.6 µs below.
+    A cache of them needs a state block in the explain signature.
     *Check:* the brute-force test on each sub-box of three automata (a nonogram row, three symbols with interior values,
     values out of the alphabet), a test that no explanation falls back to the naive one, and the rows of six rules; 21
     mutants fail them.

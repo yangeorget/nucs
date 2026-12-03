@@ -16,9 +16,11 @@ import random
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
+from nucs.propagators.explanations import explain_naive
 from nucs.propagators.propagators import ALG_REGULAR
 from nucs.propagators.regular_propagator import (
     compute_domains_regular,
@@ -138,11 +140,18 @@ class TestRegular(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a cut that the explanation misses; the
-        # explanation of a literal has at most 2n - 1 rows, the naive one 2n
+        # the naive fallback is sound, so the brute-force test cannot see a cut that the explanation misses; a correct
+        # failure explanation can have 2n rows, thus the test compares the rows with the naive ones, not the count
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)
+        naive_out = np.zeros((2 * n, 3), dtype=np.int32)
+
+        def is_naive(box: NDArray, var_idx: int, side: int, value: int) -> bool:
+            row_nb = explain_regular(box, parameters_arr, var_idx, side, value, out)
+            naive_nb = explain_naive(box, parameters_arr, var_idx, side, value, naive_out)
+            return row_nb == naive_nb and np.array_equal(out[:row_nb], naive_out[:naive_nb])
+
         intervals = [
             [(lo, hi) for lo in range(root_lo, root_hi + 1) for hi in range(lo, root_hi + 1)]
             for root_lo, root_hi in root
@@ -152,8 +161,7 @@ class TestRegular(PropagatorTest):
             domains = before.copy()
             state = np.zeros(sum(get_state_regular(n, parameters)), dtype=np.int32)
             if compute_domains_regular(domains, parameters_arr, state) == PROP_INCONSISTENCY:
-                row_nb = explain_regular(before, parameters_arr, -1, DOMAIN_MIN, 0, out)
-                assert row_nb < 2 * n, f"failure in {sub_box}: the naive explanation"
+                assert not is_naive(before, -1, DOMAIN_MIN, 0), f"failure in {sub_box}: the naive explanation"
                 continue
             for var_idx in range(n):
                 literals = []
@@ -168,8 +176,9 @@ class TestRegular(PropagatorTest):
                         (DOMAIN_MAX, int(before[var_idx, DOMAIN_MAX]) - 1),
                     ]
                 for side, value in literals:
-                    row_nb = explain_regular(before, parameters_arr, var_idx, side, value, out)
-                    assert row_nb < 2 * n, f"{(var_idx, side, value)} in {sub_box}: the naive explanation"
+                    assert not is_naive(before, var_idx, side, value), (
+                        f"{(var_idx, side, value)} in {sub_box}: the naive explanation"
+                    )
 
     @pytest.mark.parametrize(
         "domains,parameters,literal,expected_rows",
