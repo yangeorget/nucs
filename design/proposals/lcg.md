@@ -712,8 +712,9 @@ The LCG papers explain this case with examples ([ohrimenko2007], examples 9 and 
 solvers uses the same idea ([achterberg]).
 
 **Lifting.** When the slack allows, a weaker bound of some `x_i` still forces the literal. A weaker bound gives a
-weaker, more general explanation. That is the *finesse* option of Chuffed. The first version does not lift; a later
-stage can measure it.
+weaker, more general explanation. That is the *finesse* option of Chuffed. Step 15 measured it and did not adopt
+it: on the instances where `LINEAR_EQ_C` gives the most literals, the clauses are almost as long, and the conflicts
+are up to 0.62 times as fast (7.0, step 15).
 
 `SUM_GEQ_C`, `SUM_LEQ_C` and the clauses of FlatZinc (`_post_clause`) are the case with all `a_i = 1` over 0/1
 variables. For a clause, the explanation is exactly the other literals of the clause.
@@ -1393,6 +1394,54 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     annotated: 0.75x the conflicts per second, 140 to 132. gbac: 401 to 374 and 408 to 385, at 0.95x and 1.04x.
     nside: the same, `MUL_EQ` gives few of its literals after `MAX_EQ`. One-step rules for each case of the signs,
     with the deletion as the fallback, could remove the cost on mcm.
+    *The order after the six groups* (2026-12-03, the counter of the literals, 20 s, the 16 medium instances). The mean
+    clause length, annotated and `-f`, after the linear group and now, and the propagators that give the most
+    literals now:
+
+    | instance | after the linear group | now | the most literals now |
+    |---|---|---|---|
+    | atp-stage2 | 20, 20 | 20, 20 | `DISJUNCTIVE` 15-44%, `NEQ_C_REIF` 17-26%, `ALLDIFFERENT` 10% |
+    | community | 2,479, 2,378 | 2,479, 2,379 | `LINEAR_EQ_C` 95-96% |
+    | filters | 41, 36 | 2, 1 | `CUMULATIVE` 48-50%, `DIFFN` 28-45% |
+    | gbac | 410, 420 | 374, 385 | `LINEAR_EQ_C` 57-71%, `BIN_PACKING_LOAD` 24-36% |
+    | gcc-benchmark | 86, 77 | 65, 60 | `GCC` 75-95%, `LINEAR_NEQ_C` 2-20% |
+    | kitchen | 32, 39 | 32, 39 | `LINEAR_EQ_C` 88-89% |
+    | mcm | 146, 80 | 125, 99 | `MUL_EQ` 14-34%, `COUNT_EQ` 17-43% |
+    | nonogram | 265, 138 | 265, 136 | `REGULAR` 100% |
+    | nside | 18, 1,771 | 14, 72 | `LINEAR_EQ_C` 98% |
+    | orthorio | 299, 253 | -, 181 | `ALLDIFFERENT` 73% |
+    | rect-euler | 46, 33 | 45, 28 | `LEQ_C_IMP` 23-48%, `LINEAR_EQ_C` 4-44% |
+    | saeling | 25, 43 | 24, 42 | `LINEAR_EQ_C` 25-30%, no propagator above 25% |
+    | sdn-chain | 531, 644 | 456, 119 | `SUM_GEQ_C` 77-79% |
+    | spot5 | 590, 305 | 590, 284 | `LINEAR_EQ_C` 98-99% |
+    | surface-based-tsp | 101, 92 | 74, 79 | `SUM_EQ_C` 40-71%, `LINEAR_EQ_C` 15-20% |
+    | tdtsp | 80, 97 | 72, 60 | `ELEMENT_L_EQ` 18-31%, `ALLDIFFERENT` 14-18%, `DIV_C_EQ` 16% |
+
+    (orthorio annotated: no count, the run failed. nside `-f` and spot5 `-f`: from the A/B of `MAX_EQ` and of the
+    lifting.) The propagators that have the naive explanation and give the most literals are now `ALLDIFFERENT`
+    (orthorio, tdtsp, atp-stage2), `REGULAR` (nonogram), `BIN_PACKING_LOAD` (gbac), `DISJUNCTIVE` (atp-stage2) and
+    `COUNT_EQ` (mcm). Step 15 continues in this order.
+    *Not adopted, the lifting of the linear explanations* (2026-12-03, branch `lcg-step15-lifting`, not merged). The
+    explain functions got the root bounds of the variables. `explain_linear` computed the room, the largest slack that
+    still forces the literal minus the slack at `REASON_POS`. It then moved the terms with the smallest cost to their
+    root bound (no literal), and weakened the bounds of the other terms. The brute-force tests passed, and seven
+    mutants failed them. *Measure* (30 s for each run, against b985d7a6, alternate order), the mean clause length
+    and the conflicts per second:
+
+    | instance | annotated | `-f` |
+    |---|---|---|
+    | community | 2,473 to 2,412, 0.66x | 2,291 to 2,365, 0.62x |
+    | spot5 | 590 to 590, 0.96x | 284 to 293, 0.82x |
+    | gbac | 374 to 363, 0.97x | 385 to 376, 0.94x |
+    | surface-based-tsp | 75 to 76, 0.96x | 78 to 101, 0.75x |
+    | kitchen | 33 to 33, 0.98x | 39 to 42, 0.90x |
+
+    The clauses are almost as long, and the conflicts are slower. The cause: the conflict analysis asks almost
+    always for the literal that the propagator wrote, at the bound that it wrote. Then the room is
+    `a_j - 1 - (slack mod a_j)`, which is 0 when `a_j = 1`. An objective `sum(a_i * x_i) = z` over 0/1 variables
+    needs each term that is at 1, thus no term can go. When there is room, the sort of the costs over thousands of
+    terms costs more than the shorter clauses give back. A shorter clause for the objective needs another idea,
+    for example to not learn the clauses that the objective explains.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
