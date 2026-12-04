@@ -31,6 +31,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   with more variables inside than values.
   `regular` explains a bound, or a failure, by the edges of the layered graph that the bounds cut: it follows the
   dead states away from the cut layer, and writes a bound only where an edge from a dead state reaches a live one.
+  `bin_packing_load` explains a literal by one bin, which proves it by exact subset-sum reasoning, or by the total
+  weight of the items.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc

@@ -17,11 +17,26 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MIN_MAX, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.propagators.explanations import explain_naive, write_literal
 
 # Budgets bounding the exact subset-sum reasoning so a single call stays cheap on large instances; beyond
 # them the propagator falls back to the (always sound) load bounds and O(1) item rules.
 SUBSET_SUM_CAP = 4096  # maximum total candidate weight for which the reachability array is built
 ITEM_SUBSET_CAP = 48  # maximum number of candidates for which per-item no-sum pruning is run
+
+# The status of an item for one bin, in the explanation.
+ITEM_IN = 0  # the item is fixed to the bin
+ITEM_OUT = 1  # a bound of the item excludes the bin
+ITEM_CANDIDATE = 2  # the item can be in the bin or not
+
+# What the explanation asks one bin to prove.
+BIN_QUERY_FAIL = 0  # the bin has no valid load
+BIN_QUERY_LOAD_MIN = 1  # the load is at least the bound
+BIN_QUERY_LOAD_MAX = 2  # the load is at most the bound
+BIN_QUERY_EXCLUDE = 3  # the item t is not in the bin
+BIN_QUERY_FORCE = 4  # the item t is in the bin
+
+NEED_NONE = 1 << 40  # no bound needed, in the table of the bounds that the explanation needs
 
 
 def _table_shape(parameters: Sequence[int]) -> tuple[int, int]:
@@ -342,3 +357,451 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
             if load[DOMAIN_MIN] > load[DOMAIN_MAX]:
                 return PROP_INCONSISTENCY
     return PROP_CONSISTENCY
+
+
+@njit(cache=True, inline="always")
+def item_status(domains: NDArray, bin_nb: int, i: int, v: int) -> int:
+    """
+    Returns the status of an item for the bin with the value v.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param bin_nb: the number of bins
+    :type bin_nb: int
+    :param i: the item
+    :type i: int
+    :param v: the value of the bin
+    :type v: int
+
+    :return: ITEM_IN, ITEM_OUT or ITEM_CANDIDATE
+    :rtype: int
+    """
+    if domains[bin_nb + i, DOMAIN_MIN] > v or domains[bin_nb + i, DOMAIN_MAX] < v:
+        return ITEM_OUT
+    if domains[bin_nb + i, DOMAIN_MIN] == domains[bin_nb + i, DOMAIN_MAX]:
+        return ITEM_IN
+    return ITEM_CANDIDATE
+
+
+@njit(cache=True, inline="always")
+def bin_proves(
+    parameters: NDArray, status: NDArray, load_lo: int, load_hi: int, query: int, t: int, bound: int, reach: NDArray
+) -> bool:
+    """
+    Returns whether one bin proves a query by exact subset-sum reasoning: no sum of the candidates other than t
+    gives a load in the window of the query.
+
+    :param parameters: the bin offset then the item weights
+    :type parameters: NDArray
+    :param status: the status of each item for the bin
+    :type status: NDArray
+    :param load_lo: the lower bound of the load
+    :type load_lo: int
+    :param load_hi: the upper bound of the load
+    :type load_hi: int
+    :param query: one of the BIN_QUERY_* constants
+    :type query: int
+    :param t: the item of BIN_QUERY_EXCLUDE and BIN_QUERY_FORCE, -1 for the others
+    :type t: int
+    :param bound: the bound of BIN_QUERY_LOAD_MIN and BIN_QUERY_LOAD_MAX
+    :type bound: int
+    :param reach: at least the total weight + 1 cells of scratch
+    :type reach: NDArray
+
+    :return: True when the query holds
+    :rtype: bool
+    """
+    required = 0
+    total = 0
+    for k in range(len(status)):
+        if status[k] == ITEM_IN:
+            required += parameters[1 + k]
+        elif status[k] == ITEM_CANDIDATE and k != t:
+            total += parameters[1 + k]
+    lo = load_lo - required
+    hi = load_hi - required
+    if query == BIN_QUERY_LOAD_MIN:
+        hi = bound - 1 - required
+    elif query == BIN_QUERY_LOAD_MAX:
+        lo = bound + 1 - required
+    elif query == BIN_QUERY_EXCLUDE:
+        lo -= parameters[1 + t]
+        hi -= parameters[1 + t]
+    lo = max(lo, 0)
+    hi = min(hi, total)
+    if lo > hi:
+        return True
+    reach[: total + 1] = 0
+    reach[0] = 1
+    for k in range(len(status)):
+        if status[k] == ITEM_CANDIDATE and k != t:
+            w = parameters[1 + k]
+            for sm in range(total, w - 1, -1):
+                if reach[sm - w]:
+                    reach[sm] = 1
+    for sm in range(lo, hi + 1):
+        if reach[sm]:
+            return False
+    return True
+
+
+@njit(cache=True, inline="always")
+def need_bound(need: NDArray, var: int, side: int, value: int) -> None:
+    """
+    Records that the explanation needs [var >= value] or [var <= value], and keeps the stronger of two bounds of the
+    same side.
+
+    :param need: the bounds that the explanation needs, one row for each variable
+    :type need: NDArray
+    :param var: the variable
+    :type var: int
+    :param side: DOMAIN_MIN for [var >= value], DOMAIN_MAX for [var <= value]
+    :type side: int
+    :param value: the value of the bound
+    :type value: int
+    """
+    if side == DOMAIN_MIN:
+        need[var, DOMAIN_MIN] = max(need[var, DOMAIN_MIN], value)
+    else:
+        need[var, DOMAIN_MAX] = min(need[var, DOMAIN_MAX], value)
+
+
+@njit(cache=True, inline="always")
+def explain_bin(
+    domains: NDArray,
+    parameters: NDArray,
+    j: int,
+    query: int,
+    t: int,
+    bound: int,
+    status: NDArray,
+    reach: NDArray,
+    need: NDArray,
+) -> bool:
+    """
+    Explains a query by the bin j alone, when it proves the query from the bounds that the call read.
+
+    The explanation starts from the bounds of the load and from the status of each item, then removes each of them
+    that the bin does not need: a bound of the load becomes 0 or the total weight, which the constraint implies, and
+    an item in or out becomes a candidate. An item in needs its two bounds, an item out the bound that excludes the
+    bin, as weak as it can be.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the bin offset then the item weights
+    :type parameters: NDArray
+    :param j: the bin
+    :type j: int
+    :param query: one of the BIN_QUERY_* constants
+    :type query: int
+    :param t: the item of BIN_QUERY_EXCLUDE and BIN_QUERY_FORCE, a candidate of the bin, -1 for the others
+    :type t: int
+    :param bound: the bound of BIN_QUERY_LOAD_MIN and BIN_QUERY_LOAD_MAX
+    :type bound: int
+    :param status: one cell for each item, of scratch
+    :type status: NDArray
+    :param reach: at least the total weight + 1 cells of scratch
+    :type reach: NDArray
+    :param need: the bounds that the explanation needs, which get those of the bin
+    :type need: NDArray
+
+    :return: False when the bin alone does not prove the query, and need is then unchanged
+    :rtype: bool
+    """
+    item_nb = len(status)
+    bin_nb = len(domains) - item_nb
+    v = parameters[0] + j
+    weight_sum = 0
+    for k in range(item_nb):
+        status[k] = item_status(domains, bin_nb, k, v)
+        weight_sum += parameters[1 + k]
+    load_lo = max(domains[j, DOMAIN_MIN], 0)  # a load is a sum of non-negative weights
+    load_hi = min(domains[j, DOMAIN_MAX], weight_sum)
+    # the step -1 checks the bounds that the call read, the steps 0 and 1 relax the bounds of the load, and the step
+    # 2 + k relaxes the item k; one call of bin_proves keeps the code that Numba inlines small
+    for step in range(-1, item_nb + 2):
+        try_lo = load_lo
+        try_hi = load_hi
+        k = step - 2
+        kept = ITEM_CANDIDATE
+        if step == 0:
+            if load_lo == 0:
+                continue
+            try_lo = 0
+        elif step == 1:
+            if load_hi == weight_sum:
+                continue
+            try_hi = weight_sum
+        elif step >= 2:
+            if k == t or status[k] == ITEM_CANDIDATE:
+                continue
+            kept = status[k]
+            status[k] = ITEM_CANDIDATE
+        if bin_proves(parameters, status, try_lo, try_hi, query, t, bound, reach):
+            load_lo = try_lo
+            load_hi = try_hi
+        elif step == -1:
+            return False
+        elif step >= 2:
+            status[k] = kept
+    if load_lo > 0:
+        need_bound(need, j, DOMAIN_MIN, load_lo)
+    if load_hi < weight_sum:
+        need_bound(need, j, DOMAIN_MAX, load_hi)
+    for k in range(item_nb):
+        if k != t:
+            if status[k] == ITEM_IN:
+                need_bound(need, bin_nb + k, DOMAIN_MIN, v)
+                need_bound(need, bin_nb + k, DOMAIN_MAX, v)
+            elif status[k] == ITEM_OUT:
+                if domains[bin_nb + k, DOMAIN_MIN] > v:
+                    need_bound(need, bin_nb + k, DOMAIN_MIN, v + 1)
+                else:
+                    need_bound(need, bin_nb + k, DOMAIN_MAX, v - 1)
+    return True
+
+
+@njit(cache=True, inline="always")
+def bin_load_bounds(domains: NDArray, parameters: NDArray, k: int, status: NDArray, reach: NDArray) -> tuple[int, int]:
+    """
+    Returns the smallest and the largest load of the bin k that the bin alone proves: the loads, within the bounds of
+    the load, that the items in the bin and a subset of its candidates give.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the bin offset then the item weights
+    :type parameters: NDArray
+    :param k: the bin
+    :type k: int
+    :param status: one cell for each item, of scratch
+    :type status: NDArray
+    :param reach: at least the total weight + 1 cells of scratch
+    :type reach: NDArray
+
+    :return: the smallest and the largest load, with the smallest above the largest when the bin has no valid load
+    :rtype: tuple[int, int]
+    """
+    item_nb = len(status)
+    bin_nb = len(domains) - item_nb
+    v = parameters[0] + k
+    required = 0
+    total = 0
+    weight_sum = 0
+    for i in range(item_nb):
+        status[i] = item_status(domains, bin_nb, i, v)
+        weight_sum += parameters[1 + i]
+        if status[i] == ITEM_IN:
+            required += parameters[1 + i]
+        elif status[i] == ITEM_CANDIDATE:
+            total += parameters[1 + i]
+    lo = max(max(domains[k, DOMAIN_MIN], 0) - required, 0)
+    hi = min(min(domains[k, DOMAIN_MAX], weight_sum) - required, total)
+    reach[: total + 1] = 0
+    reach[0] = 1
+    for i in range(item_nb):
+        if status[i] == ITEM_CANDIDATE:
+            w = parameters[1 + i]
+            for sm in range(total, w - 1, -1):
+                if reach[sm - w]:
+                    reach[sm] = 1
+    first = -1
+    for sm in range(lo, hi + 1):
+        if reach[sm]:
+            first = sm
+            break
+    if first < 0:
+        return 1, 0
+    last = first
+    for sm in range(hi, first, -1):
+        if reach[sm]:
+            last = sm
+            break
+    return required + first, required + last
+
+
+@njit(cache=True, inline="always")
+def explain_channeling(
+    domains: NDArray,
+    parameters: NDArray,
+    j: int,
+    side: int,
+    value: int,
+    status: NDArray,
+    reach: NDArray,
+    need: NDArray,
+) -> bool:
+    """
+    Explains a bound of the load j, or a failure (j = -1), by the total weight: when each item is in a bin, the loads
+    add up to the total weight. The explanation needs the bounds of the items that keep them in the bins, and one
+    bound of each other load: the bound that its bin alone proves (bin_load_bounds), with the explanation of that bin.
+    The propagator also adds up the loads after each bin made them stronger.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the bin offset then the item weights
+    :type parameters: NDArray
+    :param j: the load of the literal, -1 for a failure
+    :type j: int
+    :param side: DOMAIN_MIN for [load_j >= value], DOMAIN_MAX for [load_j <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param status: one cell for each item, of scratch
+    :type status: NDArray
+    :param reach: at least the total weight + 1 cells of scratch
+    :type reach: NDArray
+    :param need: the bounds that the explanation needs, which get those of the total weight
+    :type need: NDArray
+
+    :return: False when the total weight does not prove the literal; need can then have changed
+    :rtype: bool
+    """
+    item_nb = len(parameters) - 1
+    bin_nb = len(domains) - item_nb
+    bin_low = parameters[0]
+    bin_high = bin_low + bin_nb - 1
+    weight_sum = 0
+    for i in range(item_nb):
+        weight_sum += parameters[1 + i]
+        if domains[bin_nb + i, DOMAIN_MIN] < bin_low or domains[bin_nb + i, DOMAIN_MAX] > bin_high:
+            return False
+    min_sum = 0
+    max_sum = 0
+    for k in range(bin_nb):
+        if k != j:
+            load_min, load_max = bin_load_bounds(domains, parameters, k, status, reach)
+            if load_min > load_max:
+                return False
+            min_sum += load_min
+            max_sum += load_max
+    if j < 0:
+        if min_sum > weight_sum:
+            load_side = DOMAIN_MIN
+        elif max_sum < weight_sum:
+            load_side = DOMAIN_MAX
+        else:
+            return False
+    elif side == DOMAIN_MIN and weight_sum - max_sum >= value:
+        load_side = DOMAIN_MAX
+    elif side == DOMAIN_MAX and weight_sum - min_sum <= value:
+        load_side = DOMAIN_MIN
+    else:
+        return False
+    query = BIN_QUERY_LOAD_MIN if load_side == DOMAIN_MIN else BIN_QUERY_LOAD_MAX
+    for k in range(bin_nb):
+        if k != j:
+            load_min, load_max = bin_load_bounds(domains, parameters, k, status, reach)
+            bound = load_min if load_side == DOMAIN_MIN else load_max
+            implied = bound <= 0 if load_side == DOMAIN_MIN else bound >= weight_sum
+            if not implied and not explain_bin(domains, parameters, k, query, -1, bound, status, reach, need):
+                return False
+    for i in range(item_nb):
+        need_bound(need, bin_nb + i, DOMAIN_MIN, bin_low)
+        need_bound(need, bin_nb + i, DOMAIN_MAX, bin_high)
+    return True
+
+
+@njit(cache=True)
+def explain_bin_packing_load(
+    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, of the bin_packing_load constraint by one bin, or by the total weight
+    (design/proposals/lcg.md, 5.3):
+
+    - a bound of a load, or a failure: one bin that proves it by exact subset-sum reasoning (explain_bin), else the
+      total weight of the items (explain_channeling);
+    - [bin_i >= x]: one bin u >= x that the item must be in, else each bin from the lower bound of the item to x - 1,
+      which the item cannot be in, and the lower bound of the item; [bin_i <= x] is the same on the other side.
+
+    Each bin proves its part from the bounds that the call read. The propagator also chains the bins in one call: a
+    bin reads the items that an earlier bin fixed. A literal that only this chain gives gets the naive explanation,
+    and so does each literal when the total weight is above SUBSET_SUM_CAP. The bounds go first into a table, which
+    keeps for each variable and side the strongest bound that a part needs, thus the explanation has at most 2 * n
+    rows. The explanation allocates the table and the subset sums: the signature of the explain functions gives no
+    state.
+
+    :param domains: the bounds that the call read, the loads then the bins
+    :type domains: NDArray
+    :param parameters: the bin offset then the item weights
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    n = len(domains)
+    item_nb = len(parameters) - 1
+    bin_nb = n - item_nb
+    bin_low = parameters[0]
+    bin_high = bin_low + bin_nb - 1
+    weight_sum = 0
+    for i in range(item_nb):
+        weight_sum += parameters[1 + i]
+    if weight_sum > SUBSET_SUM_CAP:
+        return explain_naive(domains, parameters, var_idx, side, value, out)
+    cells = np.empty(weight_sum + 1 + item_nb + 2 * n, dtype=np.int64)
+    reach = cells[: weight_sum + 1]
+    status = cells[weight_sum + 1 : weight_sum + 1 + item_nb]
+    need = cells[weight_sum + 1 + item_nb :].reshape((n, 2))
+    need[:, DOMAIN_MIN] = -NEED_NONE
+    need[:, DOMAIN_MAX] = NEED_NONE
+    found = False
+    if var_idx < 0:
+        for j in range(bin_nb):
+            if explain_bin(domains, parameters, j, BIN_QUERY_FAIL, -1, 0, status, reach, need):
+                found = True
+                break
+        if not found:
+            found = explain_channeling(domains, parameters, -1, side, value, status, reach, need)
+    elif var_idx < bin_nb:
+        query = BIN_QUERY_LOAD_MIN if side == DOMAIN_MIN else BIN_QUERY_LOAD_MAX
+        found = explain_bin(domains, parameters, var_idx, query, -1, value, status, reach, need)
+        if not found:
+            found = explain_channeling(domains, parameters, var_idx, side, value, status, reach, need)
+    else:
+        i = var_idx - bin_nb
+        item_min = domains[var_idx, DOMAIN_MIN]
+        item_max = domains[var_idx, DOMAIN_MAX]
+        # the bins that would give the literal if the item had to be in one of them
+        if side == DOMAIN_MIN:
+            force_lo = max(value, bin_low)
+            force_hi = min(item_max, bin_high)
+        else:
+            force_lo = max(item_min, bin_low)
+            force_hi = min(value, bin_high)
+        for u in range(force_lo, force_hi + 1):
+            if explain_bin(domains, parameters, u - bin_low, BIN_QUERY_FORCE, i, 0, status, reach, need):
+                found = True
+                break
+        if not found:
+            # the bins between the bound of the item and the literal, which the item cannot be in
+            if side == DOMAIN_MIN:
+                exclude_lo = item_min
+                exclude_hi = value - 1
+            else:
+                exclude_lo = value + 1
+                exclude_hi = item_max
+            found = bin_low <= exclude_lo and exclude_hi <= bin_high
+            v = exclude_lo
+            while found and v <= exclude_hi:
+                found = explain_bin(domains, parameters, v - bin_low, BIN_QUERY_EXCLUDE, i, 0, status, reach, need)
+                v += 1
+            if found:
+                need_bound(need, var_idx, side, item_min if side == DOMAIN_MIN else item_max)
+    if not found:
+        return explain_naive(domains, parameters, var_idx, side, value, out)
+    row = 0
+    for var in range(n):
+        if need[var, DOMAIN_MIN] != -NEED_NONE:
+            row = write_literal(out, row, var, DOMAIN_MIN, need[var, DOMAIN_MIN])
+        if need[var, DOMAIN_MAX] != NEED_NONE:
+            row = write_literal(out, row, var, DOMAIN_MAX, need[var, DOMAIN_MAX])
+    return row
