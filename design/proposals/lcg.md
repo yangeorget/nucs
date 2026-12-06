@@ -1525,7 +1525,10 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     table with the strongest bound for each variable and side, thus at most 2n rows. The propagator also chains the
     bins in one call (a bin reads the items that an earlier bin fixed); a literal that only this chain gives falls
     back to the naive explanation: 1.6% of 70,805 literals on gbac-like boxes (9 bins, the weights of gbac), and 1.8%
-    of the failures, with 7.9 rows. Without the bounds of the other loads that their bins prove, 12% fell back.
+    of the failures, with 7.9 rows. Without the bounds of the other loads that their bins prove, 12% fell back. The
+    explanation of one bin builds the subset sums up to item_nb + 3 times: above `EXPLAIN_WORK_CAP` (2^18 for
+    bin_nb * (item_nb + 3) * item_nb * (W + 1)), and when a weight is negative, the explanation is the naive one. The
+    37 constraints of gbac stay below the cap (the largest needs 173,502).
     *Check:* the brute-force test on each sub-box of three roots (two bins, values out of the bins, three bins), a test
     that no explanation falls back with one bin (no chain), and six rule cases; 20 mutants fail them.
     *Measure* (30 s for each run, against 48949b04): gbac, the mean clause length 374 to 348 (annotated) and 385 to
