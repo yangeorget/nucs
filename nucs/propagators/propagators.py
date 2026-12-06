@@ -37,6 +37,7 @@ from nucs.propagators.alldifferent_propagator import (
 from nucs.propagators.and_eq_propagator import compute_domains_and_eq, get_complexity_and_eq, get_triggers_and_eq
 from nucs.propagators.bin_packing_load_propagator import (
     compute_domains_bin_packing_load,
+    explain_bin_packing_load,
     get_complexity_bin_packing_load,
     get_state_bin_packing_load,
     get_triggers_bin_packing_load,
@@ -638,6 +639,7 @@ ALG_BIN_PACKING_LOAD = register_propagator(
     compute_domains_bin_packing_load,
     idempotent=False,
     get_state_fct=get_state_bin_packing_load,
+    explain_fct=explain_bin_packing_load,
 )
 ALG_LINEAR_EQ_C = register_propagator(
     get_triggers_linear_eq_c,

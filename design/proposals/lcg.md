@@ -1513,6 +1513,27 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     The new explanation is faster on 11 instances of 15 annotated, and slower on none; on 10 with `-f`, and slower on
     two. The search `-f` is not deterministic: two more runs of 2011 non_med_1 `-f` solve it with neither version. The
     annotated search follows the same order of the choices with both versions, thus it measures the clauses alone.
+    *Done, `BIN_PACKING_LOAD`* (2026-12-04): `explain_bin_packing_load`, in `bin_packing_load_propagator.py`. One bin
+    alone is a subset-sum: each item is in the bin, out of it, or a candidate. Exact subset-sum reasoning on one bin,
+    from the bounds that the call read, proves each rule of the propagator for that bin (a failure, a bound of the
+    load, an item out, an item in). The explanation of a bin starts from the bounds of the load and the status of
+    each item, and removes each of them that the bin does not need: a bound of the load becomes 0 or the total weight,
+    which the constraint implies, and an item in or out becomes a candidate. `[bin_i >= x]`: one bin u >= x that the
+    item must be in, else each bin from the lower bound of the item to x - 1, which the item cannot be in. A bound of
+    a load, or a failure: one bin, else the total weight (when each item is in a bin, the loads add up to it), with
+    the bound of each other load that its bin alone proves, and the explanation of that bin. The bounds go into a
+    table with the strongest bound for each variable and side, thus at most 2n rows. The propagator also chains the
+    bins in one call (a bin reads the items that an earlier bin fixed); a literal that only this chain gives falls
+    back to the naive explanation: 1.6% of 70,805 literals on gbac-like boxes (9 bins, the weights of gbac), and 1.8%
+    of the failures, with 7.9 rows. Without the bounds of the other loads that their bins prove, 12% fell back. The
+    explanation of one bin builds the subset sums up to item_nb + 3 times: above `EXPLAIN_WORK_CAP` (2^18 for
+    bin_nb * (item_nb + 3) * item_nb * (W + 1)), and when a weight is negative, the explanation is the naive one. The
+    37 constraints of gbac stay below the cap (the largest needs 173,502).
+    *Check:* the brute-force test on each sub-box of three roots (two bins, values out of the bins, three bins), a test
+    that no explanation falls back with one bin (no chain), and six rule cases; 20 mutants fail them.
+    *Measure* (30 s for each run, against 48949b04): gbac, the mean clause length 374 to 348 (annotated) and 385 to
+    342 (`-f`), the conflicts per second 1.03x and 0.97x, the objective 25,983 to 25,983 and 27,071 to 27,003; kitchen
+    (control) 1.00x and 0.98x. The gain is small: `LINEAR_EQ_C` gives most of the literals of gbac.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
