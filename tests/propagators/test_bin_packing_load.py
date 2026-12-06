@@ -125,7 +125,9 @@ class TestBinPackingLoad(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back_with_one_bin(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a rule that the explanation misses
+        # the naive fallback is sound, so the brute-force test cannot see a rule that the explanation misses. The
+        # naive explanation of [x >= v] has the opposite bound [x <= max], which this explanation never needs; with one
+        # bin, a failure needs one bound of the load at most, thus it never has the 2n rows of the naive one
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)
@@ -133,6 +135,9 @@ class TestBinPackingLoad(PropagatorTest):
 
         def is_naive(box: NDArray, var_idx: int, side: int, value: int) -> bool:
             row_nb = explain_bin_packing_load(box, parameters_arr, var_idx, side, value, out)
+            if var_idx >= 0:
+                rows = out[:row_nb].tolist()
+                return [var_idx, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, int(box[var_idx, 1 - side])] in rows
             naive_nb = explain_naive(box, parameters_arr, var_idx, side, value, naive_out)
             return row_nb == naive_nb and np.array_equal(out[:row_nb], naive_out[:naive_nb])
 
@@ -163,6 +168,25 @@ class TestBinPackingLoad(PropagatorTest):
                     assert not is_naive(before, var_idx, side, value), (
                         f"{(var_idx, side, value)} in {sub_box}: the naive explanation"
                     )
+
+    @pytest.mark.parametrize(
+        "domains,parameters",
+        [
+            # 2 * (30 + 3) * 30 * 301 cells of subset sums, above EXPLAIN_WORK_CAP; below it, [load_1 >= 2] needs only
+            # the bounds of the item fixed to bin 1
+            ([(0, 300), (0, 300), (1, 1)] + [(1, 2)] * 29, [1] + [10] * 30),
+            # a negative weight, which the subset sums do not allow
+            ([(0, 3), (0, 3), (1, 1), (1, 2)], [1, 2, -1]),
+        ],
+    )
+    def test_explain_falls_back_to_naive(self, domains: list[tuple[int, int]], parameters: list[int]) -> None:
+        box = np.array(domains, dtype=np.int32)
+        parameters_arr = np.array(parameters, dtype=np.int32)
+        out = np.zeros((2 * len(box), 3), dtype=np.int32)
+        naive_out = np.zeros((2 * len(box), 3), dtype=np.int32)
+        row_nb = explain_bin_packing_load(box, parameters_arr, 0, DOMAIN_MIN, 2, out)
+        naive_nb = explain_naive(box, parameters_arr, 0, DOMAIN_MIN, 2, naive_out)
+        assert row_nb == naive_nb and np.array_equal(out[:row_nb], naive_out[:naive_nb])
 
     @pytest.mark.parametrize(
         "domains,parameters,literal,expected_rows",
