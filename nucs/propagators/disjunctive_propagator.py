@@ -24,6 +24,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.explanations import explain_naive, write_literal
 
 # The earliest completion time of an empty set of tasks: small enough that adding durations to it stays below any
 # real time, large enough that doing so cannot overflow.
@@ -37,6 +38,21 @@ PERM_LCT = 2
 PERM_LST = 3
 PERM_ECT = 4
 PERM_NB = 5
+
+# The widest bounds of a start time, which the deletion of the explanation gives to a bound that it removes.
+INT32_MIN = -(1 << 31)
+INT32_MAX = (1 << 31) - 1
+
+# The rules of the explanation look at O(n^3) windows, and its deletion calls the propagator 2n + 1 times: above this
+# number of tasks, the explanation is the naive one.
+EXPLAIN_TASK_CAP = 32
+
+# The rules of the explanation, which explain_disjunctive tries on the bounds that the call read.
+RULE_NONE = 0
+RULE_OVERLOAD = 1  # the tasks inside [a, b] need more than b - a
+RULE_EDGE_FINDING = 2  # i and the tasks inside [a, b] do not fit unless i is last
+RULE_PRECEDENCES = 3  # each task that cannot start after i completes is before i
+RULE_NOT_FIRST = 4  # i and the tasks that complete by b do not fit if i is first
 
 
 def get_complexity_disjunctive(n: int, parameters: NDArray) -> int:
@@ -632,3 +648,432 @@ def compute_domains_disjunctive(domains: NDArray, parameters: NDArray, prop_stat
     if bound_nb == n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
+
+
+@njit(cache=True, inline="always")
+def disjunctive_forces(
+    box: NDArray, work: NDArray, parameters: NDArray, state: NDArray, var_idx: int, side: int, value: int
+) -> bool:
+    """
+    Tells whether one call of the propagator on a box fails, or sets a literal.
+
+    :param box: the bounds of the start times
+    :type box: NDArray
+    :param work: a scratch array of the shape of box, which the call writes
+    :type work: NDArray
+    :param parameters: the durations
+    :type parameters: NDArray
+    :param state: a state block of the propagator, which keeps its sort permutations
+    :type state: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [s >= value], DOMAIN_MAX for [s <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: True when the call fails, or sets the literal
+    :rtype: bool
+    """
+    work[:] = box
+    if compute_domains_disjunctive(work, parameters, state) == PROP_INCONSISTENCY:
+        return True
+    if var_idx < 0:
+        return False
+    if side == DOMAIN_MIN:
+        return work[var_idx, DOMAIN_MIN] >= value
+    return work[var_idx, DOMAIN_MAX] <= value
+
+
+@njit(cache=True, inline="always")
+def write_task_literal(out: NDArray, row: int, k: int, side: int, value: int, mirrored: bool, p_k: int) -> int:
+    """
+    Writes [s_k >= value] or [s_k <= value] of the oriented box, as a literal of the start times: in the mirrored box,
+    the start time of k is -s_k - p_k.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the next row of out
+    :type row: int
+    :param k: the task
+    :type k: int
+    :param side: DOMAIN_MIN or DOMAIN_MAX, in the oriented box
+    :type side: int
+    :param value: the value of the literal, in the oriented box
+    :type value: int
+    :param mirrored: whether the box is mirrored
+    :type mirrored: bool
+    :param p_k: the duration of k
+    :type p_k: int
+
+    :return: the next row
+    :rtype: int
+    """
+    if mirrored:
+        return write_literal(out, row, k, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, -value - p_k)
+    return write_literal(out, row, k, side, value)
+
+
+@njit(cache=True, inline="always")
+def find_overload(est: NDArray, lst: NDArray, p: NDArray) -> tuple[int, int, int]:
+    """
+    Finds the window [a, b] of an overload with the fewest tasks: the tasks with est >= a and lct <= b need more than
+    b - a.
+
+    :param est: the earliest start times
+    :type est: NDArray
+    :param lst: the latest start times
+    :type lst: NDArray
+    :param p: the durations
+    :type p: NDArray
+
+    :return: the number of rows of the explanation (2n + 1 when there is none), a and b
+    :rtype: tuple[int, int, int]
+    """
+    n = len(est)
+    best_rows = 2 * n + 1
+    best_a = 0
+    best_b = 0
+    for x in range(n):
+        a = est[x]
+        for y in range(n):
+            b = lst[y] + p[y]
+            energy = 0
+            count = 0
+            for k in range(n):
+                if est[k] >= a and lst[k] + p[k] <= b:
+                    energy += p[k]
+                    count += 1
+            if count > 0 and energy > b - a and 2 * count < best_rows:
+                best_rows = 2 * count
+                best_a = a
+                best_b = b
+    return best_rows, best_a, best_b
+
+
+@njit(cache=True, inline="always")
+def find_edge_finding(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int, int, int]:
+    """
+    Finds the edge finding with the fewest tasks that gives [s_i >= v]: the tasks of Omega (est >= a, lct <= b) and i
+    (est_i >= a) need more than b - a, thus i is last; the tasks of Omega with est >= a2 then complete by
+    a2 + their durations >= v at least.
+
+    :param est: the earliest start times
+    :type est: NDArray
+    :param lst: the latest start times
+    :type lst: NDArray
+    :param p: the durations
+    :type p: NDArray
+    :param i: the task of the literal
+    :type i: int
+    :param v: the value of the literal
+    :type v: int
+
+    :return: the number of rows of the explanation (2n + 1 when there is none), a, b and a2
+    :rtype: tuple[int, int, int, int]
+    """
+    n = len(est)
+    best_rows = 2 * n + 1
+    best = (0, 0, 0)
+    for x in range(n):
+        a = est[x]
+        if a > est[i]:
+            continue
+        for y in range(n):
+            if y == i:
+                continue
+            b = lst[y] + p[y]
+            energy = 0
+            count = 0
+            for k in range(n):
+                if k != i and est[k] >= a and lst[k] + p[k] <= b:
+                    energy += p[k]
+                    count += 1
+            if count == 0 or a + energy + p[i] <= b or 1 + 2 * count >= best_rows:
+                continue
+            for z in range(n):
+                a2 = est[z]
+                if a2 < a:
+                    continue
+                tail = 0
+                for k in range(n):
+                    if k != i and est[k] >= a2 and lst[k] + p[k] <= b:
+                        tail += p[k]
+                if tail > 0 and a2 + tail >= v:
+                    best_rows = 1 + 2 * count
+                    best = (a, b, a2)
+                    break
+    return best_rows, best[0], best[1], best[2]
+
+
+@njit(cache=True, inline="always")
+def find_precedences(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int]:
+    """
+    Finds the detectable precedences with the fewest tasks that give [s_i >= v]: each task k with lst_k < est_i + p_i
+    is before i, thus the tasks of them with est >= a2 complete by a2 + their durations >= v at least.
+
+    :param est: the earliest start times
+    :type est: NDArray
+    :param lst: the latest start times
+    :type lst: NDArray
+    :param p: the durations
+    :type p: NDArray
+    :param i: the task of the literal
+    :type i: int
+    :param v: the value of the literal
+    :type v: int
+
+    :return: the number of rows of the explanation (2n + 1 when there is none), and a2
+    :rtype: tuple[int, int]
+    """
+    n = len(est)
+    best_rows = 2 * n + 1
+    best_a2 = 0
+    for z in range(n):
+        a2 = est[z]
+        tail = 0
+        count = 0
+        for k in range(n):
+            if k != i and lst[k] < est[i] + p[i] and est[k] >= a2:
+                tail += p[k]
+                count += 1
+        if count > 0 and a2 + tail >= v and 1 + 2 * count < best_rows:
+            best_rows = 1 + 2 * count
+            best_a2 = a2
+    return best_rows, best_a2
+
+
+@njit(cache=True, inline="always")
+def find_not_first(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int]:
+    """
+    Finds the not-first with the fewest tasks that gives [s_i >= v]: the tasks of Omega (lct <= b, est + p >= v) and i
+    do not fit in [est_i, b] if i is first, thus a task of Omega is before i, and completes by v at least.
+
+    :param est: the earliest start times
+    :type est: NDArray
+    :param lst: the latest start times
+    :type lst: NDArray
+    :param p: the durations
+    :type p: NDArray
+    :param i: the task of the literal
+    :type i: int
+    :param v: the value of the literal
+    :type v: int
+
+    :return: the number of rows of the explanation (2n + 1 when there is none), and b
+    :rtype: tuple[int, int]
+    """
+    n = len(est)
+    best_rows = 2 * n + 1
+    best_b = 0
+    for y in range(n):
+        if y == i:
+            continue
+        b = lst[y] + p[y]
+        energy = 0
+        count = 0
+        for k in range(n):
+            if k != i and lst[k] + p[k] <= b and est[k] + p[k] >= v:
+                energy += p[k]
+                count += 1
+        if count > 0 and est[i] + p[i] + energy > b and 1 + 2 * count < best_rows:
+            best_rows = 1 + 2 * count
+            best_b = b
+    return best_rows, best_b
+
+
+@njit(cache=True, inline="always")
+def write_rule(
+    est: NDArray,
+    lst: NDArray,
+    p: NDArray,
+    rule: int,
+    i: int,
+    v: int,
+    a: int,
+    b: int,
+    a2: int,
+    mirrored: bool,
+    out: NDArray,
+) -> int:
+    """
+    Writes the explanation of a rule that find_overload, find_edge_finding, find_precedences or find_not_first found.
+
+    :param est: the earliest start times of the oriented box
+    :type est: NDArray
+    :param lst: the latest start times of the oriented box
+    :type lst: NDArray
+    :param p: the durations
+    :type p: NDArray
+    :param rule: one of the RULE_* constants
+    :type rule: int
+    :param i: the task of the literal, unused for an overload
+    :type i: int
+    :param v: the value of the literal in the oriented box, unused for an overload
+    :type v: int
+    :param a: the start of the window
+    :type a: int
+    :param b: the end of the window
+    :type b: int
+    :param a2: the start of the tasks that complete before i
+    :type a2: int
+    :param mirrored: whether the box is mirrored
+    :type mirrored: bool
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    n = len(est)
+    row = 0
+    if rule == RULE_OVERLOAD:
+        for k in range(n):
+            if est[k] >= a and lst[k] + p[k] <= b:
+                row = write_task_literal(out, row, k, DOMAIN_MIN, a, mirrored, p[k])
+                row = write_task_literal(out, row, k, DOMAIN_MAX, b - p[k], mirrored, p[k])
+    elif rule == RULE_EDGE_FINDING:
+        row = write_task_literal(out, row, i, DOMAIN_MIN, a, mirrored, p[i])
+        for k in range(n):
+            if k != i and est[k] >= a and lst[k] + p[k] <= b:
+                row = write_task_literal(out, row, k, DOMAIN_MIN, a2 if est[k] >= a2 else a, mirrored, p[k])
+                row = write_task_literal(out, row, k, DOMAIN_MAX, b - p[k], mirrored, p[k])
+    elif rule == RULE_PRECEDENCES:
+        latest = NEG
+        for k in range(n):
+            if k != i and lst[k] < est[i] + p[i] and est[k] >= a2:
+                latest = max(latest, lst[k])
+                row = write_task_literal(out, row, k, DOMAIN_MIN, a2, mirrored, p[k])
+                row = write_task_literal(out, row, k, DOMAIN_MAX, lst[k], mirrored, p[k])
+        row = write_task_literal(out, row, i, DOMAIN_MIN, latest - p[i] + 1, mirrored, p[i])
+    else:
+        energy = 0
+        for k in range(n):
+            if k != i and lst[k] + p[k] <= b and est[k] + p[k] >= v:
+                energy += p[k]
+                row = write_task_literal(out, row, k, DOMAIN_MIN, v - p[k], mirrored, p[k])
+                row = write_task_literal(out, row, k, DOMAIN_MAX, b - p[k], mirrored, p[k])
+        row = write_task_literal(out, row, i, DOMAIN_MIN, b - p[i] - energy + 1, mirrored, p[i])
+    return row
+
+
+@njit(cache=True, inline="always")
+def explain_disjunctive_by_deletion(
+    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, by deletion, as explain_mul_eq does: from the bounds that the call read, each
+    bound in turn is widened to the bound of int32, and stays widened when one call of the propagator on the box still
+    fails, or still sets the literal. The call itself is the test, thus the chain of the rules in one call needs no
+    special case.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the durations
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [s >= value], DOMAIN_MAX for [s <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    n = len(domains)
+    box = domains.copy()
+    work = np.empty_like(box)
+    state = np.zeros(1 + 2 * PERM_NB * n, dtype=np.int32)
+    for i in range(n):
+        for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
+            bound = box[i, bound_side]
+            box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
+            if not disjunctive_forces(box, work, parameters, state, var_idx, side, value):
+                box[i, bound_side] = bound
+    row = 0
+    for i in range(n):
+        if box[i, DOMAIN_MIN] != INT32_MIN:
+            row = write_literal(out, row, i, DOMAIN_MIN, box[i, DOMAIN_MIN])
+        if box[i, DOMAIN_MAX] != INT32_MAX:
+            row = write_literal(out, row, i, DOMAIN_MAX, box[i, DOMAIN_MAX])
+    return row
+
+
+@njit(cache=True)
+def explain_disjunctive(
+    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
+) -> int:
+    """
+    Explains a literal, or a failure, of the disjunctive constraint (design/proposals/lcg.md, 5.3) by the rules of the
+    unary resource on the bounds that the call read, else by deletion:
+
+    - a failure: an overload, a window [a, b] whose tasks need more than b - a;
+    - [s_i >= v]: the edge finding, the detectable precedences or the not-first with the fewest tasks that gives it;
+      [s_i <= v] is the same on the mirrored box, where the start time of k is -s_k - p_k.
+
+    The propagator chains its rules in one call, each on the bounds that the rules before it wrote. A literal or a
+    failure that only this chain gives is explained by deletion (explain_disjunctive_by_deletion), which calls the
+    propagator 2n + 1 times. The rules look at O(n^3) windows: above EXPLAIN_TASK_CAP tasks, the explanation is the
+    naive one. The explanation allocates the oriented bounds: the signature of the explain functions gives no state.
+
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the durations
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [s >= value], DOMAIN_MAX for [s <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    n = len(domains)
+    if n > EXPLAIN_TASK_CAP:
+        return explain_naive(domains, parameters, var_idx, side, value, out)
+    mirrored = var_idx >= 0 and side == DOMAIN_MAX
+    bounds = np.empty((3, n), dtype=np.int64)
+    est = bounds[0]
+    lst = bounds[1]
+    p = bounds[2]
+    for k in range(n):
+        p[k] = parameters[k]
+        if mirrored:
+            est[k] = -domains[k, DOMAIN_MAX] - p[k]
+            lst[k] = -domains[k, DOMAIN_MIN] - p[k]
+        else:
+            est[k] = domains[k, DOMAIN_MIN]
+            lst[k] = domains[k, DOMAIN_MAX]
+    rule = RULE_NONE
+    a = 0
+    b = 0
+    a2 = 0
+    v = 0
+    if var_idx < 0:
+        rows, a, b = find_overload(est, lst, p)
+        if rows <= 2 * n:
+            rule = RULE_OVERLOAD
+    else:
+        v = -value - p[var_idx] if mirrored else value
+        best_rows, a, b, a2 = find_edge_finding(est, lst, p, var_idx, v)
+        if best_rows <= 2 * n:
+            rule = RULE_EDGE_FINDING
+        rows, found_a2 = find_precedences(est, lst, p, var_idx, v)
+        if rows < best_rows:
+            best_rows = rows
+            rule = RULE_PRECEDENCES
+            a2 = found_a2
+        rows, found_b = find_not_first(est, lst, p, var_idx, v)
+        if rows < best_rows:
+            rule = RULE_NOT_FIRST
+            b = found_b
+    if rule == RULE_NONE:
+        return explain_disjunctive_by_deletion(domains, parameters, var_idx, side, value, out)
+    return write_rule(est, lst, p, rule, var_idx, v, a, b, a2, mirrored, out)
