@@ -29,6 +29,7 @@ def tsp_var_heuristic(
     triggers: NDArray,
     triggers_offsets: NDArray,
     propagator_weights: NDArray,
+    variable_activity: NDArray,
     params: NDArray,
 ) -> int:
     """
@@ -48,6 +49,8 @@ def tsp_var_heuristic(
     :type triggers_offsets: NDArray
     :param propagator_weights: the failure weights of the propagators, unused here
     :type propagator_weights: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth, unused here
+    :type variable_activity: NDArray
     :param params: a two-dimensional (first dimension correspond to variables, second to values) cost array
     :type params: NDArray
     :return: the variable

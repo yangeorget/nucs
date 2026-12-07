@@ -26,6 +26,7 @@ def greatest_domain_var_heuristic(
     triggers: NDArray,
     triggers_offsets: NDArray,
     propagator_weights: NDArray,
+    variable_activity: NDArray,
     params: NDArray,
 ) -> int:
     """
@@ -47,6 +48,8 @@ def greatest_domain_var_heuristic(
     :type triggers_offsets: NDArray
     :param propagator_weights: the failure weights of the propagators, unused here
     :type propagator_weights: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth, unused here
+    :type variable_activity: NDArray
     :param params: a two-dimensional parameter array, unused here
     :type params: NDArray
 

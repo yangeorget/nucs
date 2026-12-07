@@ -43,6 +43,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
   (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
   it is slower than the default.
+- **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
+  chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
+  The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
+  the increment by `1 / activity_decay` (0.95 by default), so that the recent conflicts count more. The activities
+  have the layout of the failure weights (`nucs.solvers.weights`), which also gives `weights_add` and `weights_grow`,
+  the two steps of `weights_bump`. With `BacktrackSolver`, the activities stay equal, and the heuristic chooses as
+  `VAR_HEURISTIC_SMALLEST_DOMAIN`.
 - **Three options for the examples: `--last-conflict`, `--restart` and `--time-limit`.**
   - `--last-conflict` / `--no-last-conflict` turns last-conflict reasoning on or off. Without it, each example keeps
     its own default: on for `alphanumeric`, `cryptarithmetic`, `employee_scheduling`, `magic_sequence`,
@@ -67,6 +74,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **Breaking: a variable heuristic takes the argument `variable_activity`, after `propagator_weights`.**
+  `SIGN_VAR_HEURISTIC` has the new float64 array: the activity of each variable, then the increment and its growth.
+  A custom variable heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. The
+  activities have an argument of their own, not cells in `propagator_weights`, so that each array keeps one meaning
+  and an old heuristic fails at compile time instead of reading the wrong cells (design/proposals/lcg.md, 8.2,
+  question 2).
 - **Breaking: the arrays `algorithms` and `priorities` became one array, `propagator_infos`.** It has one row of
   uint8 cells for each propagator, with the columns `INFO_ALGORITHM`, `INFO_PRIORITY` and `INFO_COPIES` of
   `nucs.problems.problem`. `INFO_COPIES` is 1 for a propagator that has a variable more than once (see the fix of

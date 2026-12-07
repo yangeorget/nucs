@@ -64,6 +64,7 @@ from nucs.solvers.lcg.implication_trail import (
     REASON_ROOT,
 )
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_negate
+from nucs.solvers.weights import weights_add, weights_grow
 from nucs.statistics import STATS_LCG_IDX_CLAUSE_EXPLANATION_NB, STATS_LCG_MAX
 
 # The cells of a conflict, the start of the analysis: what failed, and the number of rows of the implication trail when
@@ -505,6 +506,7 @@ def analyze_conflict(
     marked: NDArray,
     learned: NDArray,
     level_stamps: NDArray,
+    variable_activity: NDArray,
 ) -> tuple[int, int, int, int]:
     """
     Analyzes a conflict, and returns the learned clause: the 1UIP analysis of design/proposals/lcg.md 4.5. The conflict
@@ -565,6 +567,10 @@ def analyze_conflict(
                          analysis writes a new stamp in the cells of the levels of an asserting clause, to count
                          them
     :type level_stamps: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth (see
+                              nucs.solvers.weights); when the clause asserts a literal, the analysis raises the activity
+                              of each variable that it marked, once, then grows the increment
+    :type variable_activity: NDArray
 
     :return: the number of literals of the learned clause, -1 when an explanation is wrong; the level of the conflict,
              the highest level of the literals of the nogood of the failure, 0 when there is none, or the row whose
@@ -754,6 +760,8 @@ def analyze_conflict(
             else:
                 kept_nb += 1
         row -= 1
+    if uip >= 0:
+        bump_activities(variable_activity, marks, marked, marked_nb)
     # the learned clause, with the asserting literal first when there is a UIP
     lit_nb = 0
     assertion_level = -1
@@ -782,6 +790,34 @@ def analyze_conflict(
                     lbd += 1
         marks[var_side, MARK_ROW] = MARK_NONE
     return lit_nb, level, assertion_level, lbd
+
+
+@njit(cache=True, inline="always")
+def bump_activities(variable_activity: NDArray, marks: NDArray, marked: NDArray, marked_nb: int) -> None:
+    """
+    Raises the activity of each variable that the analysis marked, once, then grows the increment once: the conflict
+    counts once (design/proposals/lcg.md, 6.1).
+
+    The marked bounds are those of the final nogood and those that the walk replaced with their explanation
+    (MARK_DONE): all the variables of the conflict, as the analysis of MiniSat bumps them. A variable with its two
+    bounds on the stack is raised by its lower bound only.
+
+    :param variable_activity: the activity of each variable, followed by the increment and its growth
+    :type variable_activity: NDArray
+    :param marks: for each bound, the row and the value of its marked literal, in the MARK_* columns
+    :type marks: NDArray
+    :param marked: the stack of the marked bounds
+    :type marked: NDArray
+    :param marked_nb: the number of bounds on the stack
+    :type marked_nb: int
+    """
+    for idx in range(marked_nb):
+        var_side = marked[idx]
+        # the side DOMAIN_MAX of a variable whose bound DOMAIN_MIN is also on the stack: that bound raises it
+        if (var_side & 1) != DOMAIN_MIN and marks[var_side ^ 1, MARK_ROW] != MARK_NONE:
+            continue
+        weights_add(variable_activity, var_side >> 1)
+    weights_grow(variable_activity)
 
 
 @njit(cache=True, inline="always")

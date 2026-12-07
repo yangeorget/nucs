@@ -166,6 +166,7 @@ class BacktrackSolver(TreeSearchSolver):
             self.utrail_headroom,
             self.interrupter.cells,
             self.propagator_weights,
+            self.variable_activity,
             self.search_control,
             self.flat_searches.variable_searches,
         )
@@ -207,6 +208,7 @@ def run_search_loop(
     utrail_headroom: int,
     interruption: NDArray,
     propagator_weights: NDArray,
+    variable_activity: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
 ) -> tuple[int, NDArray | None]:
@@ -300,6 +302,9 @@ def run_search_loop(
     :param propagator_weights: the failure weight of each propagator, followed by the increment and its growth
                                (see nucs.solvers.weights)
     :type propagator_weights: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth (see
+                              nucs.solvers.weights); only the conflict analysis of LcgSolver raises it
+    :type variable_activity: NDArray
     :param search_control: the state of the restarts and of last-conflict, see SEARCH_CONTROL_*
     :type search_control: NDArray
     :param variable_searches: the search that owns each variable, -1 for a variable no search branches on
@@ -353,6 +358,7 @@ def run_search_loop(
                 triggers,
                 triggers_offsets,
                 propagator_weights,
+                variable_activity,
                 search_control,
                 variable_searches,
                 decision_variables,

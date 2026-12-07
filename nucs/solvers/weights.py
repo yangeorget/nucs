@@ -11,12 +11,17 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The propagator weights: how often each propagator failed, which the dom/wdeg variable heuristic reads.
+The propagator weights: how often each propagator failed, which the dom/wdeg variable heuristic reads. The variable
+activities of LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and the same functions.
 
 One float64 array holds a weight per propagator, then the increment that the next failure adds, then the factor by
 which each failure multiplies that increment:
 
     [ weight of propagator 0 | ... | weight of propagator P - 1 | increment | growth ]
+
+A failure adds the increment to one weight, then grows the increment (weights_bump). A conflict of LcgSolver adds the
+increment to the activity of each variable of its analysis (weights_add), then grows the increment once
+(weights_grow).
 
 The weights are global and monotone. Nothing trails them, and neither a backtrack nor a restart resets them: what the
 search learns about the constraints stays valid in every part of the tree (Choco and Gecode do the same).
@@ -52,7 +57,7 @@ def weights_init(propagator_nb: int, decay: float = 1.0) -> NDArray:
     :rtype: NDArray
     """
     if not 0.0 < decay <= 1.0:
-        raise ValueError(f"The weight decay must be in (0, 1], not {decay}")
+        raise ValueError(f"A decay must be in (0, 1], not {decay}")
     weights = np.ones(propagator_nb + 2, dtype=np.float64)
     weights[WEIGHTS_GROWTH] = 1.0 / decay
     return weights
@@ -69,11 +74,38 @@ def weights_bump(propagator_weights: NDArray, propagator: int) -> None:
     :param propagator: the propagator that failed
     :type propagator: int
     """
-    increment = propagator_weights[WEIGHTS_INCREMENT]
-    propagator_weights[propagator] += increment
-    increment *= propagator_weights[WEIGHTS_GROWTH]
+    weights_add(propagator_weights, propagator)
+    weights_grow(propagator_weights)
+
+
+@njit(cache=True, inline="always")
+def weights_add(weights: NDArray, idx: int) -> None:
+    """
+    Adds the increment to one weight.
+
+    The weight stays below the limit of the rescale: with a growth g above 1, a weight is at most the sum of the past
+    increments and its start value, that is at most g / (g - 1) times the increment plus 1; with a growth of 1, it is a
+    count.
+
+    :param weights: the weights, followed by the increment and its growth
+    :type weights: NDArray
+    :param idx: the index of the weight
+    :type idx: int
+    """
+    weights[idx] += weights[WEIGHTS_INCREMENT]
+
+
+@njit(cache=True, inline="always")
+def weights_grow(weights: NDArray) -> None:
+    """
+    Multiplies the increment by its growth, and rescales all the cells when the increment passes the limit.
+
+    :param weights: the weights, followed by the increment and its growth
+    :type weights: NDArray
+    """
+    increment = weights[WEIGHTS_INCREMENT] * weights[WEIGHTS_GROWTH]
     if increment > WEIGHTS_RESCALE_LIMIT:
-        for idx in range(len(propagator_weights) + WEIGHTS_INCREMENT):  # the weights, the cells before the increment
-            propagator_weights[idx] *= WEIGHTS_RESCALE_FACTOR
+        for idx in range(len(weights) + WEIGHTS_INCREMENT):  # the weights, the cells before the increment
+            weights[idx] *= WEIGHTS_RESCALE_FACTOR
         increment *= WEIGHTS_RESCALE_FACTOR
-    propagator_weights[WEIGHTS_INCREMENT] = increment
+    weights[WEIGHTS_INCREMENT] = increment

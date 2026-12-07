@@ -1,8 +1,9 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14 and step 21 of 7.0
-> are done, and step 15 is done for the propagators that explain the most on the gate instances. Gate 1 failed on the
-> node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes (step 16).
+> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, step 17 and step
+> 21 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate instances. Gate 1
+> failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes (step
+> 16), and stage 3 starts.
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -804,11 +805,8 @@ A new variable heuristic `VAR_HEURISTIC_ACTIVITY` chooses the unbound decision v
 Ties go to the smallest domain, then to the first variable. The conflict analysis bumps the activity of each
 variable that it marks (4.5).
 
-`SIGN_VAR_HEURISTIC` gives the heuristics `propagator_weights` and no variable activities. Two options, to decide
-in stage 3 (Part 8, question 2):
-
-- add the activities after the weights in the same `float64` array, which keeps the signature;
-- add a new argument, which changes the signature (a major version).
+`SIGN_VAR_HEURISTIC` gives the heuristics the activities in a new argument, `variable_activity`, after
+`propagator_weights` (Part 8, question 2). The activities do not go in the array of the weights.
 
 ### 6.2 Value choice
 
@@ -1621,6 +1619,26 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
 
 17. **Add the activities** (3.6, 6.1). The array `variable_activity` (answer question 2 of 8.2 first), the bump in
     the analysis, and the decay. Then `VAR_HEURISTIC_ACTIVITY`.
+    *Done* (2026-12-07): `variable_activity` is a new argument of `SIGN_VAR_HEURISTIC`, after `propagator_weights`
+    (question 2 of 8.2). `TreeSearchSolver` allocates it with the layout of the weights, by `weights_init`; the
+    parameter `activity_decay` of `LcgSolver` (default `ACTIVITY_DECAY_DEFAULT` = 0.95, the `var_decay` of MiniSat)
+    sets its growth. `weights_bump` is now `weights_add` then `weights_grow`, because a conflict adds the increment to
+    many variables but grows it once. `analyze_conflict` calls `bump_activities` when it finds a UIP: each variable of
+    a marked bound, those of the final nogood and those that the walk replaced (`MARK_DONE`), gets the increment once,
+    even when its two bounds are on the stack. An analysis with no UIP, which the solver does again on the decisions,
+    and an analysis that finds a wrong explanation raise nothing. `VAR_HEURISTIC_ACTIVITY`
+    (`activity_var_heuristic.py`) chooses the highest activity, then the smallest domain, then the first variable.
+    Under `BacktrackSolver` the activities stay equal: the heuristic then gives the tree of
+    `VAR_HEURISTIC_SMALLEST_DOMAIN` (a test checks it on queens 8).
+    *Check:* a test of the analysis gives the raised variables of six hand-built trails (a walk, replaced rows, the
+    two bounds of a variable in both orders, no UIP, a wrong explanation) and the growth of the increment; a test of
+    the heuristic gives its choices on six boxes. Five mutants fail them: a bump for each bound, a bump without a
+    UIP, a growth for each variable, no tie on the domain, the last variable on a tie.
+    *Speed of `BacktrackSolver`* (against fedfcec2, 6 runs in alternate order): the same trees, and the same time
+    within 1% on queens 11 (smallest domain), quasigroup kind 6 n = 11 (dom/wdeg) and golomb 10.
+    *First look* (one run each, `LcgSolver`, no saved values yet): golomb 9 needs 4,193 choices with the activity,
+    2,150 with the first variable, 4,559 with the smallest domain and 6,298 with dom/wdeg; queens 9 (all the
+    solutions) 1,435, against 1,428 to 1,485. Step 19 measures the free search on the medium instances.
 18. **Add the saved values** (6.2): `DOM_HEURISTIC_SAVED_VALUE`.
 19. **Change the free search** (6.3). `fzn-nucs -f` in the LCG mode uses activity, saved values and Luby restarts.
     Measure the scale of the restarts.
@@ -1794,14 +1812,19 @@ of `register_propagator`. At these steps, the control is also a regression test:
 
 ### 8.2 Questions and decisions
 
-The decisions below were taken on 2026-11-02. Only question 2 is still open.
+The decisions below were taken on 2026-11-02, except question 2, decided on 2026-12-07.
 
 1. **A separate solver class, or a mode of `BacktrackSolver`?** This design proposes a separate class (3.1), for a
    default path with no cost and no API break.
    **Decision:** a separate class, `LcgSolver`.
 2. **Activities in the weights array, or a new argument?** (6.1). The first keeps `SIGN_VAR_HEURISTIC`; the second is
    clearer but is a major version.
-   **Open:** decide in stage 3, when step 17 of 7.0 writes the activity heuristic.
+   **Decision** (Yan, 2026-12-07): a new argument, `variable_activity`. The first option keeps only the Numba type of
+   the signature: `weights.py` reads the increment and its growth from the end of the array, and rescales all the
+   cells before them, so the activities would need a new layout, and a custom heuristic that reads the weights would
+   still compile but read the wrong cells. With an argument of its own, each array keeps one meaning, and an old
+   heuristic fails at compile time. The `Unreleased` section of `main` already has a breaking change
+   (`propagator_infos`), so the next release is a major in any case.
 3. **`EQ` decisions as two levels** (4.2). Chuffed uses equality literals for this. Two bound literals on two levels
    is correct, but it doubles the levels for value-by-value searches. Also, a learned clause can refute only one
    side of `x = v` at once (4.2), so the search visits the values in a different order.

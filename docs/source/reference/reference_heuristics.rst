@@ -11,6 +11,7 @@ Heuristics for selecting a variable
 
 NUCS provides the following functions for selecting a variable
 
+.. autofunction:: nucs.heuristics.variable.activity_var_heuristic.activity_var_heuristic
 .. autofunction:: nucs.heuristics.variable.critical_resource_var_heuristic.critical_resource_var_heuristic
 .. autofunction:: nucs.heuristics.variable.dom_wdeg_var_heuristic.dom_wdeg_var_heuristic
 .. autofunction:: nucs.heuristics.variable.first_not_instantiated_var_heuristic.first_not_instantiated_var_heuristic

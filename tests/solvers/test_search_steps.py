@@ -91,6 +91,7 @@ class TestSearchSteps:
             solver.problem.triggers,
             solver.problem.triggers_offsets,
             solver.propagator_weights,
+            solver.variable_activity,
             solver.search_control,
             flat.variable_searches,
             flat.decision_variables,
