@@ -19,7 +19,7 @@ from nucs.constants import DECISION_EQ, DOMAIN_MAX, DOMAIN_MIN
 
 
 @njit(cache=True)
-def min_cost_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+def min_cost_dom_heuristic(domains: NDArray, variable: int, saved_values: NDArray, params: NDArray) -> tuple[int, int]:
     """
     Chooses the value that minimizes the cost.
 
@@ -31,6 +31,8 @@ def min_cost_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> 
     :type domains: NDArray
     :param variable: the variable
     :type variable: int
+    :param saved_values: the saved value of each variable, unused here
+    :type saved_values: NDArray
     :param params: a two-dimensional (first dimension corresponds to variables, second to values) cost array
     :type params: NDArray
 

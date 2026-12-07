@@ -19,7 +19,9 @@ from nucs.constants import DECISION_EQ, DOMAIN_MAX, DOMAIN_MIN
 
 
 @njit(cache=True)
-def random_value_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+def random_value_dom_heuristic(
+    domains: NDArray, variable: int, saved_values: NDArray, params: NDArray
+) -> tuple[int, int]:
     """
     Chooses a value uniformly at random in the domain.
 
@@ -33,6 +35,8 @@ def random_value_dom_heuristic(domains: NDArray, variable: int, params: NDArray)
     :type domains: NDArray
     :param variable: the variable
     :type variable: int
+    :param saved_values: the saved value of each variable, unused here
+    :type saved_values: NDArray
     :param params: a two-dimensional parameter array, unused here
     :type params: NDArray
 

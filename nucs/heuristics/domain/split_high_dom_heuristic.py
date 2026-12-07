@@ -17,7 +17,9 @@ from nucs.constants import DECISION_GT, DOMAIN_MAX, DOMAIN_MIN
 
 
 @njit(cache=True)
-def split_high_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+def split_high_dom_heuristic(
+    domains: NDArray, variable: int, saved_values: NDArray, params: NDArray
+) -> tuple[int, int]:
     """
     Chooses the second half of the domain.
 
@@ -25,6 +27,8 @@ def split_high_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -
     :type domains: NDArray
     :param variable: the variable
     :type variable: int
+    :param saved_values: the saved value of each variable, unused here
+    :type saved_values: NDArray
     :param params: a two-dimensional parameter array, unused here
     :type params: NDArray
 

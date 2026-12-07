@@ -32,7 +32,7 @@ NUMBA_DISABLE_JIT = bool(config.DISABLE_JIT)  # type: ignore[attr-defined]  # se
 VariableHeuristicFunctions = Sequence[
     Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
 ]
-DomainHeuristicFunctions = Sequence[Callable[[NDArray, int, NDArray], tuple[int, int]]]
+DomainHeuristicFunctions = Sequence[Callable[[NDArray, int, NDArray, NDArray], tuple[int, int]]]
 ConsistencyAlgorithmFunctions = Sequence[Callable[..., int]]
 
 

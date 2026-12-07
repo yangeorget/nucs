@@ -167,6 +167,7 @@ class BacktrackSolver(TreeSearchSolver):
             self.interrupter.cells,
             self.propagator_weights,
             self.variable_activity,
+            self.saved_values,
             self.search_control,
             self.flat_searches.variable_searches,
         )
@@ -209,6 +210,7 @@ def run_search_loop(
     interruption: NDArray,
     propagator_weights: NDArray,
     variable_activity: NDArray,
+    saved_values: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
 ) -> tuple[int, NDArray | None]:
@@ -305,6 +307,8 @@ def run_search_loop(
     :param variable_activity: the activity of each variable, followed by the increment and its growth (see
                               nucs.solvers.weights); only the conflict analysis of LcgSolver raises it
     :type variable_activity: NDArray
+    :param saved_values: the saved value of each variable, SAVED_VALUE_NONE when there is none
+    :type saved_values: NDArray
     :param search_control: the state of the restarts and of last-conflict, see SEARCH_CONTROL_*
     :type search_control: NDArray
     :param variable_searches: the search that owns each variable, -1 for a variable no search branches on
@@ -393,6 +397,7 @@ def run_search_loop(
         kind, value = dom_heuristic_fcts[search_idx](
             domains,
             variable,
+            saved_values,
             dom_heuristic_params[
                 dom_heuristic_params_offsets[search_idx] : dom_heuristic_params_offsets[search_idx + 1]
             ].reshape(dom_heuristic_params_shapes[search_idx, 0], dom_heuristic_params_shapes[search_idx, 1]),

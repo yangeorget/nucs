@@ -51,6 +51,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   have the layout of the failure weights (`nucs.solvers.weights`), which also gives `weights_add` and `weights_grow`,
   the two steps of `weights_bump`. With `BacktrackSolver`, the activities stay equal, and the heuristic chooses as
   `VAR_HEURISTIC_SMALLEST_DOMAIN`.
+- **A domain heuristic `DOM_HEURISTIC_SAVED_VALUE`: phase saving, adapted to bounds.** Each solver keeps a saved
+  value for each variable (`saved_values`, `SAVED_VALUE_NONE` before the first one): its value in the last solution
+  and, in `LcgSolver`, its value when a backjump or a restart last unbound it. The heuristic decides x = the saved
+  value inside the domain, x = the nearest bound outside it, and splits the domain at the middle when the variable
+  has no saved value. With `BacktrackSolver`, it is solution-based phase saving (the `--sbps` of Chuffed).
 - **Three options for the examples: `--last-conflict`, `--restart` and `--time-limit`.**
   - `--last-conflict` / `--no-last-conflict` turns last-conflict reasoning on or off. Without it, each example keeps
     its own default: on for `alphanumeric`, `cryptarithmetic`, `employee_scheduling`, `magic_sequence`,
@@ -75,6 +80,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **Breaking: a domain heuristic takes the argument `saved_values`, after `variable`.** `SIGN_DOM_HEURISTIC` has the
+  new int64 array: the saved value of each variable, or `SAVED_VALUE_NONE` (`nucs.constants`). A custom domain
+  heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. As for the activities, the
+  saved values have an argument of their own.
 - **Breaking: a variable heuristic takes the argument `variable_activity`, after `propagator_weights`.**
   `SIGN_VAR_HEURISTIC` has the new float64 array: the activity of each variable, then the increment and its growth.
   A custom variable heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. The

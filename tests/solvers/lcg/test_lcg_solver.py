@@ -15,9 +15,10 @@ import random
 from collections.abc import Callable
 from functools import partial
 
+import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_ERROR, SAVED_VALUE_NONE
 from nucs.examples.golomb.golomb_problem import GolombProblem
 from nucs.examples.quasigroup.quasigroup_problem import QuasigroupProblem
 from nucs.examples.queens.queens_problem import QueensProblem
@@ -35,12 +36,23 @@ from nucs.solvers.choicepoints import (
     CHOICEPOINT_ITRAIL_MARK,
 )
 from nucs.solvers.lcg import lcg_solver
-from nucs.solvers.lcg.implication_trail import REASON_DECISION, REASON_PROPAGATOR, REASON_ROOT
-from nucs.solvers.lcg.lcg_solver import LcgSolver
+from nucs.solvers.lcg.implication_trail import (
+    REASON_DECISION,
+    REASON_PROPAGATOR,
+    REASON_ROOT,
+    allocate_itrail,
+    itrail_push,
+)
+from nucs.solvers.lcg.lcg_solver import LcgSolver, save_bound_values
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
-from nucs.solvers.tree_search_solver import SOLVER_RUNNING, TreeSearchSolver
+from nucs.solvers.tree_search_solver import (
+    SEARCH_CONTROL_RESTART_LIMIT,
+    SOLVER_RESTART,
+    SOLVER_RUNNING,
+    TreeSearchSolver,
+)
 from nucs.statistics import (
     STATS_IDX_SOLUTION_NB,
     STATS_IDX_SOLVER_CHOICE_NB,
@@ -110,6 +122,33 @@ class TestLcgSolver:
         _, backtrack_solutions = run(BacktrackSolver)
         _, lcg_solutions = run(partial(LcgSolver, debug=True))
         assert sorted(lcg_solutions) == sorted(backtrack_solutions)
+
+    def test_save_bound_values(self) -> None:
+        # x0 = 4 has rows above the mark: saved; x1 in [0, 5] has a row above it but is not bound: not saved; x2 = 3 has
+        # its row below the mark: a backjump to the mark keeps it bound, and its saved value does not change
+        state = np.array([4, 4, 0, 5, 3, 3], dtype=np.int32)  # the domains are the head of state
+        itrail, itrail_top, itrail_last = allocate_itrail(3)
+        itrail_sz = 0
+        for var_side, value in [((2 << 1) | DOMAIN_MIN, 3), ((0 << 1) | DOMAIN_MIN, 4), ((1 << 1) | DOMAIN_MAX, 5)]:
+            itrail_sz = itrail_push(itrail, itrail_last, itrail_sz, var_side, value, 1, REASON_DECISION, -1, -1, -1)
+        itrail_top[0] = itrail_sz
+        saved_values = np.full(3, SAVED_VALUE_NONE, dtype=np.int64)
+        save_bound_values(state, itrail, itrail_top, 1, saved_values)
+        assert saved_values.tolist() == [4, SAVED_VALUE_NONE, SAVED_VALUE_NONE]
+
+    def test_run_search_loop_saves_the_values_at_a_backjump_and_a_restart(self) -> None:
+        # the search restarts at its first failure: the backjump of the conflict saved the values that it unbound, and
+        # the restart saves the values that the path still binds
+        problem = QueensProblem(8)
+        solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
+        solver.search_control[SEARCH_CONTROL_RESTART_LIMIT] = 1
+        status, _ = solver._run_search_loop()
+        assert status == SOLVER_RESTART
+        domains = solver.domains
+        bound = domains[:, DOMAIN_MIN] == domains[:, DOMAIN_MAX]
+        assert bound.any()
+        assert (solver.saved_values[bound] == domains[bound, DOMAIN_MIN]).all()
+        assert (solver.saved_values[~bound] != SAVED_VALUE_NONE).any()
 
     def test_run_search_loop_records_the_decisions_and_the_propagations(self) -> None:
         problem = Problem([(0, 1), (0, 1)])

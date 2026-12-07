@@ -34,6 +34,10 @@ DECISION_LE = 0  # explore [min, value], park [value + 1, max]
 DECISION_GT = 1  # explore [value + 1, max], park [min, value]
 DECISION_EQ = 2  # explore [value, value], park [min, value - 1] then [value + 1, max]
 
+# The saved value of a variable that has none yet: no solution and, in LcgSolver, no backjump that unbound it. The
+# saved values are int64, so that this value is outside the range of the int32 domains.
+SAVED_VALUE_NONE = -(1 << 62)
+
 # Statuses returned by a propagator's compute_domains.
 PROP_INCONSISTENCY = 0  # returned by a propagator when inconsistent
 PROP_CONSISTENCY = 1  # returned by a propagator when consistent

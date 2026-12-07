@@ -17,7 +17,7 @@ from nucs.constants import DECISION_GT, DOMAIN_MAX
 
 
 @njit(cache=True)
-def max_value_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+def max_value_dom_heuristic(domains: NDArray, variable: int, saved_values: NDArray, params: NDArray) -> tuple[int, int]:
     """
     Chooses the max value of the domain.
 
@@ -25,6 +25,8 @@ def max_value_dom_heuristic(domains: NDArray, variable: int, params: NDArray) ->
     :type domains: NDArray
     :param variable: the variable
     :type variable: int
+    :param saved_values: the saved value of each variable, unused here
+    :type saved_values: NDArray
     :param params: a two-dimensional parameter array, unused here
     :type params: NDArray
 
