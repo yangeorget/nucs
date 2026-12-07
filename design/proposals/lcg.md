@@ -1558,6 +1558,34 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     *Measure* (30 s for each run, against 7eb30ff9): atp-stage2, the mean clause length 16.6 to 10.9 (annotated) and
     13.9 to 13.9 (`-f`), the LBD 5.0 to 4.5 and 4.1 to 4.7, the conflicts per second 0.91x and 1.09x, the same
     objectives (7,986,771 and 8,100,689); kitchen (control) 1.00x and 1.00x.
+    *Done, `COUNT_EQ`* (2026-12-07): `explain_count_eq`, in `count_eq_propagator.py`, for sum_k (x_k == a) = c. Each
+    rule of the propagator reads the bounds of the start of the call, thus each literal has a direct explanation, in
+    O(n) and with no allocation: `[c >= v]` by v x_k fixed to a; `[c <= v]` by n - v x_k that exclude a (one bound
+    each, `[x_k >= a + 1]` or `[x_k <= a - 1]`); a failure by `[c <= m]` and m + 1 x_k fixed to a, or `[c >= m]` and
+    n - m + 1 x_k that exclude a; x_i off a by `[c <= m]`, m other x_k fixed to a and the bound of x_i at a; x_i on a
+    by `[c >= m]` and n - m other x_k that exclude a.
+    *Check:* the brute-force test on each sub-box of two roots, a test that no literal of these sub-boxes falls back to
+    the naive explanation, and eight rule cases; 15 mutants fail them.
+    *Measure:* mcm is the only one of the 16 instances with `count_eq` (13 constraints). HIGHPASS_15, 30 s against
+    682a40b4: the clause length 131 to 122 (annotated) and 102 to 61 (`-f`), the conflicts per second 0.95x and 1.05x;
+    with `-f` the base finds 12 after 10 to 20 s in each of four runs, the new explanation in none, also in 120 s.
+    Kitchen (control) 1.00x and 0.98x. The five mcm instances of 2026, 60 s for each run, a solution or "-":
+
+    | instance | annotated: base, exact, variant | `-f`: base, exact, variant |
+    |---|---|---|
+    | CHEN99_28B | -, -, - | 9, -, - |
+    | HIGHPASS_15 | -, 12, - | 12, -, 12 |
+    | JOHANSSON08_28 | -, -, - | -, -, - |
+    | LOWPASS_9 | 12, -, - | -, 12, - |
+    | XU07_28 | -, -, - | the optimum 8 in 8.4 s, 52 s, 3.0 s |
+
+    The variant keeps the naive explanation for the bounds of the x_k, and the exact one for the counter and the
+    failures; on XU07 `-f`, the naive explanation of the failures only gives 38 s, of the counter only 11.7 s. XU07
+    `-f` is deterministic (8.4 s and 52 s in each of three runs). The choice of the x_k (the first, the last, or all of
+    them) does not change the result. The clauses are shorter and the conflict rate does not move, thus the
+    differences come from where the clauses send the free search: on mcm, each change of the clauses sends it to
+    another part of the tree. Neither version is a clear gain; the exact one loses 3 solutions for 2. The exact one is
+    kept here, and gate 2 measures it.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)
