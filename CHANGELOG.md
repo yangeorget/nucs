@@ -36,6 +36,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `disjunctive` explains a failure by an overload, and a bound by the edge finding, the detectable precedences or
   the not-first with the fewest tasks; a literal that only the chain of these rules in one call gives is explained by
   deletion, with the propagator as the test.
+  `count_eq` explains a bound of the counter by enough x fixed to the value, or enough x that exclude it, and a bound
+  of an x by the bound of the counter and the other x.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
