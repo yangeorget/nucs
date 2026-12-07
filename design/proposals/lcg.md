@@ -815,6 +815,9 @@ when it was last bound. The new domain heuristic `DOM_HEURISTIC_SAVED_VALUE` spl
 saved value, or the nearest bound. Without a saved value, it splits at the middle. This is close to
 solution-based phase saving, which Chuffed offers as `--sbps`.
 
+`SIGN_DOM_HEURISTIC` gives the heuristics the saved values in a new argument, `saved_values`, after `variable`: the
+rule of question 2 of Part 8 for the activities.
+
 ### 6.3 Restarts and the free search of `fzn-nucs`
 
 The restarts exist (`restarts.py`). With learning, they help more than without it: each descent starts with all
@@ -1644,6 +1647,28 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     2,150 with the first variable, 4,559 with the smallest domain and 6,298 with dom/wdeg; queens 9 (all the
     solutions) 1,435, against 1,428 to 1,485. Step 19 measures the free search on the medium instances.
 18. **Add the saved values** (6.2): `DOM_HEURISTIC_SAVED_VALUE`.
+    *Done* (2026-12-07): `saved_values` (int64, one cell for each variable, `SAVED_VALUE_NONE` before the first
+    value) is a new argument of `SIGN_DOM_HEURISTIC`, after `variable`, by the rule of question 2 of 8.2: a domain
+    heuristic saw only the domains, the variable and its parameters. `TreeSearchSolver` allocates it and writes each
+    solution into it, in both solvers. `LcgSolver` also writes the variables that a backjump or a restart unbinds:
+    `save_bound_values` reads the rows of the implication trail above the mark, before they are removed, and saves
+    each variable of a row that is bound (the value that it had when it was last bound, as in SAT phase saving). The
+    restart goes back to the root in Python, so the search loop saves the values before it returns `SOLVER_RESTART`.
+    `DOM_HEURISTIC_SAVED_VALUE` (`saved_value_dom_heuristic.py`) decides `EQ` at a saved value inside the domain,
+    `LE` at the lower bound or `GT` below the upper bound at a value outside it (one literal, not the two levels of an
+    interior `EQ`), and `LE` at the middle without a saved value.
+    *Check:* the heuristic on six boxes; the first solution of both solvers follows the saved values, also a negative
+    one through the compiled pointer, and a solution is saved; `save_bound_values` on a hand-built trail; a search
+    that restarts at its first failure has saved the values of its backjump and of its restart. Seven mutants fail
+    them (no save at a backjump, at a restart, at a solution; a save of an unbound variable; `EQ` at the lower bound;
+    `GT` at the upper bound, which explores an empty branch and never ends; no split at the middle).
+    *Speed* (against b591dc04, 6 runs in alternate order): the same trees, and the same time within 0.4% with
+    `BacktrackSolver` (queens 11, quasigroup kind 6 n = 11, golomb 10) and `LcgSolver` (golomb 10, queens 10 all
+    solutions), where the backjumps now read the rows that they remove.
+    *First look* (one run each, `LcgSolver`, golomb 9, optimum 44 in all): the first variable with `MIN_VALUE` needs
+    2,150 choices and with the saved values 2,506; the activity needs 4,193 and 4,519, and 8,735 with Luby restarts
+    (scale 100). Golomb, with its ordered marks, favours the static order; step 19 measures the free search on the
+    medium instances.
 19. **Change the free search** (6.3). `fzn-nucs -f` in the LCG mode uses activity, saved values and Luby restarts.
     Measure the scale of the restarts.
 20. **Gate 3** (7.1).

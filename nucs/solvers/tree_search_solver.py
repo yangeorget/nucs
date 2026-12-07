@@ -19,7 +19,16 @@ import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import BB_BOUND, BB_VALUE, BB_VARIABLE, BB_WIDTH, DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_INFO
+from nucs.constants import (
+    BB_BOUND,
+    BB_VALUE,
+    BB_VARIABLE,
+    BB_WIDTH,
+    DOMAIN_MAX,
+    DOMAIN_MIN,
+    LOG_LEVEL_INFO,
+    SAVED_VALUE_NONE,
+)
 from nucs.heuristics.heuristics import DOM_HEURISTIC_FCTS, SIGN_DOM_HEURISTIC, SIGN_VAR_HEURISTIC, VAR_HEURISTIC_FCTS
 from nucs.numba_helper import (
     addresses_from_functions,
@@ -178,6 +187,9 @@ class TreeSearchSolver(Solver):
         # the activity of each variable, for the same reason global, never trailed and never reset; only the conflict
         # analysis of LcgSolver raises it, so under BacktrackSolver all the activities stay equal
         self.variable_activity = weights_init(problem.domain_nb, activity_decay, "activity decay")
+        # the value of each variable in the last solution, which DOM_HEURISTIC_SAVED_VALUE reads; LcgSolver also saves
+        # the value of a variable when a backjump or a restart unbinds it. Never trailed and never reset.
+        self.saved_values = np.full(problem.domain_nb, SAVED_VALUE_NONE, dtype=np.int64)
         # the compiled compute_domains address of each algorithm, which the propagation loop calls a propagator
         # through; resolving only the algorithms used by the problem keeps the init cost proportional to the problem
         # instead of the whole propagator library; without the JIT this is a placeholder that call_compute_domains
@@ -292,6 +304,8 @@ class TreeSearchSolver(Solver):
         while True:
             status, solution = self._run_search_loop()
             if status == SOLVER_RUNNING:
+                if solution is not None:
+                    self.saved_values[:] = solution
                 return solution
             if status == SOLVER_UTRAIL_FULL:
                 self.utrail_log = double_rows(self.utrail_log)

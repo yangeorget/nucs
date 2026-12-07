@@ -141,6 +141,27 @@ backtracked and never reset.
 :code:`BacktrackSolver` has no conflict analysis: its activities stay equal, and the heuristic then chooses as
 :code:`VAR_HEURISTIC_SMALLEST_DOMAIN`.
 
+Saved values
+############
+
+:code:`DOM_HEURISTIC_SAVED_VALUE` is phase saving, adapted to bounds. The solver keeps a saved value for each
+variable: its value in the last solution and, in :code:`LcgSolver`, its value when a backjump or a restart last
+unbound it. The heuristic decides :code:`x = value` when the saved value is inside the domain, and :code:`x` = the
+nearest bound when it is outside. Without a saved value, it splits the domain at the middle and explores the lower
+half first. With :code:`BacktrackSolver`, only the solutions save values: this is solution-based phase saving,
+the :code:`--sbps` of Chuffed.
+
+.. code-block:: python
+   :linenos:
+
+   solver = LcgSolver(
+       problem,
+       searches=[Search(var_heuristic=VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)],
+       restart_policy=RestartPolicy(RESTART_LUBY, scale=100),
+   )
+
+Like the activities, the saved values are never backtracked and never reset.
+
 
 Domain heuristics
 #################
@@ -160,8 +181,13 @@ kind                         explored branch          parked alternatives (resum
    :linenos:
 
    @njit(cache=True)
-   def my_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+   def my_dom_heuristic(
+       domains: NDArray, variable: int, saved_values: NDArray, params: NDArray
+   ) -> tuple[int, int]:
        return DECISION_LE, (domains[variable, DOMAIN_MIN] + domains[variable, DOMAIN_MAX]) >> 1
+
+:code:`saved_values[x]` is the saved value of variable :code:`x` (see *Saved values* below), or
+:code:`SAVED_VALUE_NONE`. A heuristic that does not need it ignores it.
 
 The heuristic mutates nothing: the solver applies the decision, maintains the unbound-variable count and
 schedules the propagators the split wakes. The pair is :code:`int32`; return values in the domain's range
@@ -180,3 +206,10 @@ it, so a split is always a partition of the domain and the enumeration stays com
    The variable heuristic signature changed again in NuCS 17: six arguments that describe the constraint network
    and the failure weights come between :code:`domains` and :code:`params`. A variable heuristic written against
    the old signature will fail to compile. Add the six arguments; a heuristic that does not need them ignores them.
+
+.. warning::
+
+   Both heuristic signatures change again in NuCS 20. A variable heuristic takes :code:`variable_activity` after
+   :code:`propagator_weights`, and a domain heuristic takes :code:`saved_values` after :code:`variable`. A heuristic
+   written against the old signatures will fail to compile. Add the argument; a heuristic that does not need it
+   ignores it.

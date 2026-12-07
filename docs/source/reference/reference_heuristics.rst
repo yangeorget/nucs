@@ -33,6 +33,7 @@ NUCS provides the following functions for reducing a domain.
 .. autofunction:: nucs.heuristics.domain.min_cost_dom_heuristic.min_cost_dom_heuristic
 .. autofunction:: nucs.heuristics.domain.min_value_dom_heuristic.min_value_dom_heuristic
 .. autofunction:: nucs.heuristics.domain.random_value_dom_heuristic.random_value_dom_heuristic
+.. autofunction:: nucs.heuristics.domain.saved_value_dom_heuristic.saved_value_dom_heuristic
 .. autofunction:: nucs.heuristics.domain.split_low_dom_heuristic.split_low_dom_heuristic
 .. autofunction:: nucs.heuristics.domain.split_high_dom_heuristic.split_high_dom_heuristic
 

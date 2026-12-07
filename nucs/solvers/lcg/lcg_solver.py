@@ -90,6 +90,7 @@ from nucs.solvers.lcg.explanations import (
 )
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_VALID,
+    ITRAIL_VAR_SIDE,
     REASON_DECISION,
     REASON_ROOT,
     allocate_itrail,
@@ -109,6 +110,7 @@ from nucs.solvers.search_steps import record_decision, record_failure, select_va
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.state import utrail_undo
 from nucs.solvers.tree_search_solver import (
+    SOLVER_RESTART,
     SOLVER_RUNNING,
     TreeSearchSolver,
     double_rows,
@@ -452,6 +454,7 @@ class LcgSolver(TreeSearchSolver):
                 self.learned,
                 self.level_stamps,
                 self.variable_activity,
+                self.saved_values,
                 self.debug,
                 self.clause_log,
                 self.clause_log_info,
@@ -516,6 +519,7 @@ class LcgSolver(TreeSearchSolver):
                 self.interrupter.cells,
                 self.propagator_weights,
                 self.variable_activity,
+                self.saved_values,
                 self.search_control,
                 self.flat_searches.variable_searches,
                 self.itrail,
@@ -620,6 +624,7 @@ def run_search_loop(
     interruption: NDArray,
     propagator_weights: NDArray,
     variable_activity: NDArray,
+    saved_values: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
     itrail: NDArray,
@@ -764,6 +769,8 @@ def run_search_loop(
     :param variable_activity: the activity of each variable, followed by the increment and its growth (see
                               nucs.solvers.weights); only the conflict analysis of LcgSolver raises it
     :type variable_activity: NDArray
+    :param saved_values: the saved value of each variable, SAVED_VALUE_NONE when there is none
+    :type saved_values: NDArray
     :param search_control: the state of the restarts and of last-conflict, see SEARCH_CONTROL_*
     :type search_control: NDArray
     :param variable_searches: the search that owns each variable, -1 for a variable no search branches on
@@ -878,6 +885,7 @@ def run_search_loop(
                 learned,
                 level_stamps,
                 variable_activity,
+                saved_values,
                 debug,
                 clause_log,
                 clause_log_info,
@@ -900,6 +908,9 @@ def run_search_loop(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
         if status != SOLVER_RUNNING:
+            if status == SOLVER_RESTART and choicepoint_top[0] > 0:
+                # the restart goes back to the root in Python, without a backjump: the values are saved here
+                save_bound_values(state, itrail, itrail_top, choicepoints[0, CHOICEPOINT_ITRAIL_MARK], saved_values)
             return status, None
         # no test of the room of the implication trail here: lcg_algorithm makes sure, before each propagator call,
         # that the rows of the call and those of the next decision or backjump fit
@@ -1017,6 +1028,7 @@ def run_search_loop(
             kind, split_value = dom_heuristic_fcts[search_idx](
                 domains,
                 variable,
+                saved_values,
                 dom_heuristic_params[
                     dom_heuristic_params_offsets[search_idx] : dom_heuristic_params_offsets[search_idx + 1]
                 ].reshape(dom_heuristic_params_shapes[search_idx, 0], dom_heuristic_params_shapes[search_idx, 1]),
@@ -1107,6 +1119,7 @@ def backjump(
     itrail_last: NDArray,
     pending_lit: NDArray,
     clause_head: NDArray,
+    saved_values: NDArray,
     level: int,
 ) -> None:
     """
@@ -1141,15 +1154,48 @@ def backjump(
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
     :type clause_head: NDArray
+    :param saved_values: the saved value of each variable; the backjump saves the value of each variable that it
+                         unbinds
+    :type saved_values: NDArray
     :param level: the level to go back to, below the current one
     :type level: int
     """
+    save_bound_values(state, itrail, itrail_top, choicepoints[level, CHOICEPOINT_ITRAIL_MARK], saved_values)
     pending_lit[PENDING_LIT_VAR_SIDE] = -1
     statistics[STATS_IDX_SOLVER_BACKTRACK_NB] += 1
     choicepoint_top[0] = level
     utrail_undo(state, utrail_log, utrail_indices, utrail_top, choicepoints[level, CHOICEPOINT_UTRAIL_MARK])
     itrail_pop(itrail, itrail_top, itrail_last, choicepoints[level, CHOICEPOINT_ITRAIL_MARK])
     clause_head[0] = min(clause_head[0], itrail_top[0])
+
+
+@njit(cache=True, inline="always")
+def save_bound_values(
+    state: NDArray, itrail: NDArray, itrail_top: NDArray, itrail_mark: int, saved_values: NDArray
+) -> None:
+    """
+    Saves the value of each variable that is bound and has a row above a mark of the implication trail, before a
+    backjump or a restart to that mark unbinds it: phase saving (design/proposals/lcg.md, 6.2).
+
+    The domains are the head of state, so the bound var_side is state[var_side]. A variable with no row above the mark
+    keeps its domain, and its saved value. A variable with several rows gets the same value several times.
+
+    :param state: all the backtrackable state
+    :type state: NDArray
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param itrail_top: the number of rows in use, as a one-cell array
+    :type itrail_top: NDArray
+    :param itrail_mark: the first row that the backjump or the restart removes
+    :type itrail_mark: int
+    :param saved_values: the saved value of each variable
+    :type saved_values: NDArray
+    """
+    for row in range(itrail_mark, itrail_top[0]):
+        variable = itrail[row, ITRAIL_VAR_SIDE] >> 1
+        value = state[(variable << 1) | DOMAIN_MIN]
+        if value == state[(variable << 1) | DOMAIN_MAX]:
+            saved_values[variable] = value
 
 
 @njit(cache=True)
@@ -1193,6 +1239,7 @@ def learn_and_backjump(
     learned: NDArray,
     level_stamps: NDArray,
     variable_activity: NDArray,
+    saved_values: NDArray,
     debug: bool,
     clause_log: NDArray,
     clause_log_info: NDArray,
@@ -1305,6 +1352,8 @@ def learn_and_backjump(
     :param variable_activity: the activity of each variable, followed by the increment and its growth; the analysis
                               raises the activity of the variables of each conflict that gives an asserting clause
     :type variable_activity: NDArray
+    :param saved_values: the saved value of each variable, which the backjump updates
+    :type saved_values: NDArray
     :param debug: whether to replay the implication trail and compare it with the state at each node, and to check
                   the explanation of each row that the propagation writes and of each failure
     :type debug: bool
@@ -1409,6 +1458,7 @@ def learn_and_backjump(
             itrail_last,
             pending_lit,
             clause_head,
+            saved_values,
             assertion_level,
         )
         mark = choicepoints[assertion_level, CHOICEPOINT_UTRAIL_MARK]

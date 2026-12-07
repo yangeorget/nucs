@@ -186,6 +186,7 @@ starts in it. `propagator_variables` and `propagator_parameters` are stored this
 | `triggers_offsets` | `(domain_nb · 8 + 1,)` int32 | `variable · 8 + event` | where each group starts in `triggers` |
 | `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see *Failure weights*) |
 | `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see *Failure weights*) |
+| `saved_values` | `(domain_nb,)` int64 | variable | the value of each variable in the last solution, or, in `LcgSolver`, when a backjump or a restart last unbound it; `SAVED_VALUE_NONE` before that; `DOM_HEURISTIC_SAVED_VALUE` reads it (phase saving) |
 
 `P` is `propagator_nb`. A dense trigger table of shape `(domain_nb, 8, propagator_nb)` would be almost empty, so the
 propagators that watch `(variable, event)` are the slice `triggers[triggers_offsets[variable·8 + event] : … + 1]`.
@@ -212,6 +213,10 @@ not entailed and has an unbound variable other than `x`.
   functions of `weights.py`. The conflict analysis of `LcgSolver` adds the increment to each variable of a conflict,
   once (`weights_add`), then grows the increment once (`weights_grow`, with `activity_decay`); the activity heuristic
   (VSIDS) reads them. `BacktrackSolver` has no conflict analysis, so its activities stay equal.
+- **The saved values are the third array that the search learns.** `saved_values` holds a value for each variable:
+  each solution writes all of them, and in `LcgSolver` each backjump or restart writes the variables that it unbinds
+  (`save_bound_values` reads the rows of the implication trail that it removes). `SIGN_DOM_HEURISTIC` gives the array
+  to every domain heuristic; `DOM_HEURISTIC_SAVED_VALUE` reads it.
 - **The propagators of a variable come from the trigger table.** A propagator is listed under each
   `(variable, event mask)` that its trigger intersects. So the row of the mask of all the events (`watchers`) lists
   every propagator that watches the variable, each one once, in increasing order. A separate table from variable to

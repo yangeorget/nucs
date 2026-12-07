@@ -19,6 +19,7 @@ from nucs.heuristics.domain.mid_value_dom_heuristic import mid_value_dom_heurist
 from nucs.heuristics.domain.min_cost_dom_heuristic import min_cost_dom_heuristic
 from nucs.heuristics.domain.min_value_dom_heuristic import min_value_dom_heuristic
 from nucs.heuristics.domain.random_value_dom_heuristic import random_value_dom_heuristic
+from nucs.heuristics.domain.saved_value_dom_heuristic import saved_value_dom_heuristic
 from nucs.heuristics.domain.split_high_dom_heuristic import split_high_dom_heuristic
 from nucs.heuristics.domain.split_low_dom_heuristic import split_low_dom_heuristic
 from nucs.heuristics.variable.activity_var_heuristic import activity_var_heuristic
@@ -38,7 +39,8 @@ VAR_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based s
 DOM_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based selection (eg from the CLI)
 
 # A domain heuristic is a pure decision function: it reads the current domains and returns where to split
-# them, as (kind, value). It mutates nothing -- the solver applies the decision.
+# them, as (kind, value). It mutates nothing -- the solver applies the decision. It also gets the saved value of
+# each variable (SAVED_VALUE_NONE when there is none), which only the saved-value heuristic reads.
 #
 # The pair is int32, and that matters. A heuristic is declared @njit(cache=True) with no signature and
 # compiled for this one later, by _get_wrapper_address, so how the pair crosses back is an ABI question.
@@ -50,6 +52,7 @@ DOM_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based s
 SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
     int32[:, ::1],  # domains
     int64,  # variable
+    int64[::1],  # saved_values
     int64[:, :],  # dom_heuristic_params
 )
 
@@ -152,5 +155,6 @@ DOM_HEURISTIC_MID_VALUE = register_dom_heuristic(mid_value_dom_heuristic)
 DOM_HEURISTIC_MIN_COST = register_dom_heuristic(min_cost_dom_heuristic)
 DOM_HEURISTIC_MIN_VALUE = register_dom_heuristic(min_value_dom_heuristic)
 DOM_HEURISTIC_RANDOM_VALUE = register_dom_heuristic(random_value_dom_heuristic)
+DOM_HEURISTIC_SAVED_VALUE = register_dom_heuristic(saved_value_dom_heuristic)
 DOM_HEURISTIC_SPLIT_HIGH = register_dom_heuristic(split_high_dom_heuristic)
 DOM_HEURISTIC_SPLIT_LOW = register_dom_heuristic(split_low_dom_heuristic)
