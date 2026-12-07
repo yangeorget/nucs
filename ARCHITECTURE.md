@@ -185,6 +185,7 @@ starts in it. `propagator_variables` and `propagator_parameters` are stored this
 | `triggers` | `(Σ triggers,)` int32 | flat (CSR) | the propagators to wake, grouped by `(variable, event)` |
 | `triggers_offsets` | `(domain_nb · 8 + 1,)` int32 | `variable · 8 + event` | where each group starts in `triggers` |
 | `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see *Failure weights*) |
+| `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see *Failure weights*) |
 
 `P` is `propagator_nb`. A dense trigger table of shape `(domain_nb, 8, propagator_nb)` would be almost empty, so the
 propagators that watch `(variable, event)` are the slice `triggers[triggers_offsets[variable·8 + event] : … + 1]`.
@@ -205,7 +206,12 @@ not entailed and has an unbound variable other than `x`.
   `1e100`, one pass divides all the cells by the same factor, which keeps every ratio. With the default decay of 1,
   the weight of a propagator is 1 plus its number of failures, which is the dom/wdeg of Choco.
 - **The heuristic sees the network, and no variable heuristic pays for it.** `SIGN_VAR_HEURISTIC` gives every
-  variable heuristic the entailment flags, the propagator tables, the trigger table and the weights.
+  variable heuristic the entailment flags, the propagator tables, the trigger table, the weights and the variable
+  activities.
+- **The variable activities follow the same rules.** `variable_activity` has the layout of the weights, and the
+  functions of `weights.py`. The conflict analysis of `LcgSolver` adds the increment to each variable of a conflict,
+  once (`weights_add`), then grows the increment once (`weights_grow`, with `activity_decay`); the activity heuristic
+  (VSIDS) reads them. `BacktrackSolver` has no conflict analysis, so its activities stay equal.
 - **The propagators of a variable come from the trigger table.** A propagator is listed under each
   `(variable, event mask)` that its trigger intersects. So the row of the mask of all the events (`watchers`) lists
   every propagator that watches the variable, each one once, in increasing order. A separate table from variable to

@@ -25,6 +25,7 @@ def call_var_heuristic(
     propagators: Sequence[Sequence[int]] = (),
     entailed: Sequence[int] | None = None,
     weights: Sequence[float] | None = None,
+    activities: Sequence[float] | None = None,
     algorithms: Sequence[tuple[int, Sequence[int]]] | None = None,
 ) -> int:
     """
@@ -42,6 +43,8 @@ def call_var_heuristic(
     :type entailed: Optional[Sequence[int]]
     :param weights: the failure weight of each propagator, defaults to 1
     :type weights: Optional[Sequence[float]]
+    :param activities: the activity of each variable, defaults to 1
+    :type activities: Optional[Sequence[float]]
     :param algorithms: the algorithm and the parameters of each propagator, defaults to a dummy propagator, which
                        watches all its variables
     :type algorithms: Optional[Sequence[Tuple[int, Sequence[int]]]]
@@ -60,6 +63,9 @@ def call_var_heuristic(
     propagator_weights = np.ones(propagator_nb + 2, dtype=np.float64)  # the weights, the increment and its growth
     if weights is not None:
         propagator_weights[:propagator_nb] = weights
+    variable_activity = np.ones(problem.domain_nb + 2, dtype=np.float64)  # the activities, the increment and its growth
+    if activities is not None:
+        variable_activity[: problem.domain_nb] = activities
     return int(
         var_heuristic(
             np.array(decision_variables, dtype=np.uint32),
@@ -70,6 +76,7 @@ def call_var_heuristic(
             problem.triggers,
             problem.triggers_offsets,
             propagator_weights,
+            variable_activity,
             np.empty((1, 0), dtype=np.int64),
         )
     )

@@ -30,7 +30,7 @@ NUMBA_DISABLE_JIT = bool(config.DISABLE_JIT)  # type: ignore[attr-defined]  # se
 # read-only sequences. The Callable element signatures mirror SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC in
 # nucs.heuristics.heuristics (under the JIT the element is actually a Numba FunctionType, which has no Python type).
 VariableHeuristicFunctions = Sequence[
-    Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
+    Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
 ]
 DomainHeuristicFunctions = Sequence[Callable[[NDArray, int, NDArray], tuple[int, int]]]
 ConsistencyAlgorithmFunctions = Sequence[Callable[..., int]]

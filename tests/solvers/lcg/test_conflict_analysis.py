@@ -35,6 +35,7 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.clause_store import store_clause
 from nucs.solvers.lcg.conflict_analysis import (
     CONFLICT_CLAUSE,
+    CONFLICT_DECISIONS,
     CONFLICT_PROPAGATOR,
     MARK_NONE,
     MARK_ROW,
@@ -52,6 +53,7 @@ from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
+from nucs.solvers.weights import WEIGHTS_GROWTH, WEIGHTS_INCREMENT
 from tests.marks import SLOW_WITHOUT_JIT
 from tests.solvers.backtrack.test_bc_algorithm import random_problem_with_copies
 
@@ -302,6 +304,70 @@ class TestConflictAnalysis:
         problem.add_propagator(ALG_GIVEN, range(4), [cell for literal in nogood or [] for cell in literal])
         assert analyze(problem, rows, -1 if nogood is None else 0, clauses, failed_clause) == expected
 
+    @pytest.mark.parametrize(
+        "rows, explanations, nogood, bumped",
+        [
+            # the variables of the final nogood and of the rows that the walk replaced are raised, the others not:
+            # x0 (level 1) and x1 (the UIP), not x2 and x3
+            (
+                [decision(0, DOMAIN_MIN, 2, 1), decision(1, DOMAIN_MIN, 1, 2), propagation(0, DOMAIN_MIN, 4, 2, 0, 2)],
+                [[ge(1, 1)]],
+                [ge(0, 2), ge(1, 1)],
+                [0, 1],
+            ),
+            # x2 and x3 are replaced with their explanations, and stay raised
+            (
+                [
+                    decision(0, DOMAIN_MIN, 1, 1),
+                    decision(1, DOMAIN_MIN, 1, 2),
+                    propagation(2, DOMAIN_MIN, 1, 2, 0, 2),
+                    propagation(3, DOMAIN_MIN, 1, 2, 1, 3),
+                ],
+                [[ge(0, 1), ge(1, 1)], [ge(1, 1)]],
+                [ge(2, 1), ge(3, 1)],
+                [0, 1, 2, 3],
+            ),
+            # the two bounds of x0 are in the nogood, in both orders: x0 is raised once
+            (
+                [decision(0, DOMAIN_MIN, 1, 1), decision(0, DOMAIN_MAX, 3, 2)],
+                [],
+                [ge(0, 1), (0, DOMAIN_MAX, 3)],
+                [0],
+            ),
+            (
+                [decision(0, DOMAIN_MIN, 1, 1), decision(0, DOMAIN_MAX, 3, 2)],
+                [],
+                [(0, DOMAIN_MAX, 3), ge(0, 1)],
+                [0],
+            ),
+            # no UIP: the clause is not learned, and nothing is raised
+            ([decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 1)], [], [ge(0, 1), ge(1, 1)], []),
+            # a wrong explanation: no clause, and nothing is raised
+            ([decision(0, DOMAIN_MIN, 1, 1), decision(2, DOMAIN_MIN, 1, 2)], [], [ge(0, 1), ge(1, 1)], []),
+        ],
+        ids=["walk", "replaced_rows", "two_bounds_min_first", "two_bounds_max_first", "no_uip", "wrong_explanation"],
+    )
+    def test_analyze_conflict_bumps_the_activities(
+        self, rows: list[Row], explanations: list[list[Given]], nogood: list[Given], bumped: list[int]
+    ) -> None:
+        problem = Problem([(0, 9)] * 4)
+        for explanation in [*explanations, nogood]:
+            problem.add_propagator(ALG_GIVEN, range(4), [cell for literal in explanation for cell in literal])
+        solver, _ = analyze_with_solver(problem, rows, len(explanations))
+        # each activity starts at 1, and the first increment is 1
+        assert solver.variable_activity[:4].tolist() == [2.0 if variable in bumped else 1.0 for variable in range(4)]
+        # a conflict that gives a clause grows the increment once, whatever the number of variables it raises
+        growth = solver.variable_activity[WEIGHTS_GROWTH] if bumped else 1.0
+        assert solver.variable_activity[WEIGHTS_INCREMENT] == pytest.approx(growth)
+
+    def test_analyze_conflict_of_the_decisions_bumps_nothing(self) -> None:
+        # the nogood of the decisions blocks a path, after a solution or a dead end: it gives an asserting clause, but
+        # says nothing about the variables, which keep their activities
+        rows = [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2)]
+        solver, (clause, _, assertion_level, _) = analyze_with_solver(Problem([(0, 9)] * 4), rows, -1, decisions=True)
+        assert clause == [le_clause(1, 0), le_clause(0, 0)] and assertion_level == 1
+        assert solver.variable_activity.tolist() == [1.0] * 5 + [solver.variable_activity[WEIGHTS_GROWTH]]
+
     def test_run_search_loop_learns_the_clause_of_the_worked_example(self) -> None:
         # the search of design/proposals/lcg.md 1.11, except that the search splits y until it is fixed: [y <= 4],
         # [y <= 2], [y <= 1] and [y <= 0] on levels 1 to 4, then [w >= 1] on level 5. The first failure gives [v <= 0],
@@ -383,6 +449,17 @@ def analyze(
     clauses: list[list[tuple[int, int]]] | None = None,
     failed_clause: int = -1,
 ) -> tuple[list[tuple[int, int]] | None, int, int, int]:
+    return analyze_with_solver(problem, rows, failed_prop_idx, clauses, failed_clause)[1]
+
+
+def analyze_with_solver(
+    problem: Problem,
+    rows: list[Row],
+    failed_prop_idx: int,
+    clauses: list[list[tuple[int, int]]] | None = None,
+    failed_clause: int = -1,
+    decisions: bool = False,
+) -> tuple[LcgSolver, tuple[list[tuple[int, int]] | None, int, int, int]]:
     solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
     for clause in clauses or []:
         store_clause(
@@ -422,7 +499,9 @@ def analyze(
         itrail_top,
         itrail_last,
         np.array(
-            [CONFLICT_PROPAGATOR, failed_prop_idx, 0, itrail_sz]
+            [CONFLICT_DECISIONS, -1, 0, itrail_sz]
+            if decisions
+            else [CONFLICT_PROPAGATOR, failed_prop_idx, 0, itrail_sz]
             if failed_prop_idx >= 0
             else [CONFLICT_CLAUSE, failed_clause, 0, itrail_sz],
             dtype=np.int64,
@@ -436,11 +515,13 @@ def analyze(
         solver.marked,
         solver.learned,
         solver.level_stamps,
+        solver.variable_activity,
     )
     assert (solver.marks[:, MARK_ROW] == MARK_NONE).all()  # the analysis clears its marks
     if lit_nb < 0:  # a wrong explanation: no clause
-        return None, level, assertion_level, lbd
-    return [(var_side, value) for var_side, value in solver.learned[:lit_nb].tolist()], level, assertion_level, lbd
+        return solver, (None, level, assertion_level, lbd)
+    clause = [(var_side, value) for var_side, value in solver.learned[:lit_nb].tolist()]
+    return solver, (clause, level, assertion_level, lbd)
 
 
 def worked_example_problem() -> tuple[Problem, tuple[int, int, int, int, int]]:

@@ -98,6 +98,7 @@ class TreeSearchSolver(Solver):
         weight_decay: float = 1.0,
         restart_policy: RestartPolicy = RESTART_POLICY_NEVER,
         last_conflict: bool = False,
+        activity_decay: float = 1.0,
     ):
         """
         Initializes the solver.
@@ -123,6 +124,9 @@ class TreeSearchSolver(Solver):
         :param last_conflict: whether the search branches first on the variable of the last refuted decision, as long
                               as it is unbound (last-conflict reasoning), defaults to False
         :type last_conflict: bool
+        :param activity_decay: in (0, 1], how much the activity of a variable keeps of a conflict after each later
+                               conflict; only LcgSolver has conflicts that raise the activities, defaults to 1
+        :type activity_decay: float
         """
         super().__init__(problem, log_level)
         # every search keeps its own decision variables, variable and domain heuristics and their parameters
@@ -171,6 +175,9 @@ class TreeSearchSolver(Solver):
         # the failure weight of each propagator: global, never trailed and never reset, so that what one solve
         # learns about the constraints serves the next one too
         self.propagator_weights = weights_init(problem.propagator_nb, weight_decay)
+        # the activity of each variable, for the same reason global, never trailed and never reset; only the conflict
+        # analysis of LcgSolver raises it, so under BacktrackSolver all the activities stay equal
+        self.variable_activity = weights_init(problem.domain_nb, activity_decay, "activity decay")
         # the compiled compute_domains address of each algorithm, which the propagation loop calls a propagator
         # through; resolving only the algorithms used by the problem keeps the init cost proportional to the problem
         # instead of the whole propagator library; without the JIT this is a placeholder that call_compute_domains

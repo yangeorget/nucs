@@ -147,6 +147,10 @@ LEARN_NO_UIP = 4  # a nogood of the decisions has no UIP: a level has two decisi
 
 NO_UIP_MESSAGE = "A nogood of the decisions has no UIP: a level of the implication trail has two decisions"
 
+# the default decay of the variable activities, the var_decay of MiniSat; step 19 of design/proposals/lcg.md 7.0
+# measures it with the free search
+ACTIVITY_DECAY_DEFAULT = 0.95
+
 
 class LcgSolver(TreeSearchSolver):
     """
@@ -174,6 +178,7 @@ class LcgSolver(TreeSearchSolver):
         weight_decay: float = 1.0,
         restart_policy: RestartPolicy = RESTART_POLICY_NEVER,
         last_conflict: bool = False,
+        activity_decay: float = ACTIVITY_DECAY_DEFAULT,
         debug: bool = False,
     ):
         """
@@ -195,6 +200,10 @@ class LcgSolver(TreeSearchSolver):
         :param last_conflict: whether the search branches first on the variable of the last refuted decision, as for
                               BacktrackSolver, defaults to False
         :type last_conflict: bool
+        :param activity_decay: in (0, 1], how much the activity of a variable keeps of a conflict after each later
+                               conflict (VAR_HEURISTIC_ACTIVITY reads the activities), defaults to
+                               ACTIVITY_DECAY_DEFAULT
+        :type activity_decay: float
         :param debug: whether the search replays the implication trail from the root at each node and compares the
                       result with the state, checks the explanation of each change that a propagator makes and of
                       each failure, and keeps the learned clauses; an AssertionError tells the first row that does not
@@ -226,7 +235,8 @@ class LcgSolver(TreeSearchSolver):
         # in debug mode, the row of the first explanation that is not proven correct, and its verdict
         self.explanation_report = np.full(2, -1, dtype=np.int64)
         self.debug = debug
-        super().__init__(problem, searches, log_level, weight_decay, restart_policy, last_conflict)
+        super().__init__(problem, searches, log_level, weight_decay, restart_policy, last_conflict, activity_decay)
+        logger.info(f"{type(self).__name__} uses an activity decay of {activity_decay}")
         # the compiled explain address of each algorithm, resolved as compute_domains_addrs is: only for the
         # algorithms of the problem, and as a placeholder without the JIT
         self.explain_addrs = addresses_from_functions(
@@ -441,6 +451,7 @@ class LcgSolver(TreeSearchSolver):
                 self.marked,
                 self.learned,
                 self.level_stamps,
+                self.variable_activity,
                 self.debug,
                 self.clause_log,
                 self.clause_log_info,
@@ -504,6 +515,7 @@ class LcgSolver(TreeSearchSolver):
                 self.utrail_headroom,
                 self.interrupter.cells,
                 self.propagator_weights,
+                self.variable_activity,
                 self.search_control,
                 self.flat_searches.variable_searches,
                 self.itrail,
@@ -607,6 +619,7 @@ def run_search_loop(
     utrail_headroom: int,
     interruption: NDArray,
     propagator_weights: NDArray,
+    variable_activity: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
     itrail: NDArray,
@@ -748,6 +761,9 @@ def run_search_loop(
     :param propagator_weights: the failure weight of each propagator, followed by the increment and its growth
                                (see nucs.solvers.weights)
     :type propagator_weights: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth (see
+                              nucs.solvers.weights); only the conflict analysis of LcgSolver raises it
+    :type variable_activity: NDArray
     :param search_control: the state of the restarts and of last-conflict, see SEARCH_CONTROL_*
     :type search_control: NDArray
     :param variable_searches: the search that owns each variable, -1 for a variable no search branches on
@@ -861,6 +877,7 @@ def run_search_loop(
                 marked,
                 learned,
                 level_stamps,
+                variable_activity,
                 debug,
                 clause_log,
                 clause_log_info,
@@ -975,6 +992,7 @@ def run_search_loop(
                     triggers,
                     triggers_offsets,
                     propagator_weights,
+                    variable_activity,
                     search_control,
                     variable_searches,
                     decision_variables,
@@ -1174,6 +1192,7 @@ def learn_and_backjump(
     marked: NDArray,
     learned: NDArray,
     level_stamps: NDArray,
+    variable_activity: NDArray,
     debug: bool,
     clause_log: NDArray,
     clause_log_info: NDArray,
@@ -1283,6 +1302,9 @@ def learn_and_backjump(
     :type learned: NDArray
     :param level_stamps: one cell for each choice point, for the LBD of the learned clauses
     :type level_stamps: NDArray
+    :param variable_activity: the activity of each variable, followed by the increment and its growth; the analysis
+                              raises the activity of the variables of each conflict that gives an asserting clause
+    :type variable_activity: NDArray
     :param debug: whether to replay the implication trail and compare it with the state at each node, and to check
                   the explanation of each row that the propagation writes and of each failure
     :type debug: bool
@@ -1333,6 +1355,7 @@ def learn_and_backjump(
             marked,
             learned,
             level_stamps,
+            variable_activity,
         )
         if lit_nb < 0 and debug:
             # an explanation gave a literal that was not true when its call read the bounds; level is its row

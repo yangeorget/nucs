@@ -96,6 +96,7 @@ def select_variable(
     triggers: NDArray,
     triggers_offsets: NDArray,
     propagator_weights: NDArray,
+    variable_activity: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
     decision_variables: NDArray,
@@ -127,6 +128,8 @@ def select_variable(
     :type triggers_offsets: NDArray
     :param propagator_weights: the weights of the propagators (see nucs.solvers.weights)
     :type propagator_weights: NDArray
+    :param variable_activity: the activity of each variable (see nucs.solvers.weights)
+    :type variable_activity: NDArray
     :param search_control: the control of the search, see SEARCH_CONTROL_*
     :type search_control: NDArray
     :param variable_searches: the search that owns each variable
@@ -168,6 +171,7 @@ def select_variable(
                 triggers,
                 triggers_offsets,
                 propagator_weights,
+                variable_activity,
                 var_heuristic_params[
                     var_heuristic_params_offsets[search_idx] : var_heuristic_params_offsets[search_idx + 1]
                 ].reshape(var_heuristic_params_shapes[search_idx, 0], var_heuristic_params_shapes[search_idx, 1]),

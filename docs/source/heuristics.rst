@@ -38,6 +38,7 @@ A variable heuristic chooses the variable to branch on, and returns :code:`-1` w
        triggers: NDArray,
        triggers_offsets: NDArray,
        propagator_weights: NDArray,
+       variable_activity: NDArray,
        params: NDArray,
    ) -> int:
        for variable in decision_variables:
@@ -48,8 +49,8 @@ A variable heuristic chooses the variable to branch on, and returns :code:`-1` w
 :code:`domains` is the current domains as a :code:`(domain_nb, 2)` array indexed by variable then by
 :code:`DOMAIN_MIN` / :code:`DOMAIN_MAX`.
 
-The six arguments between :code:`domains` and :code:`params` describe the constraint network and its failures, for a heuristic
-that needs it:
+The seven arguments between :code:`domains` and :code:`params` describe the constraint network, its failures and its
+conflicts, for a heuristic that needs them:
 
 - :code:`entailed[p]` is not zero when propagator :code:`p` is entailed,
 - the variables of propagator :code:`p` are
@@ -57,7 +58,8 @@ that needs it:
 - the propagators that watch variable :code:`x` are :code:`triggers[start:end]`, where
   :code:`start, end = watchers(triggers_offsets, x)` (:mod:`nucs.propagators.propagators`): each once, in increasing
   order, without the propagators that never wake on :code:`x`,
-- :code:`propagator_weights[p]` is the failure weight of propagator :code:`p`, as the dom/wdeg heuristic reads it.
+- :code:`propagator_weights[p]` is the failure weight of propagator :code:`p`, as the dom/wdeg heuristic reads it,
+- :code:`variable_activity[x]` is the activity of variable :code:`x`, as the activity heuristic reads it.
 
 A heuristic must only read them.
 
@@ -121,6 +123,23 @@ which tells quickly if the earlier decision was the cause:
    solver = BacktrackSolver(problem, searches=[Search(var_heuristic=VAR_HEURISTIC_DOM_WDEG)], last_conflict=True)
 
 In a sequential search, the conflict variable waits until the search that owns it has the decision.
+
+Activity search
+###############
+
+:code:`VAR_HEURISTIC_ACTIVITY` is the VSIDS heuristic of the SAT solvers (MiniSat, Chuffed): it chooses the unbound
+variable with the highest activity, then the smallest domain, then the first variable. The conflict analysis of
+:code:`LcgSolver` raises the activity of each variable of a conflict. With :code:`activity_decay` below 1 (0.95 by
+default), the recent conflicts count more than the old ones. Like the failure weights, the activities are never
+backtracked and never reset.
+
+.. code-block:: python
+   :linenos:
+
+   solver = LcgSolver(problem, searches=[Search(var_heuristic=VAR_HEURISTIC_ACTIVITY)], activity_decay=0.95)
+
+:code:`BacktrackSolver` has no conflict analysis: its activities stay equal, and the heuristic then chooses as
+:code:`VAR_HEURISTIC_SMALLEST_DOMAIN`.
 
 
 Domain heuristics
