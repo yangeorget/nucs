@@ -1534,6 +1534,30 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     *Measure* (30 s for each run, against 48949b04): gbac, the mean clause length 374 to 348 (annotated) and 385 to
     342 (`-f`), the conflicts per second 1.03x and 0.97x, the objective 25,983 to 25,983 and 27,071 to 27,003; kitchen
     (control) 1.00x and 0.98x. The gain is small: `LINEAR_EQ_C` gives most of the literals of gbac.
+    *Done, `DISJUNCTIVE`* (2026-12-06): `explain_disjunctive`, in `disjunctive_propagator.py`. On the bounds that the
+    call read, the explanation searches the rules of the unary resource ([vilim-unary]) for the instance with the
+    fewest tasks: a failure by an overload (the tasks inside [a, b] need more than b - a); `[s_i >= v]` by the edge
+    finding (Omega and i inside [a, b] do not fit unless i is last, thus i starts after the tasks of Omega from a2),
+    the detectable precedences (each task with lst_k < est_i + p_i is before i) or the not-first (i and the tasks that
+    complete by b do not fit if i is first); `[s_i <= v]` by the same rules on the mirrored box, where the start of k
+    is -s_k - p_k. Each rule writes the weakest bounds that its window needs. The propagator chains its six rules in
+    one call, each on the bounds that the rules before it wrote; a literal that no rule gives from the start box is
+    explained by deletion, as for `MUL_EQ`: each bound is widened to the bound of int32 and stays widened when one call
+    of the propagator still gives the literal (`write_kept_bounds` in `explanations.py` writes the kept bounds for both).
+    The rules cost O(n^3) (the edge finding takes the tasks of a window by decreasing est, thus each a2 and its tail in
+    one pass) and the deletion calls the propagator 2n times: above 32 tasks, the explanation is the naive one.
+    *First version, deletion only:* the clauses of atp-stage2 were 35% shorter, but one explanation cost 19 µs (8
+    tasks, 15 calls of the propagator), the analysis asks `DISJUNCTIVE` for 1.76 explanations for each conflict, and a
+    conflict costs about 55 µs: 0.66x conflicts per second, annotated. With the rules, one explanation costs 1.2 µs (6.1
+    µs with 16 tasks, 26 µs with 32), and the deletion explains 5.5% of the literals and 7% of the failures (8 tasks,
+    random boxes); the rows stay at 3.6.
+    *Check:* the brute-force test on each sub-box of three roots (three tasks; a long task among short ones; four unit
+    tasks), six rule cases (one for each rule, also on the mirrored box, and an overload), and the naive explanation
+    above the cap; 21 mutants fail them. The first search took an empty window (b < a) as an overload, with an empty
+    explanation; the brute-force test found it.
+    *Measure* (30 s for each run, against 7eb30ff9): atp-stage2, the mean clause length 16.6 to 10.9 (annotated) and
+    13.9 to 13.9 (`-f`), the LBD 5.0 to 4.5 and 4.1 to 4.7, the conflicts per second 0.91x and 1.09x, the same
+    objectives (7,986,771 and 8,100,689); kitchen (control) 1.00x and 1.00x.
 16. **Gate 2** (7.1).
 
 #### Phase 4 — Search (stage 3)

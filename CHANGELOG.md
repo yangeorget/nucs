@@ -33,6 +33,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   dead states away from the cut layer, and writes a bound only where an edge from a dead state reaches a live one.
   `bin_packing_load` explains a literal by one bin, which proves it by exact subset-sum reasoning, or by the total
   weight of the items.
+  `disjunctive` explains a failure by an overload, and a bound by the edge finding, the detectable precedences or
+  the not-first with the fewest tasks; a literal that only the chain of these rules in one call gives is explained by
+  deletion, with the propagator as the test.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
   and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc

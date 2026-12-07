@@ -23,11 +23,9 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import write_literal
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds
 
 # The bounds of the int32 domains: a bound widened to one of them says nothing, since every value lies between them.
-INT32_MIN = -(1 << 31)
-INT32_MAX = (1 << 31) - 1
 
 
 def get_complexity_mul_eq(n: int, parameters: NDArray) -> int:
@@ -255,10 +253,4 @@ def explain_mul_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: in
             box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
             if not mul_eq_forces(box, work, empty, var_idx, side, value):
                 box[i, bound_side] = bound
-    row = 0
-    for i in range(3):
-        if box[i, DOMAIN_MIN] != INT32_MIN:
-            row = write_literal(out, row, i, DOMAIN_MIN, box[i, DOMAIN_MIN])
-        if box[i, DOMAIN_MAX] != INT32_MAX:
-            row = write_literal(out, row, i, DOMAIN_MAX, box[i, DOMAIN_MAX])
-    return row
+    return write_kept_bounds(box, out)

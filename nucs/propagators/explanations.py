@@ -39,6 +39,10 @@ EXPLAIN_SIDE = 1  # DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
 EXPLAIN_VALUE = 2  # the value of the literal
 EXPLAIN_WIDTH = 3
 
+# The widest bounds of a variable, which an explanation by deletion gives to a bound that it removes.
+INT32_MIN = -(1 << 31)
+INT32_MAX = (1 << 31) - 1
+
 
 @njit(cache=True)
 def explain_naive(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
@@ -101,3 +105,30 @@ def write_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -
     out[row, EXPLAIN_SIDE] = side
     out[row, EXPLAIN_VALUE] = value
     return row + 1
+
+
+@njit(cache=True, inline="always")
+def write_kept_bounds(box: NDArray, out: NDArray) -> int:
+    """
+    Writes the bounds that an explanation by deletion kept: each bound of the box that is not INT32_MIN or INT32_MAX.
+
+    An explanation by deletion widens each bound of the box that the call read in turn, and keeps it widened when the
+    propagator, run on the box, still gives the literal (explain_mul_eq, explain_disjunctive). The loop stays in each
+    propagator module: it calls the compute_domains function of the module, and a shared loop would take it as a
+    first-class function, which Numba compiles as an indirect call.
+
+    :param box: the bounds that the deletion kept, INT32_MIN or INT32_MAX for those that it removed
+    :type box: NDArray
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    row = 0
+    for idx in range(len(box)):
+        if box[idx, DOMAIN_MIN] != INT32_MIN:
+            row = write_literal(out, row, idx, DOMAIN_MIN, box[idx, DOMAIN_MIN])
+        if box[idx, DOMAIN_MAX] != INT32_MAX:
+            row = write_literal(out, row, idx, DOMAIN_MAX, box[idx, DOMAIN_MAX])
+    return row
