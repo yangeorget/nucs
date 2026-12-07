@@ -1543,8 +1543,9 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     is -s_k - p_k. Each rule writes the weakest bounds that its window needs. The propagator chains its six rules in
     one call, each on the bounds that the rules before it wrote; a literal that no rule gives from the start box is
     explained by deletion, as for `MUL_EQ`: each bound is widened to the bound of int32 and stays widened when one call
-    of the propagator still gives the literal. The search looks at O(n^3) windows and the deletion calls the
-    propagator 2n + 1 times: above 32 tasks, the explanation is the naive one.
+    of the propagator still gives the literal (`write_kept_bounds` in `explanations.py` writes the kept bounds for both).
+    The rules cost O(n^3) (the edge finding takes the tasks of a window by decreasing est, thus each a2 and its tail in
+    one pass) and the deletion calls the propagator 2n times: above 32 tasks, the explanation is the naive one.
     *First version, deletion only:* the clauses of atp-stage2 were 35% shorter, but one explanation cost 19 µs (8
     tasks, 15 calls of the propagator), the analysis asks `DISJUNCTIVE` for 1.76 explanations for each conflict, and a
     conflict costs about 55 µs: 0.66x conflicts per second, annotated. With the rules, one explanation costs 1.2 µs (6.1

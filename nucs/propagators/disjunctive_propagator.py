@@ -24,7 +24,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import explain_naive, write_literal
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN, explain_naive, write_kept_bounds, write_literal
 
 # The earliest completion time of an empty set of tasks: small enough that adding durations to it stays below any
 # real time, large enough that doing so cannot overflow.
@@ -39,12 +39,8 @@ PERM_LST = 3
 PERM_ECT = 4
 PERM_NB = 5
 
-# The widest bounds of a start time, which the deletion of the explanation gives to a bound that it removes.
-INT32_MIN = -(1 << 31)
-INT32_MAX = (1 << 31) - 1
-
-# The rules of the explanation look at O(n^3) windows, and its deletion calls the propagator 2n + 1 times: above this
-# number of tasks, the explanation is the naive one.
+# The rules of the explanation cost O(n^3), and its deletion calls the propagator 2n times: above this number of
+# tasks, the explanation is the naive one.
 EXPLAIN_TASK_CAP = 32
 
 # The rules of the explanation, which explain_disjunctive tries on the bounds that the call read.
@@ -752,11 +748,14 @@ def find_overload(est: NDArray, lst: NDArray, p: NDArray) -> tuple[int, int, int
 
 
 @njit(cache=True, inline="always")
-def find_edge_finding(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int, int, int]:
+def find_edge_finding(
+    est: NDArray, lst: NDArray, p: NDArray, order: NDArray, i: int, v: int
+) -> tuple[int, int, int, int]:
     """
     Finds the edge finding with the fewest tasks that gives [s_i >= v]: the tasks of Omega (est >= a, lct <= b) and i
     (est_i >= a) need more than b - a, thus i is last; the tasks of Omega with est >= a2 then complete by
-    a2 + their durations >= v at least.
+    a2 + their durations >= v at least. A window costs O(n): its tasks, taken by decreasing est, give each a2 and its
+    tail in one pass.
 
     :param est: the earliest start times
     :type est: NDArray
@@ -764,6 +763,8 @@ def find_edge_finding(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) ->
     :type lst: NDArray
     :param p: the durations
     :type p: NDArray
+    :param order: the tasks by decreasing earliest start time
+    :type order: NDArray
     :param i: the task of the literal
     :type i: int
     :param v: the value of the literal
@@ -791,18 +792,16 @@ def find_edge_finding(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) ->
                     count += 1
             if count == 0 or a + energy + p[i] <= b or 1 + 2 * count >= best_rows:
                 continue
-            for z in range(n):
-                a2 = est[z]
-                if a2 < a:
-                    continue
-                tail = 0
-                for k in range(n):
-                    if k != i and est[k] >= a2 and lst[k] + p[k] <= b:
-                        tail += p[k]
-                if tail > 0 and a2 + tail >= v:
-                    best_rows = 1 + 2 * count
-                    best = (a, b, a2)
-                    break
+            # tail is the duration of the tasks of Omega taken so far, all with est >= a2, thus a2 + tail <= ECT
+            tail = 0
+            for q in range(n):
+                k = order[q]
+                if k != i and est[k] >= a and lst[k] + p[k] <= b:
+                    tail += p[k]
+                    if est[k] + tail >= v:
+                        best_rows = 1 + 2 * count
+                        best = (a, b, est[k])
+                        break
     return best_rows, best[0], best[1], best[2]
 
 
@@ -965,7 +964,9 @@ def explain_disjunctive_by_deletion(
     Explains a literal, or a failure, by deletion, as explain_mul_eq does: from the bounds that the call read, each
     bound in turn is widened to the bound of int32, and stays widened when one call of the propagator on the box still
     fails, or still sets the literal. The call itself is the test, thus the chain of the rules in one call needs no
-    special case.
+    special case. The loop is the one of explain_mul_eq with another propagator call (see write_kept_bounds). The box
+    that the call read gives the literal, and each widening that the loop keeps gives it too, thus the box that is left
+    gives it.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -993,13 +994,7 @@ def explain_disjunctive_by_deletion(
             box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
             if not disjunctive_forces(box, work, parameters, state, var_idx, side, value):
                 box[i, bound_side] = bound
-    row = 0
-    for i in range(n):
-        if box[i, DOMAIN_MIN] != INT32_MIN:
-            row = write_literal(out, row, i, DOMAIN_MIN, box[i, DOMAIN_MIN])
-        if box[i, DOMAIN_MAX] != INT32_MAX:
-            row = write_literal(out, row, i, DOMAIN_MAX, box[i, DOMAIN_MAX])
-    return row
+    return write_kept_bounds(box, out)
 
 
 @njit(cache=True)
@@ -1016,8 +1011,9 @@ def explain_disjunctive(
 
     The propagator chains its rules in one call, each on the bounds that the rules before it wrote. A literal or a
     failure that only this chain gives is explained by deletion (explain_disjunctive_by_deletion), which calls the
-    propagator 2n + 1 times. The rules look at O(n^3) windows: above EXPLAIN_TASK_CAP tasks, the explanation is the
-    naive one. The explanation allocates the oriented bounds: the signature of the explain functions gives no state.
+    propagator 2n times. The rules cost O(n^3): above EXPLAIN_TASK_CAP tasks, the explanation is the naive one. The
+    explanation allocates the oriented bounds and the order of the tasks: the signature of the explain functions gives
+    no state.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -1039,10 +1035,11 @@ def explain_disjunctive(
     if n > EXPLAIN_TASK_CAP:
         return explain_naive(domains, parameters, var_idx, side, value, out)
     mirrored = var_idx >= 0 and side == DOMAIN_MAX
-    bounds = np.empty((3, n), dtype=np.int64)
+    bounds = np.empty((4, n), dtype=np.int64)
     est = bounds[0]
     lst = bounds[1]
     p = bounds[2]
+    order = bounds[3]
     for k in range(n):
         p[k] = parameters[k]
         if mirrored:
@@ -1051,6 +1048,13 @@ def explain_disjunctive(
         else:
             est[k] = domains[k, DOMAIN_MIN]
             lst[k] = domains[k, DOMAIN_MAX]
+    # the tasks by decreasing est, by an insertion sort: n is at most EXPLAIN_TASK_CAP
+    for k in range(n):
+        q = k
+        while q > 0 and est[order[q - 1]] < est[k]:
+            order[q] = order[q - 1]
+            q -= 1
+        order[q] = k
     rule = RULE_NONE
     a = 0
     b = 0
@@ -1062,7 +1066,7 @@ def explain_disjunctive(
             rule = RULE_OVERLOAD
     else:
         v = -value - p[var_idx] if mirrored else value
-        best_rows, a, b, a2 = find_edge_finding(est, lst, p, var_idx, v)
+        best_rows, a, b, a2 = find_edge_finding(est, lst, p, order, var_idx, v)
         if best_rows <= 2 * n:
             rule = RULE_EDGE_FINDING
         rows, found_a2 = find_precedences(est, lst, p, var_idx, v)

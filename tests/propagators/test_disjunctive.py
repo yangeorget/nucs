@@ -141,7 +141,7 @@ class TestDisjunctive(PropagatorTest):
         self.assert_explain(compute_domains_disjunctive, domains, parameters, literal, expected_rows)
 
     def test_explain_falls_back_to_naive_above_the_task_cap(self) -> None:
-        # with EXPLAIN_TASK_CAP tasks, [s_1 >= 2] needs only the bounds of task 0
+        # above EXPLAIN_TASK_CAP tasks the explanation is the naive one, although the bounds of task 0 give [s_1 >= 2]
         n = EXPLAIN_TASK_CAP + 1
         box = np.array([(0, 0)] + [(0, 1000)] * (n - 1), dtype=np.int32)
         parameters = np.array([2] * n, dtype=np.int32)
