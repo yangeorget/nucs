@@ -56,6 +56,7 @@ from nucs.propagators.count_eq_c_propagator import (
 )
 from nucs.propagators.count_eq_propagator import (
     compute_domains_count_eq,
+    explain_count_eq,
     get_complexity_count_eq,
     get_state_count_eq,
     get_triggers_count_eq,
@@ -693,6 +694,7 @@ ALG_COUNT_EQ = register_propagator(
     compute_domains_count_eq,
     get_state_fct=get_state_count_eq,
     reports_changes=True,
+    explain_fct=explain_count_eq,
 )
 ALG_COUNT_EQ_C = register_propagator(
     get_triggers_count_eq_c,
