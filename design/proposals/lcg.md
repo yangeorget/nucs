@@ -1,7 +1,8 @@
 # Lazy clause generation in NuCS — design
 
 > **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14 and step 21 of 7.0
-> are done. Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14).
+> are done, and step 15 is done for the propagators that explain the most on the gate instances. Gate 1 failed on the
+> node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes (step 16).
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -1587,6 +1588,34 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     another part of the tree. Neither version is a clear gain; the exact one loses 3 solutions for 2. The exact one is
     kept here, and gate 2 measures it.
 16. **Gate 2** (7.1).
+    *Done* (2026-12-07, at 5dcd7b63): the 16 medium instances, 120 s, the two LCG arms (annotated, then `-f`), after a
+    run of 15 s on each instance in each arm that warms the Numba cache. The files are
+    `results_medium_nucs_5dcd7b63_{lcg,flcg}.csv` and `stats_medium_nucs_5dcd7b63_{lcg,flcg}.json`. The
+    `BacktrackSolver` arms are those of gate 1: from 618248c2 to 5dcd7b63, `nucs/solvers/backtrack`, `nucs/fzn` and
+    `nucs/heuristics` do not change. The comparison rule: a proof is better than no proof, then the better objective,
+    then the shorter time; two proofs with less than 1 s between them are a tie. With this rule, Chuffed with the
+    annotations against `BacktrackSolver` is 7 / 4 / 5 (the 8 / 4 / 4 of the table above comes from the run of
+    September).
+    *Clause length:* **passes**. The mean length (`LCG_LEARNED_LIT_NB` / `LCG_CONFLICT_NB`) is shorter on 13 of the
+    15 annotated instances that have the statistics at both gates (atp-stage2 has none at gate 1), and on 16 of 16
+    with `-f`. The geometric mean of the ratio (now / gate 1) is 0.38 annotated and 0.28 with `-f`. Examples: nside
+    4,078 to 14 (34,734 to 86 with `-f`), kitchen 239 to 33, filters 46 to 2, gbac 925 to 348, community 4,818 to
+    2,459, sdn-chain 620 to 456 (645 to 119 with `-f`). spot5 stays at 597 to 589. The two longer ones are on other
+    trees: mcm 152 to 160, rect-euler 36 to 62.
+    *Results against Chuffed with the annotations:* **pass**. Chuffed against LCG is 11 / 4 / 1 at gate 1 and
+    4 / 8 / 4 now. Chuffed wins gbac, kitchen, orthorio and surface-based-tsp. LCG wins atp-stage2 (the optimum
+    7,985,080, without the proof that `BacktrackSolver` gives in 53 s), nside, saeling (187, the first annotated
+    solution of NuCS) and tdtsp (proved in 5 s; `BacktrackSolver` 11 s, Chuffed 113 s). On mcm, LCG finds the optimum
+    12, the first annotated solution of NuCS, as Chuffed does. LCG against `BacktrackSolver` is 5 / 6 / 5 annotated.
+    *Against gate 1:* LCG now is better on 10 instances, the same on 6 and worse on none, in each arm. With `-f`, LCG
+    proves sdn-chain in 5 s (no solution at gate 1), proves tdtsp in 18 s instead of 40 s, and finds 195,797 on
+    community instead of 87,937. LCG `-f` against `BacktrackSolver` `-f` is 11 / 4 / 1 (the loss: mcm, where
+    `BacktrackSolver` finds 12). Chuffed `-f` against LCG `-f` stays 9 / 2 / 5: this is the gate of stage 3.
+    *Node rate* (not a criterion of this gate): the median ratio of the choices per second to `BacktrackSolver` goes
+    from 0.13 to 0.15 annotated and from 0.25 to 0.28 with `-f`. It is above 1 on sdn-chain (5.97 annotated), and with
+    `-f` on nside, spot5 and sdn-chain (1.66 to 1.84). Shorter clauses alone do not bring the rate back to half.
+    *Trap:* the `err` column of the results shows the deprecation warnings of MiniZinc 2.10.1
+    (`strictly_decreasing.mzn`, `mzn_deprecate`) on the UNKNOWN rows; they are not errors of NuCS.
 
 #### Phase 4 — Search (stage 3)
 
