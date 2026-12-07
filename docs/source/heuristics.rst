@@ -151,6 +151,11 @@ nearest bound when it is outside. Without a saved value, it splits the domain at
 half first. With :code:`BacktrackSolver`, only the solutions save values: this is solution-based phase saving,
 the :code:`--sbps` of Chuffed.
 
+On the objective variable, the heuristic tries the smallest improvement first: after a solution of value
+:code:`v`, a minimization bounds the objective by :code:`v - 1`, and the nearest bound to the saved value
+:code:`v` is :code:`v - 1`. Chuffed does the same with :code:`--sbps`. To try large improvements first, give the
+objective its own search with another domain heuristic.
+
 .. code-block:: python
    :linenos:
 
@@ -186,7 +191,7 @@ kind                         explored branch          parked alternatives (resum
    ) -> tuple[int, int]:
        return DECISION_LE, (domains[variable, DOMAIN_MIN] + domains[variable, DOMAIN_MAX]) >> 1
 
-:code:`saved_values[x]` is the saved value of variable :code:`x` (see *Saved values* below), or
+:code:`saved_values[x]` is the saved value of variable :code:`x` (see *Saved values* above), or
 :code:`SAVED_VALUE_NONE`. A heuristic that does not need it ignores it.
 
 The heuristic mutates nothing: the solver applies the decision, maintains the unbound-variable count and

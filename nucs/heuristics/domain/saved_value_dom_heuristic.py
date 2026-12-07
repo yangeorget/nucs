@@ -28,6 +28,9 @@ def saved_value_dom_heuristic(
     x = the nearest bound. Without a saved value, the heuristic splits the domain at its middle, and explores the
     lower half first.
 
+    On the objective variable, this tries the smallest improvement first: after a solution of value v, a
+    minimization bounds the objective by v - 1, the nearest bound to v.
+
     :param domains: the domains
     :type domains: NDArray
     :param variable: the variable
