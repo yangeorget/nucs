@@ -568,8 +568,9 @@ def analyze_conflict(
                          them
     :type level_stamps: NDArray
     :param variable_activity: the activity of each variable, followed by the increment and its growth (see
-                              nucs.solvers.weights); when the clause asserts a literal, the analysis raises the activity
-                              of each variable that it marked, once, then grows the increment
+                              nucs.solvers.weights); when the clause asserts a literal, and the conflict is not the
+                              nogood of the decisions, the analysis raises the activity of each variable that it
+                              marked, once, then grows the increment
     :type variable_activity: NDArray
 
     :return: the number of literals of the learned clause, -1 when an explanation is wrong; the level of the conflict,
@@ -760,7 +761,9 @@ def analyze_conflict(
             else:
                 kept_nb += 1
         row -= 1
-    if uip >= 0:
+    # the nogood of the decisions of the path blocks a path, after a solution, at a dead end, or after an analysis with
+    # no UIP: it says nothing about the variables, which keep their activities
+    if uip >= 0 and conflict_kind != CONFLICT_DECISIONS:
         bump_activities(variable_activity, marks, marked, marked_nb)
     # the learned clause, with the asserting literal first when there is a UIP
     lit_nb = 0

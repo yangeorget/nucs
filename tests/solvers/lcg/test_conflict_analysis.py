@@ -35,6 +35,7 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.clause_store import store_clause
 from nucs.solvers.lcg.conflict_analysis import (
     CONFLICT_CLAUSE,
+    CONFLICT_DECISIONS,
     CONFLICT_PROPAGATOR,
     MARK_NONE,
     MARK_ROW,
@@ -359,6 +360,14 @@ class TestConflictAnalysis:
         growth = solver.variable_activity[WEIGHTS_GROWTH] if bumped else 1.0
         assert solver.variable_activity[WEIGHTS_INCREMENT] == pytest.approx(growth)
 
+    def test_analyze_conflict_of_the_decisions_bumps_nothing(self) -> None:
+        # the nogood of the decisions blocks a path, after a solution or a dead end: it gives an asserting clause, but
+        # says nothing about the variables, which keep their activities
+        rows = [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2)]
+        solver, (clause, _, assertion_level, _) = analyze_with_solver(Problem([(0, 9)] * 4), rows, -1, decisions=True)
+        assert clause == [le_clause(1, 0), le_clause(0, 0)] and assertion_level == 1
+        assert solver.variable_activity.tolist() == [1.0] * 5 + [solver.variable_activity[WEIGHTS_GROWTH]]
+
     def test_run_search_loop_learns_the_clause_of_the_worked_example(self) -> None:
         # the search of design/proposals/lcg.md 1.11, except that the search splits y until it is fixed: [y <= 4],
         # [y <= 2], [y <= 1] and [y <= 0] on levels 1 to 4, then [w >= 1] on level 5. The first failure gives [v <= 0],
@@ -449,6 +458,7 @@ def analyze_with_solver(
     failed_prop_idx: int,
     clauses: list[list[tuple[int, int]]] | None = None,
     failed_clause: int = -1,
+    decisions: bool = False,
 ) -> tuple[LcgSolver, tuple[list[tuple[int, int]] | None, int, int, int]]:
     solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
     for clause in clauses or []:
@@ -489,7 +499,9 @@ def analyze_with_solver(
         itrail_top,
         itrail_last,
         np.array(
-            [CONFLICT_PROPAGATOR, failed_prop_idx, 0, itrail_sz]
+            [CONFLICT_DECISIONS, -1, 0, itrail_sz]
+            if decisions
+            else [CONFLICT_PROPAGATOR, failed_prop_idx, 0, itrail_sz]
             if failed_prop_idx >= 0
             else [CONFLICT_CLAUSE, failed_clause, 0, itrail_sz],
             dtype=np.int64,

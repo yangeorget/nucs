@@ -43,7 +43,7 @@ WEIGHTS_RESCALE_LIMIT = 1e100  # the increment above which the weights and the i
 WEIGHTS_RESCALE_FACTOR = 1e-100
 
 
-def weights_init(propagator_nb: int, decay: float = 1.0) -> NDArray:
+def weights_init(propagator_nb: int, decay: float = 1.0, decay_name: str = "weight decay") -> NDArray:
     """
     Allocates the propagator weights: each propagator starts at 1, as each failure adds 1 at first.
 
@@ -52,12 +52,14 @@ def weights_init(propagator_nb: int, decay: float = 1.0) -> NDArray:
     :param decay: in (0, 1], how much the weight of a failure keeps after each later failure;
                   1 counts all the failures the same (dom/wdeg), less than 1 prefers the recent ones (AFC)
     :type decay: float
+    :param decay_name: the name of the decay for the error message, defaults to "weight decay"
+    :type decay_name: str
 
     :return: the weights, followed by the increment and its growth
     :rtype: NDArray
     """
     if not 0.0 < decay <= 1.0:
-        raise ValueError(f"A decay must be in (0, 1], not {decay}")
+        raise ValueError(f"The {decay_name} must be in (0, 1], not {decay}")
     weights = np.ones(propagator_nb + 2, dtype=np.float64)
     weights[WEIGHTS_GROWTH] = 1.0 / decay
     return weights

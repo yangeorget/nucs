@@ -1625,15 +1625,19 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     sets its growth. `weights_bump` is now `weights_add` then `weights_grow`, because a conflict adds the increment to
     many variables but grows it once. `analyze_conflict` calls `bump_activities` when it finds a UIP: each variable of
     a marked bound, those of the final nogood and those that the walk replaced (`MARK_DONE`), gets the increment once,
-    even when its two bounds are on the stack. An analysis with no UIP, which the solver does again on the decisions,
-    and an analysis that finds a wrong explanation raise nothing. `VAR_HEURISTIC_ACTIVITY`
+    even when its two bounds are on the stack. An analysis with no UIP, or with a wrong explanation, raises nothing.
+    The nogood of the decisions (after a solution of an enumeration, at a dead end, or again after an analysis with no
+    UIP) raises nothing either: it blocks a path, and says nothing about the variables. The nogood of the objective
+    after a solution raises the variables of its reason, as the failure of the new bound does in Chuffed.
+    `VAR_HEURISTIC_ACTIVITY`
     (`activity_var_heuristic.py`) chooses the highest activity, then the smallest domain, then the first variable.
     Under `BacktrackSolver` the activities stay equal: the heuristic then gives the tree of
     `VAR_HEURISTIC_SMALLEST_DOMAIN` (a test checks it on queens 8).
     *Check:* a test of the analysis gives the raised variables of six hand-built trails (a walk, replaced rows, the
     two bounds of a variable in both orders, no UIP, a wrong explanation) and the growth of the increment; a test of
-    the heuristic gives its choices on six boxes. Five mutants fail them: a bump for each bound, a bump without a
-    UIP, a growth for each variable, no tie on the domain, the last variable on a tie.
+    the heuristic gives its choices on six boxes, and a test of the nogood of the decisions gives no raise. Six
+    mutants fail them: a bump for each bound, a bump without a UIP, a bump on the nogood of the decisions, a growth
+    for each variable, no tie on the domain, the last variable on a tie.
     *Speed of `BacktrackSolver`* (against fedfcec2, 6 runs in alternate order): the same trees, and the same time
     within 1% on queens 11 (smallest domain), quasigroup kind 6 n = 11 (dom/wdeg) and golomb 10.
     *First look* (one run each, `LcgSolver`, no saved values yet): golomb 9 needs 4,193 choices with the activity,

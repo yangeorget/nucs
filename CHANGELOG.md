@@ -46,7 +46,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
   chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
   The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
-  the increment by `1 / activity_decay` (0.95 by default), so that the recent conflicts count more. The activities
+  the increment by `1 / activity_decay` (0.95 by default), so that the recent conflicts count more. The nogood of the
+  decisions, which only blocks a path, raises nothing. The activities
   have the layout of the failure weights (`nucs.solvers.weights`), which also gives `weights_add` and `weights_grow`,
   the two steps of `weights_bump`. With `BacktrackSolver`, the activities stay equal, and the heuristic chooses as
   `VAR_HEURISTIC_SMALLEST_DOMAIN`.

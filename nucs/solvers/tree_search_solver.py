@@ -177,7 +177,7 @@ class TreeSearchSolver(Solver):
         self.propagator_weights = weights_init(problem.propagator_nb, weight_decay)
         # the activity of each variable, for the same reason global, never trailed and never reset; only the conflict
         # analysis of LcgSolver raises it, so under BacktrackSolver all the activities stay equal
-        self.variable_activity = weights_init(problem.domain_nb, activity_decay)
+        self.variable_activity = weights_init(problem.domain_nb, activity_decay, "activity decay")
         # the compiled compute_domains address of each algorithm, which the propagation loop calls a propagator
         # through; resolving only the algorithms used by the problem keeps the init cost proportional to the problem
         # instead of the whole propagator library; without the JIT this is a placeholder that call_compute_domains
