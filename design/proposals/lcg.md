@@ -305,7 +305,7 @@ Reasons:
   tested in `tighten_at` would add arguments and branches to the hottest loop of the solver.
 - **No API break.** `BacktrackSolver`, `SIGN_CONSISTENCY_ALG`, `SIGN_COMPUTE_DOMAINS` and the heuristic signatures do
   not change. The new `explain` function of a propagator is an optional argument of `register_propagator`, with the
-  fallback as its default. Under the semantic-versioning rule of `bump-version`, the LCG mode is then a minor
+  fallback as its default. Under the semantic-versioning rule of the `release` skill, the LCG mode is then a minor
   version.
 - **The cost is some duplicated code.** The two propagation loops share their inline helpers (`gather`, the event
   scan, `buckets_*`). The duplicated part is the loop itself, about 100 lines.
@@ -904,7 +904,7 @@ explanations, the analysis and the store already have their tests.
 
 25. **Write the documentation.** `ARCHITECTURE.md`, an `explain` step in the `add-propagator` skill, and the
     changelog.
-26. **Release.** Run `bump-version` (a minor version if no signature changed). If gate 3 passed, make LCG the
+26. **Release.** Run the `release` skill (a minor version if no signature changed). If gate 3 passed, make LCG the
     default of `fzn-nucs -f` (question 5 of 8.2); the annotated search keeps `BacktrackSolver`.
 
 ### 7.1 Stages

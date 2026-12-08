@@ -76,7 +76,8 @@ each.
 
 ## Rules
 
-- Never push to `main`, and never merge a PR: the maintainer merges.
+- Never push to `main`, and never merge a PR: the maintainer merges. The only exception is the release commit of a
+  release that your user asked for (the `release` skill).
 - Never force-push a branch under review. After a review comment, push new commits to the same branch: the comments
   then stay on the right lines.
 - Do not push to a feature branch while its CI runs, unless your user asks: the push starts the run again.
