@@ -33,8 +33,8 @@ Before the first push, check that the base runs CI on pull requests: `.github/wo
   JIT hides.
 - A new test fails when the change is broken: break the rule that it guards, run it, and restore the code.
 - When the change can change the search (a solver, a propagator, the heuristics), compare the counters on the examples
-  with those of the base. When it touches the hot path, measure the speed against the base, as
-  `design/benchmarking.md` says.
+  with those of the base. When it touches the hot path, measure the speed against the base with the
+  `measure-speed` skill.
 
 ## 4. Push and open the PR
 

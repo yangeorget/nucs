@@ -17,7 +17,7 @@ description: How NuCS tests are laid out and written — where a test file goes,
 | `nucs/examples/queens/queens_problem.py` | `tests/examples/test_queens.py` |
 | `nucs/fzn/builtins.py` | `tests/fzn/test_builtins.py` |
 
-Add to the existing file when there is one. A new file starts with the `header.txt` banner (`add-header`).
+Add to the existing file when there is one. A new file starts with the `header.txt` banner (`write-python-code`).
 
 ## Shape
 
