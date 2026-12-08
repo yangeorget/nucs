@@ -10,6 +10,7 @@ rule below comes from a measurement that gave a wrong number at least once.
 | `scripts/benchmark.py` | runs the Python examples and gives a report; `--only <name>` selects some, `--json` writes the results |
 | `scripts/fzn_benchmark.py` | runs the FlatZinc models of `datasets/fzn` and tells which propagators each one uses; `--coverage` |
 | `scripts/diagnose_fzn.py` | for one slow MiniZinc model: the flattening time, which globals stay native, the propagator mix |
+| `scripts/ab_benchmark.py` | compares two commits on some models with the protocol below, and tells if the difference is a result |
 | `scripts/warm_cache.py` | compiles all the jitted code into the Numba cache, so that no compilation occurs in a timed run |
 
 Run them with `NUMBA_CACHE_DIR=.numba/cache`, which is also what the nix shell sets.
@@ -29,6 +30,8 @@ not a solver cost. Profile it with `python -m cProfile`: a `compile_extra` frame
 miss.
 
 ## The protocol for an A/B comparison
+
+`scripts/ab_benchmark.py` applies the rules below. Use it, and read the rules to know what its table means.
 
 1. **Commit before the A/B.** `git checkout <branch>` takes the changes that are not committed to the other branch.
    Then the two sides run the same code and give the same numbers.

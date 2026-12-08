@@ -20,6 +20,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   - `--time-limit MS` stops the search after a number of milliseconds, as `fzn-nucs -t` does. An optimization
     returns the best solution that it found. `timeout_from_args` gives the budget in seconds, for an example that
     calls the solver itself.
+- **`scripts/ab_benchmark.py` compares the speed of two commits.** It applies the protocol of
+  `design/benchmarking.md`: one git worktree and one new Numba cache for each commit, a warm-up run, a control model,
+  the two orders of the runs, an environment variable of random length for each run, and the median. It tells if
+  the difference is a result, and if the two commits search the same tree.
 
 ### Removed
 
