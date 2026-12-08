@@ -28,7 +28,9 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MID_VALUE,
     DOM_HEURISTIC_MIN_VALUE,
     DOM_HEURISTIC_RANDOM_VALUE,
+    DOM_HEURISTIC_SAVED_VALUE,
     DOM_HEURISTIC_SPLIT_HIGH,
+    VAR_HEURISTIC_ACTIVITY,
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
@@ -145,6 +147,20 @@ class TestSearchAnnotations:
         x, y, z = (model.var_index_of(Id(name)) for name in "xyz")
         assert [list(s.decision_variables or []) for s in searches] == [[y, x], [z]]
         assert all(s.var_heuristic == VAR_HEURISTIC_DOM_WDEG for s in searches)
+
+    def test_free_search_heuristics_lcg(self) -> None:
+        # the same searches, with the activities and the saved values (design/proposals/lcg.md, 6.3)
+        model = build_model(
+            parse(
+                "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
+                "solve :: int_search([y, x], input_order, indomain_min, complete) satisfy;"
+            )
+        )
+        searches = free_search_heuristics(model, lcg=True)
+        x, y, z = (model.var_index_of(Id(name)) for name in "xyz")
+        assert [list(s.decision_variables or []) for s in searches] == [[y, x], [z]]
+        assert all(s.var_heuristic == VAR_HEURISTIC_ACTIVITY for s in searches)
+        assert all(s.dom_heuristic == DOM_HEURISTIC_SAVED_VALUE for s in searches)
 
     def test_free_search_heuristics_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nvar 0..3: y;\nsolve satisfy;"))

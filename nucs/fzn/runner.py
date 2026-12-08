@@ -102,7 +102,7 @@ def run(
     last_conflict, restart_policy = search_options(model, free_search, last_conflict, restart)
     solver = (LcgSolver if lcg else BacktrackSolver)(
         model.problem,
-        searches=free_search_heuristics(model) if free_search else search_heuristics(model),
+        searches=free_search_heuristics(model, lcg) if free_search else search_heuristics(model),
         log_level="ERROR",
         restart_policy=restart_policy,
         last_conflict=last_conflict,
