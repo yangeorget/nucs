@@ -19,7 +19,9 @@ Each convention lives in a skill under `.claude/skills/`, loaded on demand — i
 
 - Creating, writing, editing or refactoring any Python file under `nucs/`, `tests/` or `scripts/`, writing a
   docstring, or choosing a name: `write-python-code`. It also has the `header.txt` banner and the docstring format.
-- Writing or editing an `@njit` function, or making the solver faster: `write-numba-friendly-python-code`.
+- Writing or editing an `@njit` function: `write-numba-friendly-python-code`.
+- Making the solver faster, judging a change to the speed or to the pruning, or comparing two commits:
+  `measure-speed`.
 - After editing any Python file under `nucs/`, `tests/` or `scripts/`: `check-style`. It must pass before committing.
 - Running or debugging tests, with or without the JIT: `run-tests`.
 - Writing or editing a test: `write-tests`.
