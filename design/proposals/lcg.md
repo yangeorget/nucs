@@ -1792,8 +1792,20 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     deletion has a cost there. Before gate 4, count the explanations by deletion against those by the rules on
     atp-stage2 and tsp, and measure their time. If the deletion is frequent and slow, use the one-pass option of 5.2
     in the LCG mode.
+    *The count* (2026-12-08, at 6287c186, in a scratch copy where extra parameters of `circuit_chains` count the
+    explanations; their sum is `LCG_PROPAGATOR_EXPLANATION_NB_CIRCUIT_CHAINS`). On atp-stage2 (120 s), the two
+    circuits have 9 nodes: the deletion explains 35 of 1,956 literals and failures annotated (1.8%), and 590 of 73,893
+    with `-f` (0.8%); its propagator calls are 0.02% of all the calls. Thus the deletion does not cause the 0.63x
+    conflicts per second of `-f`: the tree does. On tsp gr17, the deletion explains 11,549 of 140,659 (8.2%), with
+    392,666 propagator calls, 1.9 times the calls of `circuit_chains` in the search. *Its time*, by the probe by
+    duplication of `design/benchmarking.md` (the deletion run two times; the same tree in the 16 runs, median of 4 in
+    alternate order): tsp gr17 1,530 to 1,763 ms (15.2%), gr21 2,279 to 2,891 ms (26.9%). A deletion costs about
+    2n^2, a rule about n, thus the cost grows with the circuit. The deletion is not frequent on the gate instances,
+    so gate 4 does not need a change; a cheaper fallback goes to step 23.
 23. **Do the optional work only if the measurements show the need:** the explanation of `cumulative`
-    ([schutt-cumulative], moved from step 22), clause minimization (question 6 of 8.2), the
+    ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
+    15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
+    pass in the LCG mode (5.2); clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
 
