@@ -17,17 +17,20 @@ Use ASD-STE100 Simplified Technical English for all the text that you write. Thi
 
 Each convention lives in a skill under `.claude/skills/`, loaded on demand — invoke it at the moment below:
 
-- Writing, editing or refactoring any Python file under `nucs/`, `tests/` or `scripts/`, or choosing a name:
-  `write-python-code`.
-- Writing or editing an `@njit` function, or making the solver faster: `write-numba-friendly-python-code`.
+- Creating, writing, editing or refactoring any Python file under `nucs/`, `tests/` or `scripts/`, writing a
+  docstring, or choosing a name: `write-python-code`. It also has the `header.txt` banner and the docstring format.
+- Writing or editing an `@njit` function: `write-numba-friendly-python-code`.
+- Making the solver faster, judging a change to the speed or to the pruning, or comparing two commits:
+  `measure-speed`.
+- Comparing NuCS with other MiniZinc solvers, or running a benchmark round on challenge instances: `compare-solvers`.
 - After editing any Python file under `nucs/`, `tests/` or `scripts/`: `check-style`. It must pass before committing.
 - Running or debugging tests, with or without the JIT: `run-tests`.
-- Creating a Python file: `add-header`, since every one starts with the `header.txt` banner.
-- Writing or editing a docstring: `write-docstring`.
 - Writing or editing a test: `write-tests`.
-- Raising the version in `pyproject.toml`, or judging whether the pending changes are a major: `bump-version`.
-- Tagging a version and cutting the GitHub release that publishes it: `publish-release`.
+- Raising the version in `pyproject.toml`, judging whether the pending changes are a major, tagging a version, or
+  cutting the GitHub release that publishes it: `release`.
 - Taking a complex feature, or a step of a plan, from a branch to a pull request ready for review: `open-pull-request`.
+- Writing an entry in `CHANGELOG.md`, also for a change that gets no pull request: the "Changelog entry" section of
+  `open-pull-request`.
 
 ## FlatZinc adapter
 

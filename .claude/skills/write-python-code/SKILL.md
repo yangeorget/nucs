@@ -1,6 +1,6 @@
 ---
 name: write-python-code
-description: How NuCS code is kept simple — module layout, the naming vocabulary, when to share code and when a copy is correct, and the design choices that are settled. Use when writing, editing or refactoring any Python file under nucs/, tests/ or scripts/, when choosing a name, or before proposing a refactoring.
+description: How NuCS code is kept simple — the file banner, module layout, the naming vocabulary, the reST docstring format, when to share code and when a copy is correct, and the design choices that are settled. Use when creating, writing, editing or refactoring any Python file under nucs/, tests/ or scripts/, when writing a docstring, when choosing a name, or before proposing a refactoring.
 ---
 
 # Write Python code
@@ -10,6 +10,10 @@ These rules are the decisions of this project, not general advice. For jitted co
 
 ## Module layout
 
+- Each Python file under `nucs/`, `tests/` and `scripts/` starts with the ASCII-art copyright banner in `header.txt`.
+  In a new file, copy the banner as the first lines. To stamp the banner on a full tree, run
+  `addheader nucs -t header.txt` (and the same for `tests` and `scripts`). `addheader` changes only `*.py` files and
+  skips `__init__.py`. Add `-n` to list the files that it changes, with no change.
 - Order: the imports, the logger and the constants, the classes, then the module functions.
 - Put the module functions directly after the last class, not at the end of the file: a module statement after the
   classes (such as `RESTART_POLICY_NEVER = RestartPolicy()`) can call them at import time.
@@ -31,6 +35,27 @@ These rules are the decisions of this project, not general advice. For jitted co
   `PROP_FLAG_*`, `STATS_IDX_*`. A column index of an array is a constant, never a literal number.
 - A rename applies to all the code, the tests and the open documents. Closed proposals and the sections of
   released versions in the changelog keep the old name.
+
+## Docstrings
+
+- Put the triple double-quotes on their own lines.
+- Start with a one-line summary sentence directly after the opening `"""`.
+- Give one `:param` / `:type` pair for each parameter, in the order of the declaration, then `:return` / `:rtype`.
+- Write the `:param` and `:return` descriptions in lowercase, with no period at the end.
+
+```python
+"""
+Returns the time complexity of the propagator as an int.
+
+:param n: the number of variables
+:type n: int
+:param parameters: the parameters, unused here
+:type parameters: NDArray
+
+:return: the time complexity of the propagator
+:rtype: int
+"""
+```
 
 ## Duplication
 
@@ -59,8 +84,7 @@ These rules are the decisions of this project, not general advice. For jitted co
 
 - Each construct must also run under `NUMBA_DISABLE_JIT=1` (ARCHITECTURE.md, "The pure-Python escape hatch").
 - Give each function its type hints: `mypy` runs in `check-style`.
-- A comment tells why, not what. Write it in ASD-STE100 Simplified Technical English. A docstring follows
-  `write-docstring`.
+- A comment tells why, not what. Write it, and each docstring, in ASD-STE100 Simplified Technical English.
 - Remove dead code and the parameters that no caller uses. Do not keep an old name as an alias. When the change
   removes a documented extension point, add a `Removed` entry to the changelog: the next release is a major
-  (see `bump-version`).
+  (see `release`).

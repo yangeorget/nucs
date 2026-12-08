@@ -68,6 +68,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   - `--time-limit MS` stops the search after a number of milliseconds, as `fzn-nucs -t` does. An optimization
     returns the best solution that it found. `timeout_from_args` gives the budget in seconds, for an example that
     calls the solver itself.
+- **`scripts/ab_benchmark.py` compares the speed of two commits.** It applies the protocol of
+  `design/benchmarking.md`: one git worktree and one new Numba cache for each commit, a warm-up run, a control model,
+  the two orders of the runs, an environment variable of random length for each run, and the median. It tells if
+  the difference is a result, and if the two commits search the same tree.
+- **`scripts/compare_solvers.py` compares NuCS with other MiniZinc solvers.** It runs each arm (a solver and its
+  flags) on each instance of a list, writes one CSV and one JSON of statistics for each round, and gives the tally of
+  each arm against a reference arm. It also reports each proof that another arm contradicts. It prevents the errors of
+  earlier rounds: the computer sleeps, CP-SAT gives nothing at the cap without `-i`, MiniZinc runs another copy of
+  NuCS, and Choco prints an objective with no solution.
 
 ### Removed
 
@@ -236,6 +245,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`x != y` and `x != c` could accept two equal values at an int32 limit.** When the propagator removed the value
+  from a domain that held only this value, it stepped a bound past the int32 limit, and the bound wrapped around.
+  For example, with x and y both fixed to 2147483647, `neq` gave the solution [2147483647, 2147483647]. With both
+  fixed to -2147483648, `neq_imp` changed the domain of y to -2147483647..2147483647. Now a domain that holds only
+  the removed value is an inconsistency. The fix is in `neq`, `neq_imp`, `neq_reif`, `eq_reif`, `neq_c_imp` and
+  `neq_c_reif`.
 - **A model with no variable stopped with a Numba typing error.** `Problem.initial_domains` had the shape `(0,)`
   instead of `(0, 2)`. A FlatZinc model has no variable when the compilation fixes them all, for example
   `[-3, 1, 1, 1][x2] = x1` with x2 in -3..1. Now the one solution, which is empty, is found. The differential tests of
