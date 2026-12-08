@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import itertools
+import json
 import random
 from collections.abc import Callable
 from functools import partial
@@ -22,6 +23,7 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_ERROR, SAVED_VALUE_
 from nucs.examples.golomb.golomb_problem import GolombProblem
 from nucs.examples.quasigroup.quasigroup_problem import QuasigroupProblem
 from nucs.examples.queens.queens_problem import QueensProblem
+from nucs.examples.tsp.tsp_problem import TSPProblem
 from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MAX_VALUE,
     DOM_HEURISTIC_MID_VALUE,
@@ -100,6 +102,17 @@ def run_quasigroup_restarts(solver_class: Callable[..., TreeSearchSolver]) -> tu
     return solver, [None if solution is None else solution.tolist()]
 
 
+def run_tsp_find_best(solver_class: Callable[..., TreeSearchSolver]) -> tuple[TreeSearchSolver, list]:
+    # the first 9 cities of gr17: the conflicts explain circuit_chains, and the deletion explains its later passes
+    with open("datasets/examples/tsp/gr17.json", "r") as json_file:
+        costs = [row[:9] for row in json.load(json_file)["costs"][:9]]
+    problem = TSPProblem(costs)
+    solver = solver_class(problem)
+    solution = solver.find_best(problem.total_cost, DOMAIN_MIN)
+    # two optimal tours can differ: compare the optimum only
+    return solver, [None if solution is None else int(solution[problem.total_cost])]
+
+
 class TestLcgSolver:
     @pytest.mark.parametrize(
         "run",
@@ -109,8 +122,16 @@ class TestLcgSolver:
             lambda solver_class: run_golomb_find_best(solver_class, OPTIM_PRUNE),
             lambda solver_class: run_golomb_find_best(solver_class, OPTIM_RESET),
             run_quasigroup_restarts,
+            run_tsp_find_best,
         ],
-        ids=["find_all", "two_searches", "find_best_prune", "find_best_reset", "restarts_last_conflict"],
+        ids=[
+            "find_all",
+            "two_searches",
+            "find_best_prune",
+            "find_best_reset",
+            "restarts_last_conflict",
+            "tsp_find_best",
+        ],
     )
     def test_same_answers_as_backtrack_solver(
         self, run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]]

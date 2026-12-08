@@ -16,7 +16,7 @@ import random
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.circuit_chains_propagator import compute_domains_circuit_chains, get_state_circuit_chains
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -73,6 +73,70 @@ class TestCircuitChains(PropagatorTest):
             fixpoint = domains.copy()
             status = compute_domains_circuit_chains(domains, parameters, state)
             assert status != PROP_INCONSISTENCY and np.array_equal(domains, fixpoint), f"not idempotent on {bounds}"
+
+    @pytest.mark.parametrize(
+        "root,offset",
+        [
+            # each sub-box of four nodes: chains, closings and the passes of the loop in one call
+            ([(0, 3), (0, 3), (0, 3), (0, 3)], 0),
+            # labels from 1, with bounds outside the labels of the nodes
+            ([(0, 4), (0, 4), (0, 4)], 1),
+        ],
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], offset: int) -> None:
+        def is_solution(point: tuple[int, ...]) -> bool:
+            return point in circuits
+
+        circuits = set(_circuits(root, offset))
+        self.assert_explanations_against_brute_force(compute_domains_circuit_chains, root, [offset], is_solution)
+
+    @pytest.mark.parametrize(
+        "domains,literal,expected_rows",
+        [
+            # the predecessor of 1 is fixed to 0, and 2 is node 2 itself: x2 >= 3
+            (
+                [(1, 1), (0, 3), (1, 3), (0, 3)],
+                (2, DOMAIN_MIN, 3),
+                [(0, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 1), (2, DOMAIN_MIN, 1)],
+            ),
+            # x2 ends the fixed chain 0 -> 1 -> 2, which cannot close before it spans node 3
+            (
+                [(1, 1), (2, 2), (0, 3), (0, 3)],
+                (2, DOMAIN_MIN, 1),
+                [(0, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, 2), (1, DOMAIN_MAX, 2)],
+            ),
+            # a label outside the nodes: the constraint alone gives the literal
+            ([(-2, 1), (0, 2), (0, 2)], (0, DOMAIN_MIN, 0), []),
+            # x1 = 2 comes from the first pass, x2 >= 1 from the second: the deletion keeps two bounds
+            ([(1, 1), (0, 2), (0, 3), (0, 3)], (2, DOMAIN_MIN, 1), [(0, DOMAIN_MAX, 1), (1, DOMAIN_MAX, 2)]),
+            # a failure: node 0 is fixed to itself
+            ([(0, 0), (0, 2), (0, 2)], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 0)]),
+            # a failure: nodes 0 and 1 are fixed to the same successor
+            (
+                [(2, 2), (2, 2), (0, 2)],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 2), (0, DOMAIN_MAX, 2), (1, DOMAIN_MIN, 2), (1, DOMAIN_MAX, 2)],
+            ),
+            # a failure: the fixed cycle 0 -> 1 -> 0 does not span node 2
+            (
+                [(1, 1), (0, 0), (0, 2)],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 1), (1, DOMAIN_MIN, 0), (1, DOMAIN_MAX, 0)],
+            ),
+            # a failure: no label of x2 can follow node 2
+            (
+                [(1, 1), (0, 3), (1, 2), (0, 3)],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 1), (2, DOMAIN_MIN, 1), (2, DOMAIN_MAX, 2)],
+            ),
+            # a failure: x0 is above the label of each node
+            ([(3, 5), (0, 2), (0, 2)], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MIN, 3)]),
+        ],
+    )
+    def test_explain(
+        self, domains: list[tuple[int, int]], literal: tuple[int, int, int], expected_rows: list[tuple[int, int, int]]
+    ) -> None:
+        self.assert_explain(compute_domains_circuit_chains, domains, [0], literal, expected_rows)
 
 
 def _circuits(bounds: list[tuple[int, int]], offset: int) -> list[tuple[int, ...]]:

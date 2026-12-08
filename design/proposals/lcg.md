@@ -1,7 +1,8 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, steps 17 to 19
-> and step 21 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate instances.
+> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, steps 17 to 19,
+> step 21 and step 22 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate
+> instances.
 > Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
 > (step 16), and stage 3 starts. Gate 3 passes (step 20).
 
@@ -767,7 +768,10 @@ more than one more pass inside the call. Thus:
 - `linear_eq_c` and `gcc` keep their loop, and use the first option above.
 - `mul_eq`, `element_l_eq_alldifferent`, `circuit_chains` and `subcircuit` can do one pass in the LCG mode: no
   difference is above the 5% floor of `design/benchmarking.md`. Their explanations then explain one pass only.
-  For `circuit_chains`, this keeps the one-rule explanations of [francis-circuit].
+  For `circuit_chains`, this keeps the one-rule explanations of [francis-circuit]. The steps did not use this
+  option: `mul_eq` (step 15) and `circuit_chains` (step 22) keep their loop, and explain by deletion a literal that
+  only a later pass gives. `circuit_chains` explains the other literals by its rules on the bounds that the call
+  read. The one-pass option stays the answer if the deletion costs too much (step 22).
 
 With dom/wdeg, the trees were not the same: the order of the propagation decides which propagator gets the failure
 weight. On quasigroup and sports with their default dom/wdeg search, the trees without the loop were 2 and 3 times
@@ -795,7 +799,8 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
 - **The globals where NuCS is strong**: `circuit_chains`, `disjunctive`, `cumulative`. NuCS wins atp-stage2 and
   tdtsp with them. In the LCG mode, they keep their propagation, with the fallback explanation at first. Later
   stages can add the explanations of the literature: circuit ([francis-circuit]), the unary resource, which is
-  `disjunctive` ([vilim-unary]), and cumulative ([schutt-cumulative], [schutt-ttef]).
+  `disjunctive` ([vilim-unary]), and cumulative ([schutt-cumulative], [schutt-ttef]). Step 15 explains `disjunctive`
+  and step 22 explains `circuit_chains`; `cumulative` waits for a measurement that shows the need (step 23).
 
 ## Part 6 — Search with learning
 
@@ -1758,7 +1763,37 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     slower than `BacktrackSolver` on these three instances, so gate 1 (at least half the node rate) needs the exact
     explanations of stage 2.
 22. **Explain the strong globals** (5.3): `circuit_chains`, `disjunctive` and `cumulative`.
-23. **Do the optional work only if the measurements show the need:** clause minimization (question 6 of 8.2), the
+    *Done for `circuit_chains`* (2026-12-08). `disjunctive` was done by step 15 (#248). `cumulative` goes to step 23:
+    of the 16 gate instances, only filters (5 constraints) and rect-euler (3) post it, filters is proved in less than
+    1 s with clauses of 2 literals, and `CUMULATIVE` is not among the propagators that give the most literals on
+    rect-euler (step 15). `cumulative_var` is posted by nside only, where `LINEAR_EQ_C` gives 98% of the literals.
+    `explain_circuit_chains` (in `circuit_chains_propagator.py`) uses the rules of the propagator on the bounds that
+    the call read. A label j is not a possible successor of node i when it is not the label of a node, or j = i (no
+    literal), when the predecessor of j is fixed to another node (the two literals that fix it), or when i ends a
+    fixed chain from j that does not span each node (the literals that fix the chain). [x_i >= v] is explained by the
+    lower bound that the call read and the reason of each label below v; a failure by a self-loop, two nodes fixed to
+    the same successor, a short fixed cycle, or a node with no possible label. The propagator loops in one call until
+    a pass fixes no new successor, thus a literal can come from a successor that the same call fixed: the rules on the
+    read bounds do not see it, and a deletion, as in `mul_eq`, explains it, with the propagator as the test. The
+    propagator and the explanation share `scan_fixed_successors`, an `inline="always"` step.
+    *Check:* the explanations of each sub-box of four nodes (labels from 0) and of three nodes (labels from 1, with
+    bounds outside the labels) against the solutions; nine cases that pin the rows of each rule and of the deletion;
+    `LcgSolver` in debug mode finds the optimum of the first 9 cities of gr17. Five mutants fail them (no chain
+    literals, no own bound, an empty deletion, one node of the short cycle, empty explanations of the literals).
+    *Cost for `BacktrackSolver`* (`scripts/ab_benchmark.py`, 6 runs, against da8f88c4): tsp gr17 1.001, gr21 0.999,
+    the control queens 12 1.000, the same trees: no measurable difference.
+    *Results of `LcgSolver`* (the search of `scripts/benchmark.py`, median of 3 runs in alternate order, against
+    da8f88c4): tsp gr17 5,217 to 1,489 ms (3.50x; 123,206 to 41,912 choices), gr21 8,189 to 2,231 ms (3.67x; 136,005
+    to 40,779 choices), the same optima. The mean clause length changes little (40.8 to 41.7, 55.6 to 48.8): the
+    clauses have as many literals, but each names only the fixed successors that cut, so they apply again more often.
+    atp-stage2 (120 s, one run in each arm): annotated, the same objective (the optimum 7,985,080) and almost the
+    same tree (24 fewer choices of 1,034,573); with `-f`, 8,061,959 instead of 8,092,491, clauses of 9.7 literals
+    instead of 12.4, but 0.63x the conflicts per second. The tree is not the same, so one run does not tell if the
+    deletion has a cost there. Before gate 4, count the explanations by deletion against those by the rules on
+    atp-stage2 and tsp, and measure their time. If the deletion is frequent and slow, use the one-pass option of 5.2
+    in the LCG mode.
+23. **Do the optional work only if the measurements show the need:** the explanation of `cumulative`
+    ([schutt-cumulative], moved from step 22), clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
 
@@ -1779,7 +1814,7 @@ instances (120 s), with the same harness as the benchmark above (`rerun_arm.py`)
 | 1. Infrastructure | `LcgSolver`, `itrail` and reasons, decisions as literals, fallback explanations only, 1UIP analysis, backjumping, clause store with two watched literals. The search heuristics stay as they are. | all the tests of 7.2 pass; on most of the instances that both runs solve, the search tree is smaller than without LCG; on the other instances, the best objective or the time to the first solution is better; the number of nodes per second stays above half of the current rate |
 | 2. Exact explanations | the propagators of Part 5, in the order of the table | the learned clauses are shorter (mean length); the results move toward Chuffed with annotations (8 / 4 / 4 against NuCS) |
 | 3. Search | activity, saved values, restarts; `fzn-nucs -f` in the LCG mode | the results move toward Chuffed `-f` (13 / 1 / 2 against NuCS) |
-| 4. Scale | clause database reduction; explanations for `circuit_chains`, `disjunctive`, `cumulative` | no loss on atp-stage2 and tdtsp; the memory stays bounded on long runs |
+| 4. Scale | clause database reduction; explanations for `circuit_chains` and `disjunctive` (`cumulative` if a measurement shows the need) | no loss on atp-stage2 and tdtsp; the memory stays bounded on long runs |
 | 5. Release | documentation (`ARCHITECTURE.md`, the `add-propagator` skill: the `explain` step), changelog | — |
 
 Stage 1 is the largest. Its result is also the most informative: if a smaller tree does not appear with naive

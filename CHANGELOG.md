@@ -38,6 +38,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   deletion, with the propagator as the test.
   `count_eq` explains a bound of the counter by enough x fixed to the value, or enough x that exclude it, and a bound
   of an x by the bound of the counter and the other x.
+  `circuit_chains` explains a bound by the fixed successors that rule out each label it skips (a fixed predecessor,
+  or a fixed chain that would close too early), and a failure by a self-loop, a shared successor, a short fixed
+  cycle or a node with no possible successor; a literal that a later pass of its loop in one call gives is explained
+  by deletion. On tsp gr17 and gr21, `LcgSolver` is 3.5 and 3.7 times faster, with 3 times fewer choices.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
   clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model and
   the restart options do not change. With `-f`, `VAR_HEURISTIC_ACTIVITY` chooses the variables and
