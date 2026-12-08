@@ -44,6 +44,7 @@ from nucs.propagators.bin_packing_load_propagator import (
 )
 from nucs.propagators.circuit_chains_propagator import (
     compute_domains_circuit_chains,
+    explain_circuit_chains,
     get_complexity_circuit_chains,
     get_state_circuit_chains,
     get_triggers_circuit_chains,
@@ -687,6 +688,7 @@ ALG_CIRCUIT_CHAINS = register_propagator(
     get_complexity_circuit_chains,
     compute_domains_circuit_chains,
     get_state_fct=get_state_circuit_chains,
+    explain_fct=explain_circuit_chains,
 )
 ALG_COUNT_EQ = register_propagator(
     get_triggers_count_eq,
