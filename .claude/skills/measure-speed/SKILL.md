@@ -61,8 +61,6 @@ order of the two commits and gives each run an environment variable of random le
 the end; `--keep` keeps them.
 
 - Do not run another heavy job, for example the test suite, at the same time. It moves the times of one side.
-- Do not run the script with `python -I`: it drops `PYTHONPATH`, and the two sides then import the same NuCS. The
-  script stops when this occurs.
 - The runners are the scripts of the current checkout. When an old commit does not have an API that they use, the
   script tells you to give `--own-runners`. Each commit then uses its own runner scripts: check that the two
   runners make the same model.

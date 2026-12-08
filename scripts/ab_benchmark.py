@@ -40,6 +40,7 @@ nucs/fzn/share is not measured.
 
 import argparse
 import json
+import math
 import os
 import random
 import shutil
@@ -199,7 +200,10 @@ def run_once(side: Side, model: str, padding_sz: int, timeout: float) -> tuple[f
             f"{model} failed on {side.label} ({side.ref}):\n{tail}\n"
             "An old commit can lack an API that the runners of the current checkout use: try --own-runners."
         )
-    result = json.loads(completed.stdout.strip().splitlines()[-1])
+    try:
+        result = json.loads(completed.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"{model} on {side.label} ({side.ref}) printed no statistics: {error}") from error
     solve_ms = float(result.get("statistics", result)[STATS_LBL_SOLVER_ELAPSED_TIME])
     return solve_ms, wall_ms, counters_of(result)
 
@@ -215,16 +219,21 @@ def check_import(side: Side) -> str:
     :rtype: str
     """
     completed = subprocess.run(
-        [sys.executable, "-c", "import nucs; print(nucs.__file__)"],
+        # -P: with -c, Python puts the current directory first on sys.path, and the check would pass whatever
+        # PYTHONPATH is; the runners are scripts, so their first entry is scripts/, which has no nucs
+        [sys.executable, "-P", "-c", "import nucs; print(nucs.__file__)"],
         cwd=side.worktree,
         env=side.environment(0),
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    if completed.returncode != 0:
+        tail = "\n".join(completed.stderr.strip().splitlines()[-3:])
+        raise RuntimeError(f"{side.label} ({side.ref}) cannot import nucs:\n{tail}")
     path = completed.stdout.strip()
     if not Path(path).resolve().is_relative_to(side.worktree.resolve()):
-        sys.exit(
+        raise RuntimeError(
             f"{side.label} imports {path}, not the worktree {side.worktree}: the two commits would run the same code"
         )
     return path
@@ -346,7 +355,12 @@ def report(console: Console, a: Side, b: Side, models: list[str], controls: list
     def wall_times(side: Side, model: str) -> list[float]:
         return [wall for _, _, wall in side.times[model]]
 
-    control_ratios = [median_ratio(solve_times(a, model), solve_times(b, model)) for model in controls]
+    # a control that is too short to measure moves with the noise only, so it cannot cancel a result
+    control_ratios = [
+        median_ratio(solve_times(a, model), solve_times(b, model))
+        for model in controls
+        if min(statistics.median(solve_times(a, model)), statistics.median(solve_times(b, model))) >= SHORT_SOLVE_MS
+    ]
     table = Table(title=f"\nB / A: {b.ref} ({b.commit[:8]}) / {a.ref} ({a.commit[:8]})", header_style="bold cyan")
     for column in ("Model", "A solve ms", "B solve ms", "B/A solve", "A first", "B first"):
         table.add_column(column, justify="left" if column == "Model" else "right")
@@ -377,7 +391,13 @@ def report(console: Console, a: Side, b: Side, models: list[str], controls: list
             note,
         )
         summaries.append(
-            {"model": model, "solve_ratio": ratio, "same_tree": same_tree, "note": note, "differences": differences}
+            {
+                "model": model,
+                "solve_ratio": None if math.isnan(ratio) else ratio,  # NaN is not valid JSON
+                "same_tree": same_tree,
+                "note": note,
+                "differences": differences,
+            }
         )
     console.print(table)
     console.print(
@@ -418,9 +438,13 @@ def main() -> None:
         sys.exit("NUMBA_DISABLE_JIT is set: a comparison without the JIT measures the interpreter, not the solver")
     if args.runs < 5:
         sys.exit("give at least 5 runs: the result is a median (rule 8)")
-    controls = args.control or [DEFAULT_CONTROL]
-    models = [model for model in args.only if model not in controls] + controls
+    controls = list(dict.fromkeys(args.control or [DEFAULT_CONTROL]))
+    models = [model for model in dict.fromkeys(args.only) if model not in controls] + controls
     console = Console(width=200)
+    for ref in (args.base, args.head):
+        verify = ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]
+        if subprocess.run(verify, cwd=ROOT, capture_output=True, check=False).returncode:
+            sys.exit(f"{ref} is not a commit")
     if git("rev-parse", "HEAD") in (git("rev-parse", args.head), git("rev-parse", args.base)) and git(
         "status", "--porcelain", "--untracked-files=no"
     ):
@@ -460,7 +484,7 @@ def main() -> None:
             }
             Path(args.json).write_text(json.dumps({"summary": summaries, "runs": raw}, indent=1))
             console.print(f"\n[dim]all the runs written to {args.json}[/dim]")
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
+    except (RuntimeError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
         console.print(str(error), style="red", markup=False)
         failed = True
     finally:

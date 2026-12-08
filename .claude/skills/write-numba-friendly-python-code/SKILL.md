@@ -8,6 +8,8 @@ description: Conventions for Numba-jitted code in NuCS — compile caching, what
 Most of `nucs/` runs under `@njit`. In that code:
 
 - **Decorate with `@njit(cache=True)`.** The on-disk cache is what makes warm starts fast; never drop `cache=True`.
+- **Clear the cache (`rm -rf .numba/cache`) when you change a constant that another module uses.** Numba compares
+  only the date of the file of the function, so a cached caller keeps the old value, in the tests and in each run.
 - **Use only typed NDArrays and scalars.** No `dict`, no exceptions, no `isinstance`, no strings other than literals.
 - **Write array cells in place** (`domains[i, DOMAIN_MIN] = ...`). Never rebind a slot (`domains[i] = ...`): Numba
   cannot always type it.
