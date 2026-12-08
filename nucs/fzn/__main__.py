@@ -91,8 +91,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-f",
         "--free-search",
         action="store_true",
-        help="ignore how the search annotations branch: dom/wdeg on the annotated variables, then on the others, "
-        "with last-conflict and Luby restarts unless told otherwise",
+        help="ignore how the search annotations branch: dom/wdeg (with --lcg: the activities and the saved values) "
+        "on the annotated variables, then on the others, with last-conflict and Luby restarts unless told otherwise",
     )
     parser.add_argument(
         "--lcg",

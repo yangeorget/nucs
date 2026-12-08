@@ -821,8 +821,9 @@ rule of question 2 of Part 8 for the activities.
 ### 6.3 Restarts and the free search of `fzn-nucs`
 
 The restarts exist (`restarts.py`). With learning, they help more than without it: each descent starts with all
-that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict and Luby 500 today. In the LCG mode,
-`-f` becomes activity, saved values and Luby restarts. The scale of the restarts is a parameter to measure.
+that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict and Luby 500. In the LCG mode,
+`-f` uses the activities and the saved values, and keeps last-conflict and Luby 500: step 19 measured the scales
+100, 500, 2,500 and 10,000, with and without last-conflict, and this pair won.
 
 ### 6.4 Clause database reduction
 
@@ -1671,6 +1672,35 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     medium instances.
 19. **Change the free search** (6.3). `fzn-nucs -f` in the LCG mode uses activity, saved values and Luby restarts.
     Measure the scale of the restarts.
+    *Done* (2026-12-08): `free_search_heuristics(model, lcg)` gives the same two searches (the annotated variables,
+    then the others) with `VAR_HEURISTIC_ACTIVITY` and `DOM_HEURISTIC_SAVED_VALUE`. Last-conflict and Luby 500 stay
+    the defaults of `-f`, in both modes, because they won the measure below: `search_options` does not change.
+    *Measure* (the 16 medium instances, 60 s, one run for each arm, `rerun_arm.py`): the reference is `-f --lcg` at
+    aee54d30 (dom/wdeg, last-conflict, Luby 500). Wins / ties / losses against the reference, and against the
+    chosen arm:
+
+    | arm | against the reference | against Luby 500 with last-conflict |
+    |---|---|---|
+    | Luby 100 | 7 / 3 / 6 | 1 / 4 / 11 |
+    | Luby 500 | 8 / 3 / 5 | 4 / 4 / 8 |
+    | Luby 2,500 | 8 / 3 / 5 | 4 / 4 / 8 |
+    | Luby 10,000 | 8 / 3 / 5 | 4 / 4 / 8 |
+    | Luby 500, last-conflict | **9 / 3 / 4** | — |
+    | Luby 2,500, last-conflict | 7 / 3 / 6 | 4 / 4 / 8 |
+    | Luby 10,000, last-conflict | 7 / 3 / 6 | 4 / 4 / 8 |
+
+    Without last-conflict, the scale changes little (most differences are below 1%). Last-conflict is the larger
+    factor: at 2,500 it wins 9 / 4 / 3 against the same arm without it. On atp-stage2, without last-conflict, the
+    activities give no solution in 60 s: 16k conflicts instead of 182k, and each conflict walks about 630 rows that a
+    learned clause explains (0.8 with dom/wdeg). Last-conflict gives 300k conflicts and 8,092,491.
+    The chosen arm against the reference: community-detection 368,143 instead of 195,797, gbac 2,481 instead of 26,920,
+    kitchen 443 instead of 426, mcm the optimum in 56 s (no solution before), orthorio 68 (no solution before),
+    rect-euler 3,299 instead of 3,766, surface-based-tsp 8,714 instead of 8,910, atp-stage2 and saeling a little
+    better. It loses spot5 (284,399 instead of 186,332), nside (2,119 instead of 3,798), tdtsp (12,565 and no proof,
+    instead of the optimum in 18 s) and sdn-chain (proof in 15 s instead of 6 s).
+    *Check:* the free search of the LCG mode has the activities and the saved values, and the runner passes the
+    mode; `-f --lcg` proves an optimum. Two mutants (the runner does not pass the mode; the free search ignores it)
+    fail them.
 20. **Gate 3** (7.1).
 
 #### Phase 5 — Scale (stage 4)

@@ -39,8 +39,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `count_eq` explains a bound of the counter by enough x fixed to the value, or enough x that exclude it, and a bound
   of an x by the bound of the counter and the other x.
 - **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
-  clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model, `-f`
-  and the restart options do not change. The solver configuration declares `--lcg` to MiniZinc
+  clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model and
+  the restart options do not change. With `-f`, `VAR_HEURISTIC_ACTIVITY` chooses the variables and
+  `DOM_HEURISTIC_SAVED_VALUE` their values, instead of dom/wdeg and the smallest value; last-conflict and Luby
+  restarts (scale 500) stay the defaults, as without `--lcg`. The solver configuration declares `--lcg` to MiniZinc
   (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
   it is slower than the default.
 - **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic

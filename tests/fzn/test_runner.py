@@ -19,10 +19,13 @@ import tempfile
 
 import pytest
 
-from nucs.fzn.model import build_model
+from nucs.fzn import runner
+from nucs.fzn.model import FznModel, build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.runner import run
+from nucs.fzn.search_annotations import free_search_heuristics
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
+from nucs.solvers.searches import Search
 from tests.fzn.fzn_test import solve_fzn
 
 
@@ -176,8 +179,8 @@ class TestRunner:
         assert "%%%mzn-stat: LCG_CONFLICT_NB=" in out.getvalue()
         assert "%%%mzn-stat: LCG_CONFLICT_NB=0\n" not in out.getvalue()
 
-    @pytest.mark.parametrize("free_search", [False, True])
-    def test_run_free_search_finds_the_optimum(self, free_search: bool) -> None:
+    @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, False), (False, True), (True, True)])
+    def test_run_free_search_finds_the_optimum(self, free_search: bool, lcg: bool) -> None:
         # the free search ignores the annotation's order and values, and must still prove the optimum
         text = (
             "array [1..4] of var 0..3: x;\nvar 0..12: s;\n"
@@ -192,8 +195,22 @@ class TestRunner:
             free_search=free_search,
             last_conflict=True,
             restart=RestartPolicy(RESTART_LUBY, 1),
+            lcg=lcg,
         )
         assert "==========" in out.getvalue()  # the optimum is proven
+
+    @pytest.mark.parametrize("lcg", [False, True])
+    def test_run_free_search_heuristics_of_the_mode(self, lcg: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+        # the LCG mode gets the free search of the activities and the saved values (design/proposals/lcg.md, 6.3)
+        modes: list[bool] = []
+
+        def free_search_heuristics_spy(model: FznModel, lcg: bool = False) -> list[Search]:
+            modes.append(lcg)
+            return free_search_heuristics(model, lcg)
+
+        monkeypatch.setattr(runner, "free_search_heuristics", free_search_heuristics_spy)
+        run(build_model(parse("var 0..3: x;\nsolve satisfy;")), io.StringIO(), free_search=True, lcg=lcg)
+        assert modes == [lcg]
 
     @pytest.mark.parametrize("lcg", [False, True])
     def test_solve_fzn_all_solutions_terminator(self, lcg: bool) -> None:
