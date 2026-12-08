@@ -1,9 +1,9 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, step 17 and step
-> 21 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate instances. Gate 1
-> failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes (step
-> 16), and stage 3 starts.
+> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, steps 17 to 19
+> and step 21 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate instances.
+> Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
+> (step 16), and stage 3 starts. Gate 3 passes (step 20).
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -1612,7 +1612,9 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     *Against gate 1:* LCG now is better on 10 instances, the same on 6 and worse on none, in each arm. With `-f`, LCG
     proves sdn-chain in 5 s (no solution at gate 1), proves tdtsp in 18 s instead of 40 s, and finds 195,797 on
     community instead of 87,937. LCG `-f` against `BacktrackSolver` `-f` is 11 / 4 / 1 (the loss: mcm, where
-    `BacktrackSolver` finds 12). Chuffed `-f` against LCG `-f` stays 9 / 2 / 5: this is the gate of stage 3.
+    `BacktrackSolver` finds 12). Chuffed `-f` against LCG `-f` is 10 / 1 / 5: this is the gate of stage 3. (This step
+    first gave 9 / 2 / 5. Gate 3 counted again with the same rule and found sdn-chain to be a win of Chuffed, not a
+    tie: the two proofs take 2.3 s and 5.3 s.)
     *Node rate* (not a criterion of this gate): the median ratio of the choices per second to `BacktrackSolver` goes
     from 0.13 to 0.15 annotated and from 0.25 to 0.28 with `-f`. It is above 1 on sdn-chain (5.97 annotated), and with
     `-f` on nside, spot5 and sdn-chain (1.66 to 1.84). Shorter clauses alone do not bring the rate back to half.
@@ -1702,6 +1704,34 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     mode; `-f --lcg` proves an optimum. Two mutants (the runner does not pass the mode; the free search ignores it)
     fail them.
 20. **Gate 3** (7.1).
+    *Done* (2026-12-08, at aeaea554, which is c666feab with `main` merged by #259): the 16 medium instances, 120 s,
+    the `-f --lcg` arm, after a run of 15 s on each instance that warms the Numba cache. The files are
+    `results_medium_nucs_aeaea554_flcg.csv` and `stats_medium_nucs_aeaea554_flcg.json`. The comparison rule is that of
+    gate 2. The `BacktrackSolver` `-f` arm is that of gate 1 (`618248c2_f`): from 618248c2 to aeaea554, the free
+    search of `BacktrackSolver` does not change (step 19 changes only the LCG mode), and the fix of `!=` (#232) changes
+    only the values at an int32 limit.
+    *Results against Chuffed `-f`:* **pass**. Chuffed `-f` against LCG `-f` goes from 10 / 1 / 5 at gate 2 to
+    8 / 2 / 6. LCG wins community-detection (368,143 against 329,330), gbac (2,094 against 9,073), kitchen (443
+    against 442), mcm (the optimum 12 in 57 s; Chuffed finds 12 with no proof), rect-euler (3,299 against 6,854) and
+    saeling (177 against 186). orthorio (60) and filters are ties. Chuffed wins atp-stage2 (8,092,379 against
+    8,092,491), gcc-benchmark (UNSAT in 9 s; LCG has no answer), nonogram (3 s against 77 s), nside (5,022 against
+    2,119), sdn-chain (2 s against 15 s), spot5 (201,385 against 281,317), surface-based-tsp (8,358 against 8,714) and
+    tdtsp (9,330 against 12,565).
+    *Against gate 2:* LCG `-f` is better on 8 instances, the same on 2 and worse on 6. The wins: community-detection,
+    gbac, kitchen, mcm, nonogram (the first `-f` solution of NuCS), orthorio (no solution before), rect-euler and
+    surface-based-tsp. The losses are the losses of step 19 at 60 s: nside (2,119 instead of 4,748), spot5 (281,317
+    instead of 183,319), tdtsp (12,565 and no proof, instead of the optimum in 18 s), sdn-chain (15 s instead of 5 s),
+    and also atp-stage2 (8,092,491 instead of 8,061,959) and saeling (177 instead of 176).
+    *Against `BacktrackSolver` `-f`:* LCG `-f` is 10 / 2 / 4 (11 / 4 / 1 at gate 2). The losses: atp-stage2, nside,
+    spot5 and tdtsp, where `BacktrackSolver` proves the optimum in 85 s. Step 26 makes LCG the default of `-f`: tdtsp,
+    nside and spot5 are the instances to watch before that.
+    *Node rate* (not a criterion of this gate): the median ratio of the choices per second to `BacktrackSolver` `-f`
+    goes from 0.28 to 0.55. It is above 1 on atp-stage2, filters, sdn-chain and spot5. The activities change the tree,
+    so this ratio does not separate the cost of a node from the shape of the tree.
+    *Trap:* the first run of this gate was not valid. The laptop was on battery, and it went to sleep during the run:
+    the solvers stopped, but the wall clock of the time limit did not, and the wall times went from 180 s to 2,875 s.
+    `rerun_arm.py` does not keep the computer awake. Run it under `caffeinate -i`, on mains power, and check that no
+    wall time is much more than the limit. `scripts/compare_solvers.py` does both of these.
 
 #### Phase 5 — Scale (stage 4)
 
