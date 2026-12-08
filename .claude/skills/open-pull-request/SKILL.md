@@ -1,6 +1,6 @@
 ---
 name: open-pull-request
-description: Takes a complex change of NuCS from a branch to a pull request ready for review — the branch and its base, the checks, the push, the PR body, the CI, a code review and the hand-over. Use when a change is a complex feature or a step of a plan, when asked to open a PR, or when deciding whether a change needs a branch and a PR or only a commit.
+description: Takes a complex change of NuCS from a branch to a pull request ready for review — the branch and its base, the checks, the push, the PR body, the CI, a code review and the hand-over. Use when a change is a complex feature or a step of a plan, when asked to open a PR, when deciding whether a change needs a branch and a PR or only a commit, or when writing an entry in CHANGELOG.md.
 ---
 
 # Open pull request
@@ -32,6 +32,7 @@ Before the first push, check that the base runs CI on pull requests: `.github/wo
 - `run-tests`: the whole suite passes with the JIT. Let CI run the suite without the JIT, except for the paths that the
   JIT hides.
 - A new test fails when the change is broken: break the rule that it guards, run it, and restore the code.
+- `CHANGELOG.md` has an entry for the change, when it needs one (see "Changelog entry" below).
 - When the change can change the search (a solver, a propagator, the heuristics), compare the counters on the examples
   with those of the base. When it touches the hot path, measure the speed against the base with the
   `measure-speed` skill.
@@ -73,6 +74,29 @@ documentation only.
 
 Tell your user the number and the link of the PR, the CI result, and the findings of the review with what was done for
 each.
+
+## Changelog entry
+
+Write the entry in the same commit as the change, under `## Unreleased`. Write it in Simplified Technical English.
+The `release` skill reads this section to decide the level of the next release, so an entry that is missing or
+vague gives the wrong level.
+
+- **Which changes need an entry.** Each change that a user of NuCS can see: a new or changed API, a new propagator or
+  FlatZinc builtin, a fix, a change of speed or of pruning, a new script under `scripts/`. A change of skills,
+  documents, tests or internal code with no visible effect needs no entry.
+- **The heading.** Add the entry under the heading that applies, and add the heading when `## Unreleased` does not
+  have it yet: `### Added`, `### Removed`, `### Changed` or `### Fixed`. Never change the section of a released
+  version.
+- **The form.** One bullet. It starts with a sentence in bold that says the change, then tells why, and what a user
+  must do. Use the names of the code in backquotes.
+- **`### Removed`**: a documented extension point that goes away makes the next release a major. Give what replaces
+  it.
+- **`### Changed`**: start with `Breaking:` when a program that worked can stop working, and tell what to change.
+  For a change of speed, give the model, the ratio and the times before and after (`design/benchmarking.md`).
+- **`### Fixed`**: give what a user saw, a small example, the cause, and the fix. Say how the bug was found when the
+  tests did not find it.
+
+When one change has entries under two headings, refer from one to the other: `(see "Changed")`.
 
 ## Rules
 
