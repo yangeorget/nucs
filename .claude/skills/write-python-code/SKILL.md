@@ -88,4 +88,4 @@ Returns the time complexity of the propagator as an int.
 - A comment tells why, not what. Write it, and each docstring, in ASD-STE100 Simplified Technical English.
 - Remove dead code and the parameters that no caller uses. Do not keep an old name as an alias. When the change
   removes a documented extension point, add a `Removed` entry to the changelog: the next release is a major
-  (see `bump-version`).
+  (see `release`).
