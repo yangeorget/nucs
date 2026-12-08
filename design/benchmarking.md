@@ -11,6 +11,7 @@ rule below comes from a measurement that gave a wrong number at least once.
 | `scripts/fzn_benchmark.py` | runs the FlatZinc models of `datasets/fzn` and tells which propagators each one uses; `--coverage` |
 | `scripts/diagnose_fzn.py` | for one slow MiniZinc model: the flattening time, which globals stay native, the propagator mix |
 | `scripts/ab_benchmark.py` | compares two commits on some models with the protocol below, and tells if the difference is a result |
+| `scripts/compare_solvers.py` | runs NuCS and other MiniZinc solvers on a list of instances, and compares their results |
 | `scripts/warm_cache.py` | compiles all the jitted code into the Numba cache, so that no compilation occurs in a timed run |
 
 Run them with `NUMBA_CACHE_DIR=.numba/cache`, which is also what the nix shell sets.

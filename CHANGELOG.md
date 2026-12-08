@@ -24,6 +24,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `design/benchmarking.md`: one git worktree and one new Numba cache for each commit, a warm-up run, a control model,
   the two orders of the runs, an environment variable of random length for each run, and the median. It tells if
   the difference is a result, and if the two commits search the same tree.
+- **`scripts/compare_solvers.py` compares NuCS with other MiniZinc solvers.** It runs each arm (a solver and its
+  flags) on each instance of a list, writes one CSV and one JSON of statistics for each round, and gives the tally of
+  each arm against a reference arm. It also reports each proof that another arm contradicts. It prevents the errors of
+  earlier rounds: the computer sleeps, CP-SAT gives nothing at the cap without `-i`, MiniZinc runs another copy of
+  NuCS, and Choco prints an objective with no solution.
 
 ### Removed
 
