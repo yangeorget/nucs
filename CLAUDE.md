@@ -17,13 +17,11 @@ Use ASD-STE100 Simplified Technical English for all the text that you write. Thi
 
 Each convention lives in a skill under `.claude/skills/`, loaded on demand — invoke it at the moment below:
 
-- Writing, editing or refactoring any Python file under `nucs/`, `tests/` or `scripts/`, or choosing a name:
-  `write-python-code`.
+- Creating, writing, editing or refactoring any Python file under `nucs/`, `tests/` or `scripts/`, writing a
+  docstring, or choosing a name: `write-python-code`. It also has the `header.txt` banner and the docstring format.
 - Writing or editing an `@njit` function, or making the solver faster: `write-numba-friendly-python-code`.
 - After editing any Python file under `nucs/`, `tests/` or `scripts/`: `check-style`. It must pass before committing.
 - Running or debugging tests, with or without the JIT: `run-tests`.
-- Creating a Python file: `add-header`, since every one starts with the `header.txt` banner.
-- Writing or editing a docstring: `write-docstring`.
 - Writing or editing a test: `write-tests`.
 - Raising the version in `pyproject.toml`, or judging whether the pending changes are a major: `bump-version`.
 - Tagging a version and cutting the GitHub release that publishes it: `publish-release`.

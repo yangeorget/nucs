@@ -26,9 +26,8 @@ A propagator enforces one constraint by bounds filtering. Copy this checklist an
 
 ## 2. Write the module
 
-Start from `nucs/propagators/abs_eq_propagator.py`, the minimal template. The file starts with the banner from
-`header.txt` (the add-header skill), docstrings follow the write-docstring skill, and the jitted functions follow the
-write-numba-friendly-python-code skill.
+Start from `nucs/propagators/abs_eq_propagator.py`, the minimal template. The file banner and the docstrings follow
+the write-python-code skill, and the jitted functions follow the write-numba-friendly-python-code skill.
 
 ```python
 def get_complexity_<name>(n: int, parameters: NDArray) -> int:
@@ -55,10 +54,10 @@ Rules for `compute_domains_<name>`:
 
 ### Decide idempotence (every propagator)
 
-A `compute_domains` is idempotent when a second consecutive call changes nothing. The engine never wakes a
-propagator on its own prunes (the `other_prop_idx == prop_idx` skip in `nucs/solvers/bc_algorithm.py`), so if one
-pass can leave filtering undone — pairwise or cascading rules, where tightening one variable reopens one already
-visited — register with `idempotent=False`. The engine then requeues the propagator after every call that changed a
+A `compute_domains` is idempotent when a second consecutive call changes nothing. The engine never wakes an
+idempotent propagator on its own prunes (the `skip_prop_idx` parameter of `update_domains` in
+`nucs/solvers/bc_algorithm.py`), so if one pass can leave filtering undone — pairwise or cascading rules, where
+tightening one variable reopens one already visited — register with `idempotent=False`. The engine then requeues the propagator after every call that changed a
 domain, letting cheaper propagators run in between. Examples: `cumulative`, `diffn`, `disjunctive`, `linear_eq_c`,
 `regular`.
 
@@ -127,10 +126,10 @@ Then guard idempotence:
 
 - For an idempotent propagator, the expected domains of each pruning case are a fixpoint, so
   `assert_compute_domains(fct, expected, parameters, status, expected)` must hold.
-- For pairwise or cascading rules, add a brute-force soundness test like
-  `tests/propagators/test_diffn.py::test_soundness_against_brute_force`: over small enumerated domains, the
-  propagator never reports consistent a state with no feasible ground extension, and never prunes a value that
-  belongs to a solution.
+- For pairwise or cascading rules, add a brute-force soundness test that calls
+  `PropagatorTest.assert_sound_against_brute_force` on small random boxes, as
+  `tests/propagators/test_lexleq.py::test_soundness_against_brute_force` does. The write-tests skill tells what the
+  helper checks.
 
 Vacuity and state blocks have their own tests, described in their references.
 
