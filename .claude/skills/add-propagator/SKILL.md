@@ -1,91 +1,106 @@
 ---
 name: add-propagator
-description: Adds a constraint propagator to NuCS end to end — the propagator module, its ALG_* registration, tests, reference docs and, when needed, the FlatZinc builtin. Use when implementing a new constraint or global, when a FlatZinc/MiniZinc builtin needs a native propagator, or when giving an existing propagator a vacuity check, a state block or change reporting.
+description: Adds a constraint propagator to NuCS from start to end — the propagator module, its ALG_* registration, the tests, the reference documentation and, when necessary, the FlatZinc builtin. Use when implementing a new constraint or global, when a FlatZinc or MiniZinc builtin needs a native propagator, or when giving an existing propagator a vacuity check, a state block or change reporting.
 ---
 
 # Add a propagator
 
-A propagator enforces one constraint by bounds filtering. Copy this checklist and tick it off:
+A propagator applies one constraint with bounds filtering. Copy this checklist, and mark each step when it is done:
 
 ```
-- [ ] 1. Fix the name and the domains/parameters contract
+- [ ] 1. Set the name and the contract of domains and parameters
 - [ ] 2. Write nucs/propagators/<name>_propagator.py
 - [ ] 3. Register ALG_<NAME> in nucs/propagators/propagators.py
 - [ ] 4. Write tests/propagators/test_<name>.py
 - [ ] 5. Add the autofunction to docs/source/reference/reference_propagators.rst
-- [ ] 6. Wire nucs/fzn/ (only if it backs a FlatZinc builtin)
-- [ ] 7. Style and tests pass
+- [ ] 6. Connect nucs/fzn/ (only for a FlatZinc builtin)
+- [ ] 7. Make sure that the style checks and the tests pass
 ```
 
 ## 1. Name and contract
 
-- `<name>` is snake_case after the constraint (`abs_eq`, `sum_leq_c`); a `_c` suffix means a constant parameter.
-- `domains` is an int32 array of shape `(n, 2)`: one `[DOMAIN_MIN, DOMAIN_MAX]` row per variable, in an order you
-  choose. Document that order in the `compute_domains_<name>` docstring — callers depend on it.
-- `parameters` is a 1-D int32 array, possibly empty: constants, coefficients, table data.
+- `<name>` is the name of the constraint in snake_case (`abs_eq`, `sum_leq_c`). The suffix `_c` means a constant
+  parameter.
+- `domains` is an int32 array of shape `(n, 2)`. It has one `[DOMAIN_MIN, DOMAIN_MAX]` row for each variable, in an
+  order that you choose. Write that order in the docstring of `compute_domains_<name>`: the callers use it.
+- `parameters` is an int32 array of one dimension, which can be empty: constants, coefficients, table data.
 
 ## 2. Write the module
 
-Start from `nucs/propagators/abs_eq_propagator.py`, the minimal template. The file banner and the docstrings follow
-the write-python-code skill, and the jitted functions follow the write-numba-friendly-python-code skill.
+Start from `nucs/propagators/abs_eq_propagator.py`, the smallest example. The file banner and the docstrings follow
+the `write-python-code` skill. The jitted functions follow the `write-numba-friendly-python-code` skill.
 
 ```python
 def get_complexity_<name>(n: int, parameters: NDArray) -> int:
-    # plain Python: a work estimate that orders the propagation queue; only relative magnitude matters
+    # plain Python: an estimate of the work, which sets the order of the propagation queue; only the relative size
+    # is important
 
 
 @njit(cache=True)
 def get_triggers_<name>(n: int, variable: int, parameters: NDArray) -> int:
-    # the EVENT_MASK_* from nucs.constants that wakes this propagator when `variable` is narrowed
+    # the EVENT_MASK_* of nucs.constants that starts this propagator when `variable` is narrowed
 
 
 @njit(cache=True)
 def compute_domains_<name>(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
-    # narrow domains in place; return PROP_INCONSISTENCY, PROP_CONSISTENCY or PROP_ENTAILMENT
+    # narrow the domains in place; return PROP_INCONSISTENCY, PROP_CONSISTENCY or PROP_ENTAILMENT
 ```
 
 Rules for `compute_domains_<name>`:
 
-- Take `prop_state` even when unused: every `compute_domains` is compiled against the same three-argument signature.
-- Write bounds in place (`domains[i, DOMAIN_MIN] = ...`, or through a row view `x = domains[i]`); never rebind a row.
-- After tightening a variable, return `PROP_INCONSISTENCY` as soon as its `DOMAIN_MIN` exceeds its `DOMAIN_MAX`.
-- Return `PROP_ENTAILMENT` only when no later narrowing can violate the constraint. `PROP_CONSISTENCY` is always safe.
-- Do not allocate: an `np.empty`/`np.zeros` here is paid at every fixpoint. Take scratch space from a state block.
+- Keep the `prop_state` parameter, also when you do not use it. Each `compute_domains` is compiled for the same
+  signature of three parameters.
+- Write the bounds in place: `domains[i, DOMAIN_MIN] = ...`, or through a row view `x = domains[i]`. Never assign a
+  new value to a full row.
+- After you narrow a variable, return `PROP_INCONSISTENCY` immediately when its `DOMAIN_MIN` is more than its
+  `DOMAIN_MAX`.
+- Return `PROP_ENTAILMENT` only when no later narrowing can violate the constraint. `PROP_CONSISTENCY` is always
+  safe.
+- Do not allocate. Each `np.empty` or `np.zeros` here costs time at each fixpoint. Get scratch space from a state
+  block.
 
-### Decide idempotence (every propagator)
+### Decide idempotence (for each propagator)
 
-A `compute_domains` is idempotent when a second consecutive call changes nothing. The engine never wakes an
-idempotent propagator on its own prunes (the `skip_prop_idx` parameter of `update_domains` in
-`nucs/solvers/bc_algorithm.py`), so if one pass can leave filtering undone — pairwise or cascading rules, where
-tightening one variable reopens one already visited — register with `idempotent=False`. The engine then requeues the propagator after every call that changed a
-domain, letting cheaper propagators run in between. Examples: `cumulative`, `diffn`, `disjunctive`, `linear_eq_c`,
-`regular`.
+A `compute_domains` is idempotent when a second call, immediately after the first, changes nothing. The engine never
+starts an idempotent propagator again because of its own changes (the `skip_prop_idx` parameter of `update_domains`
+in `nucs/solvers/bc_algorithm.py`).
 
-The default, `idempotent=True`, is the unsafe direction. If a pass creates an inconsistency it fails to detect and
-nothing reruns it, an infeasible assignment is reported as a solution — the `diffn` bug. Verify instead of assuming:
-call `compute_domains` twice on random valid inputs and assert the second call changes nothing. A propagator that
-filters each variable once from fixed data is idempotent by construction.
+Some propagators can leave filtering that is not done after one pass. An example is a set of pairwise or cascading
+rules, where a change to one variable makes a change possible on a variable that the pass already did. Make such a
+propagator correct in one of two ways:
+
+- Register it with `idempotent=False`. The engine then puts it in the queue again after each call that changed a
+  domain, and cheaper propagators can run between two calls. Examples: `cumulative`, `diffn`, `disjunctive`,
+  `regular`.
+- Loop to the fixpoint in the call, and keep `idempotent=True`. `linear_eq_c` does this, as the linear propagators of
+  Gecode do: it makes 28-49% fewer calls than one pass that the engine starts again.
+
+The default, `idempotent=True`, is the dangerous direction. If one pass makes an inconsistency that it does not find,
+and nothing starts the propagator again, the solver gives an infeasible assignment as a solution. This was the
+`diffn` bug. Do not assume idempotence: call `compute_domains` two times on random valid inputs, and make sure that
+the second call changes nothing. A propagator that filters each variable one time from data that does not change is
+idempotent.
 
 ### Optional declarations
 
-Read the reference only when its row applies:
+Read a reference only when its row applies:
 
-| Declaration             | Add it when                                                                                                     | Reference                  |
-|-------------------------|-----------------------------------------------------------------------------------------------------------------|----------------------------|
-| `is_vacuous_<name>`     | the parameters, or the parameters and initial domains, can make the constraint unviolable — common in FlatZinc | `references/vacuity.md`     |
-| `get_state_<name>`      | the propagator needs scratch space, a hint carried across calls, or trailed per-node state                     | `references/state-block.md` |
-| `reports_changes=True`  | calls often narrow nothing, so the engine should skip its write-back scan                                      | `references/state-block.md` |
+| Declaration            | Add it when                                                                   | Reference                   |
+|------------------------|-------------------------------------------------------------------------------|-----------------------------|
+| `is_vacuous_<name>`    | the parameters (and the domains) can make the constraint true for all values  | `references/vacuity.md`     |
+| `get_state_<name>`     | the propagator needs scratch space, a hint between calls, or a state per node | `references/state-block.md` |
+| `reports_changes=True` | many calls narrow nothing, so the engine must not do its write-back scan      | `references/state-block.md` |
 
 ## 3. Register
 
-In `nucs/propagators/propagators.py`, import the functions and add the registration in alphabetical position among
-the `ALG_*` lines:
+In `nucs/propagators/propagators.py`, import the functions, and add the registration among the `ALG_*` lines, in
+alphabetical order:
 
 ```python
 ALG_<NAME> = register_propagator(get_triggers_<name>, get_complexity_<name>, compute_domains_<name>)
 ```
 
-The optional declarations are the remaining parameters; each one omitted takes its default:
+The optional declarations are the other parameters. Each one that you do not give has its default value:
 
 ```python
 ALG_<NAME> = register_propagator(
@@ -93,18 +108,20 @@ ALG_<NAME> = register_propagator(
     get_complexity_<name>,
     compute_domains_<name>,
     is_vacuous_<name>,               # default is_never_vacuous: always post
-    idempotent=False,                # default True: verify it, see above
+    idempotent=False,                # default True: make sure that it is correct, see above
     get_state_fct=get_state_<name>,  # default get_state_default: no state block
     reports_changes=True,            # default False
 )
 ```
 
-The return value indexes the registry lists and `ALGORITHM_FLAGS`; never hardcode it. The registries are lists
-appended in place so that a propagator registered after import is visible to modules that already imported them.
+The return value is an index into the registry lists and into `ALGORITHM_FLAGS`. Never write its value as a
+literal. The registries are lists that `register_propagator` changes in place. Thus a module that imported them
+before the registration also sees a propagator that is registered after the import.
 
 ## 4. Test
 
-Create `tests/propagators/test_<name>.py` on the `PropagatorTest` pattern of `tests/propagators/test_abs_eq.py`:
+Make `tests/propagators/test_<name>.py` with the `PropagatorTest` pattern of `tests/propagators/test_abs_eq.py`. The
+`write-tests` skill gives the format of the case table and the names.
 
 ```python
 class TestName(PropagatorTest):
@@ -118,43 +135,41 @@ class TestName(PropagatorTest):
         self.assert_compute_domains(compute_domains_<name>, domains, parameters, consistency_result, expected_domains)
 ```
 
-`assert_compute_domains` sizes a zeroed state block from `get_state_<name>`, iterates a non-idempotent propagator to
-its fixpoint as the engine does, and fails a `reports_changes` propagator that reports no change but narrowed a domain.
+Give at least these cases: one that prunes, one that is inconsistent, one that is already at its fixpoint, and one
+that is entailed if the propagator returns `PROP_ENTAILMENT`. Then make sure that the idempotence is correct:
 
-Cover at least a pruning case, an inconsistency case, a case already at its fixpoint, and entailment if you return it.
-Then guard idempotence:
-
-- For an idempotent propagator, the expected domains of each pruning case are a fixpoint, so
-  `assert_compute_domains(fct, expected, parameters, status, expected)` must hold.
-- For pairwise or cascading rules, add a brute-force soundness test that calls
+- For an idempotent propagator, the expected domains of each case that prunes are a fixpoint. Thus
+  `assert_compute_domains(fct, expected, parameters, status, expected)` must pass.
+- For pairwise or cascading rules, add a brute-force soundness test. It calls
   `PropagatorTest.assert_sound_against_brute_force` on small random boxes, as
-  `tests/propagators/test_lexleq.py::test_soundness_against_brute_force` does. The write-tests skill tells what the
+  `tests/propagators/test_lexleq.py::test_soundness_against_brute_force` does. The `write-tests` skill tells what the
   helper checks.
 
-Vacuity and state blocks have their own tests, described in their references.
+The references give the tests of a vacuity check and of a state block.
 
 ## 5. Document
 
 Add `.. autofunction:: nucs.propagators.<name>_propagator.compute_domains_<name>` to
-`docs/source/reference/reference_propagators.rst`, in alphabetical position.
+`docs/source/reference/reference_propagators.rst`, in alphabetical order.
 
-## 6. Wire FlatZinc (only if it backs a builtin)
+## 6. Connect FlatZinc (only for a builtin)
 
-- Add an entry to `BUILTINS` in `nucs/fzn/builtins.py`, keyed by the FlatZinc builtin name. Its handler takes
-  `(model, args)`, resolves the args with `model.var_index_of` / `var_list_of` / `int_list_of` / `const_of`, and calls
-  `model.problem.add_propagator(ALG_<NAME>, variables, parameters)`.
-- For a global MiniZinc should keep native rather than decompose, add a body-less predicate under
-  `nucs/fzn/share/minizinc/nucs/` (see `fzn_all_different_int.mzn`) and key the `BUILTINS` entry on the predicate
-  name that file produces.
+- Add an entry to `BUILTINS` in `nucs/fzn/builtins.py`, with the name of the FlatZinc builtin as its key. Its handler
+  takes `(model, args)`. It gets the arguments with `model.var_index_of`, `var_list_of`, `int_list_of` and
+  `const_of`, and calls `model.problem.add_propagator(ALG_<NAME>, variables, parameters)`.
+- For a global that MiniZinc must keep native, and not decompose, add a predicate with no body under
+  `nucs/fzn/share/minizinc/nucs/` (see `fzn_all_different_int.mzn`). The key of the `BUILTINS` entry is then the name
+  of the predicate that this file declares.
 
 ## 7. Verify
 
 ```bash
 ./scripts/bash/style.sh
 pytest tests/propagators/test_<name>.py
-pytest tests/fzn  # if step 6 applied
+pytest tests/fzn  # only if you did step 6
 ```
 
-Fix and rerun until everything passes. For a cryptic Numba error, rerun with `NUMBA_DISABLE_JIT=1` to get a traceback
-on the real source line. `tests/fzn/test_minizinc.py` runs the *installed* `fzn-nucs` through MiniZinc. The dev venv
-installs NuCS in editable mode, so it runs the working tree; if not, reinstall first: `uv pip install --no-deps -e .`.
+Correct the errors and run the commands again until all pass. For a Numba error that you cannot read, run the test
+again with `NUMBA_DISABLE_JIT=1`: the traceback then points to the real line. `tests/fzn/test_minizinc.py` runs the
+*installed* `fzn-nucs` through MiniZinc. The development venv installs NuCS in editable mode, so it runs the working
+tree. If it does not, install it again first: `uv pip install --no-deps -e .`.
