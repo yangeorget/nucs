@@ -768,7 +768,10 @@ more than one more pass inside the call. Thus:
 - `linear_eq_c` and `gcc` keep their loop, and use the first option above.
 - `mul_eq`, `element_l_eq_alldifferent`, `circuit_chains` and `subcircuit` can do one pass in the LCG mode: no
   difference is above the 5% floor of `design/benchmarking.md`. Their explanations then explain one pass only.
-  For `circuit_chains`, this keeps the one-rule explanations of [francis-circuit].
+  For `circuit_chains`, this keeps the one-rule explanations of [francis-circuit]. The steps did not use this
+  option: `mul_eq` (step 15) and `circuit_chains` (step 22) keep their loop, and explain by deletion a literal that
+  only a later pass gives. `circuit_chains` explains the other literals by its rules on the bounds that the call
+  read. The one-pass option stays the answer if the deletion costs too much (step 22).
 
 With dom/wdeg, the trees were not the same: the order of the propagation decides which propagator gets the failure
 weight. On quasigroup and sports with their default dom/wdeg search, the trees without the loop were 2 and 3 times
@@ -1771,7 +1774,7 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     lower bound that the call read and the reason of each label below v; a failure by a self-loop, two nodes fixed to
     the same successor, a short fixed cycle, or a node with no possible label. The propagator loops in one call until
     a pass fixes no new successor, thus a literal can come from a successor that the same call fixed: the rules on the
-    read bounds do not see it, and the deletion of `mul_eq` explains it, with the propagator as the test. The
+    read bounds do not see it, and a deletion, as in `mul_eq`, explains it, with the propagator as the test. The
     propagator and the explanation share `scan_fixed_successors`, an `inline="always"` step.
     *Check:* the explanations of each sub-box of four nodes (labels from 0) and of three nodes (labels from 1, with
     bounds outside the labels) against the solutions; nine cases that pin the rows of each rule and of the deletion;
@@ -1786,7 +1789,9 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     atp-stage2 (120 s, one run in each arm): annotated, the same objective (the optimum 7,985,080) and almost the
     same tree (24 fewer choices of 1,034,573); with `-f`, 8,061,959 instead of 8,092,491, clauses of 9.7 literals
     instead of 12.4, but 0.63x the conflicts per second. The tree is not the same, so one run does not tell if the
-    deletion has a cost there: gate 4 measures it.
+    deletion has a cost there. Before gate 4, count the explanations by deletion against those by the rules on
+    atp-stage2 and tsp, and measure their time. If the deletion is frequent and slow, use the one-pass option of 5.2
+    in the LCG mode.
 23. **Do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22), clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).
