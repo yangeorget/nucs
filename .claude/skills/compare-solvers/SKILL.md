@@ -37,13 +37,15 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
   solver follows the search annotations of the model. Compare arms with the same choice.
 - The cap of the medium rounds is 120 s. A full round with five arms takes up to 16 x 5 x 120 s, about 2.7 hours.
   Test a change first with `--only` and a cap of 10 to 20 s.
-- After a crash, run the same command again: the script skips the runs that the CSV already has. A new commit
-  starts a new file. Use `--tag` to give a round a name, for example `step19_s500`.
+- After a crash, run the same command again. The script skips the runs that are done (same instance, arm and
+  flags), and runs again those that failed (`ERROR`, `KILLED`). The name of the CSV has the commit and the cap, so
+  a new commit or a new cap starts a new file. Use `--tag` to give a round a name, for example `step19_s500`.
 
 ## 3. Read the results
 
 - **Status**: `OPT` or `UNSAT` is a proof; `SAT` is a solution with no proof; `UNKNOWN` is nothing in the cap.
-  `ERROR` and `KILLED` are failures of the run: read the note.
+  `ERROR` and `KILLED` are failures of the run: read the note. A run that the hard timeout killed keeps the
+  solutions that it printed before.
 - **The tally** compares each arm with the reference, one instance at a time: first the completeness, then the
   objective, then the wall time when the two runs are complete. A faster arm wins only when the other is 1.5 times
   slower and slower by 1 s or more.

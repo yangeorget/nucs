@@ -28,20 +28,26 @@ The script prevents these errors, which each gave wrong results in an earlier co
 
 - It keeps the computer awake (caffeinate), and marks a run whose wall time is more than the cap.
 - It gives -i to each arm: without it, CP-SAT reports nothing when it reaches the cap.
+- It gets the kind of each instance (sat, min, max) from MiniZinc, not from the text of the model.
 - It stops when the fzn-nucs that MiniZinc runs does not import NuCS from this checkout, and it warms the Numba
   cache of this checkout before the first run.
 - It ignores the objective of a run that found no solution: Choco prints the bound of the objective variable.
-- It writes each run to the CSV with its arm and its flags, at once: a long run can continue after a crash (the
-  script skips the runs that the CSV already has), and no result comes from an unlabelled log line.
+- It writes each run to the CSV with its arm and its flags, at once, so no result comes from an unlabelled log line.
+  The name of the CSV has the NuCS commit and the cap. The same command continues a round after a crash: it skips
+  the runs that are done, and runs again those that failed (ERROR, KILLED).
+- At the hard timeout, it kills the solver too: MiniZinc starts it in a process group of its own.
 - It reports each conflict between two arms (a proof that another arm contradicts), which can be a soundness bug.
 """
 
 import argparse
+import contextlib
 import csv
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -77,12 +83,15 @@ KIND_SAT = "sat"
 KIND_MIN = "min"
 KIND_MAX = "max"
 
+# A run is done when the CSV has it with the same arm and the same flags, and it did not fail: the same command
+# then runs again the failed runs. The cap is in the name of the CSV.
+FAILED = ("ERROR", "KILLED")
+
 CSV_FIELDS = ["problem", "instance", "kind", "arm", "solver", "flags", "status", "objective", "wall_s", "rc", "note"]
 
 STAT_RE = re.compile(r"%%%mzn-stat:\s*([A-Za-z0-9_]+)=(.*)")
-OBJECTIVE_RE = re.compile(r'"_objective"\s*:\s*(-?\d+)')
-COMMENT_RE = re.compile(r"%[^\n]*")
-SOLVE_RE = re.compile(r"\bsolve\b[^;]*?\b(satisfy|minimize|maximize)\b", re.DOTALL)
+# the full number: an objective can be a float
+OBJECTIVE_RE = re.compile(r'"_objective"\s*:\s*(-?[0-9][0-9.eE+-]*)')
 
 
 @dataclass
@@ -135,29 +144,31 @@ def parse_arm(text: str) -> Arm:
     return Arm(label, solver, flags)
 
 
-def kind_of(model: Path) -> str:
+def kind_of(model: Path, data: Path | None) -> str:
     """
-    Returns the kind of a model from its solve item, after the removal of the comments.
+    Returns the kind of a model, as MiniZinc reads it: this ignores the comments and reads the included files.
 
     :param model: the model
     :type model: Path
+    :param data: the data file, or None
+    :type data: Path | None
 
     :return: sat, min or max
     :rtype: str
     """
-    # a model can have a solve item in a comment, as spot5 has
-    match = SOLVE_RE.search(COMMENT_RE.sub("", model.read_text()))
-    if match is None:
-        raise ValueError(f"{model} has no solve item")
-    return {"satisfy": KIND_SAT, "minimize": KIND_MIN, "maximize": KIND_MAX}[match.group(1)]
+    command = ["minizinc", "--model-interface-only", str(model), *([str(data)] if data else [])]
+    interface = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+    return {"sat": KIND_SAT, "min": KIND_MIN, "max": KIND_MAX}[interface["method"]]
 
 
-def read_instances(list_file: Path) -> list[Instance]:
+def read_instances(list_file: Path, only: list[str]) -> list[Instance]:
     """
     Reads the instances of a list file.
 
     :param list_file: the list file
     :type list_file: Path
+    :param only: the problems to keep, or all the problems when it is empty
+    :type only: list[str]
 
     :return: the instances, in the order of the file
     :rtype: list[Instance]
@@ -169,7 +180,8 @@ def read_instances(list_file: Path) -> list[Instance]:
             continue
         model = (list_file.parent / words[0]).resolve()
         data = (list_file.parent / words[1]).resolve() if len(words) > 1 else None
-        instances.append(Instance(model.parent.name, model, data, kind_of(model)))
+        if not only or model.parent.name in only:
+            instances.append(Instance(model.parent.name, model, data, kind_of(model, data)))
     return instances
 
 
@@ -218,17 +230,17 @@ def check_nucs(solver: dict, environment: dict[str, str]) -> str:
     :rtype: str
     """
     executable = Path(solver["executable"])
-    python = executable.read_text().splitlines()[0].removeprefix("#!").strip()
+    python = shlex.split(executable.read_text().splitlines()[0].removeprefix("#!"))  # can be "/usr/bin/env python3"
     imported = subprocess.run(
-        [python, "-P", "-c", "import nucs; print(nucs.__file__)"], capture_output=True, text=True, check=True
+        [*python, "-P", "-c", "import nucs; print(nucs.__file__)"], capture_output=True, text=True, check=True
     ).stdout.strip()
     if not Path(imported).resolve().is_relative_to(ROOT):
         sys.exit(f"MiniZinc runs NuCS from {imported}, not from {ROOT}: run fzn-nucs --register in this checkout")
-    subprocess.run([python, str(ROOT / "scripts" / "warm_cache.py")], env=environment, check=True)
+    subprocess.run([*python, str(ROOT / "scripts" / "warm_cache.py")], env=environment, check=True)
     return imported
 
 
-def parse_output(output: str, kind: str) -> tuple[str, int | None, dict[str, str]]:
+def parse_output(output: str, kind: str) -> tuple[str, str | None, dict[str, str]]:
     """
     Returns the status, the objective and the statistics of a MiniZinc run.
 
@@ -237,8 +249,8 @@ def parse_output(output: str, kind: str) -> tuple[str, int | None, dict[str, str
     :param kind: the kind of the instance
     :type kind: str
 
-    :return: the status, the last objective (None when there is no solution) and the statistics
-    :rtype: tuple[str, int | None, dict[str, str]]
+    :return: the status, the last objective as printed (None when there is no solution) and the statistics
+    :rtype: tuple[str, str | None, dict[str, str]]
     """
     statistics = {key: value.strip() for key, value in STAT_RE.findall(output)}
     if "=====UNSATISFIABLE=====" in output:
@@ -252,7 +264,7 @@ def parse_output(output: str, kind: str) -> tuple[str, int | None, dict[str, str
     objectives = OBJECTIVE_RE.findall(output)
     # Choco prints the bound of the objective variable also when it found no solution
     has_solution = status in (STATUS_SAT, STATUS_OPT)
-    objective = int(objectives[-1]) if objectives and has_solution and kind != KIND_SAT else None
+    objective = objectives[-1] if objectives and has_solution and kind != KIND_SAT else None
     return status, objective, statistics
 
 
@@ -279,24 +291,31 @@ def run_one(
     if instance.data is not None:
         command.append(str(instance.data))
     start = time.monotonic()
-    try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            env=environment,
-            timeout=time_limit_s + HARD_KILL_MARGIN_S,
-            check=False,
-        )
-        status, objective, statistics = parse_output(completed.stdout, instance.kind)
-        rc = completed.returncode
-        if rc != 0 and status == STATUS_UNKNOWN:
-            status = STATUS_ERROR
-        errors = [line for line in completed.stderr.splitlines() if line.strip()]
-    except subprocess.TimeoutExpired:
-        status, objective, statistics, rc, errors = STATUS_KILLED, None, {}, -9, []
-    wall_s = time.monotonic() - start
     notes = []
+    # a new session, so that kill_tree never reaches this script
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment, start_new_session=True
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=time_limit_s + HARD_KILL_MARGIN_S)
+        killed = False
+    except subprocess.TimeoutExpired:
+        kill_tree(process.pid)
+        stdout, stderr = process.communicate()  # what the run printed before the kill
+        killed = True
+    except BaseException:  # Ctrl-C: the solver is in another process group, so it does not get the signal
+        kill_tree(process.pid)
+        raise
+    wall_s = time.monotonic() - start
+    status, objective, statistics = parse_output(stdout, instance.kind)
+    rc = process.returncode
+    errors = [line for line in stderr.splitlines() if line.strip()]
+    if killed:
+        notes.append("killed at the hard timeout")
+        if status == STATUS_UNKNOWN:
+            status = STATUS_KILLED
+    elif rc != 0 and status == STATUS_UNKNOWN:
+        status = STATUS_ERROR
     if wall_s > time_limit_s + OVER_CAP_MARGIN_S:
         notes.append("wall over the cap: sleep or long flattening")
     if not statistics and status != STATUS_KILLED:
@@ -317,6 +336,64 @@ def run_one(
         "note": "; ".join(notes),
     }
     return row, statistics
+
+
+def kill_tree(pid: int) -> None:
+    """
+    Kills a process, its descendants and their process groups.
+
+    MiniZinc starts its solver in a process group of its own: a kill of the group of minizinc does not stop the
+    solver, which then runs until its own deadline and slows down the next runs.
+
+    :param pid: the process
+    :type pid: int
+    """
+    children = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, check=False).stdout.split()
+    for child in children:
+        kill_tree(int(child))
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        group = os.getpgid(pid)
+        if group != os.getpgrp():
+            os.killpg(group, signal.SIGKILL)
+        os.kill(pid, signal.SIGKILL)
+
+
+def key_of(row: dict[str, str]) -> tuple[str, str, str, str]:
+    """
+    Returns the key of a run: the instance, the arm and its flags.
+
+    :param row: the CSV row of the run
+    :type row: dict[str, str]
+
+    :return: the key
+    :rtype: tuple[str, str, str, str]
+    """
+    return row["problem"], row["instance"], row["arm"], row["flags"]
+
+
+def run_one_if_not_done(
+    instance: Instance, arm: Arm, time_limit_s: int, environment: dict[str, str], done: set[tuple[str, str, str, str]]
+) -> tuple[dict[str, str] | None, dict[str, str]]:
+    """
+    Runs one arm on one instance, unless the CSV already has this run and it did not fail.
+
+    :param instance: the instance
+    :type instance: Instance
+    :param arm: the arm
+    :type arm: Arm
+    :param time_limit_s: the cap in seconds
+    :type time_limit_s: int
+    :param environment: the environment of the run
+    :type environment: dict[str, str]
+    :param done: the keys of the runs that are done
+    :type done: set[tuple[str, str, str, str]]
+
+    :return: the CSV row and the statistics, or None and no statistics when the run is done
+    :rtype: tuple[dict[str, str] | None, dict[str, str]]
+    """
+    if (instance.problem, instance.name, arm.label, " ".join(arm.flags)) in done:
+        return None, {}
+    return run_one(instance, arm, time_limit_s, environment)
 
 
 def rank(row: dict[str, str]) -> int:
@@ -352,7 +429,7 @@ def compare(row: dict[str, str], reference: dict[str, str]) -> int:
         if not row["objective"] or not reference["objective"]:  # the output had no objective
             return 0
         sign = 1 if row["kind"] == KIND_MAX else -1
-        difference = sign * (int(row["objective"]) - int(reference["objective"]))
+        difference = sign * (float(row["objective"]) - float(reference["objective"]))
         return (difference > 0) - (difference < 0)
     if rank(row) == 2:
         fast, slow = sorted((float(row["wall_s"]), float(reference["wall_s"])))
@@ -382,7 +459,7 @@ def conflicts(rows: list[dict[str, str]]) -> list[str]:
                 messages.append(f"{proof['arm']} proves UNSAT, {other['arm']} found a solution")
             elif proof["status"] == STATUS_OPT and proof["kind"] != KIND_SAT:
                 sign = 1 if proof["kind"] == KIND_MAX else -1
-                if sign * (int(other["objective"]) - int(proof["objective"])) > 0:
+                if sign * (float(other["objective"]) - float(proof["objective"])) > 0:
                     messages.append(
                         f"{proof['arm']} proves {proof['objective']} optimal, {other['arm']} found {other['objective']}"
                     )
@@ -461,6 +538,8 @@ def main() -> None:
     else:
         arms = [Arm(name, name) for name in DEFAULT_ARMS if find_solver(solvers, name) is not None]
     reference = args.reference or arms[0].label
+    if reference not in {arm.label for arm in arms}:
+        sys.exit(f"the reference {reference} is not the label of an arm")
     nucs = find_solver(solvers, "nucs")
     if nucs is not None and any(find_solver(solvers, arm.solver) is nucs for arm in arms):
         console.print(f"NuCS: {check_nucs(nucs, environment)}")
@@ -472,14 +551,16 @@ def main() -> None:
     )
     tag = args.tag or commit.stdout.strip() + ("-dirty" if dirty.stdout else "")
     out = args.out or args.instances.parent
-    csv_path = out / f"compare_{args.instances.stem}_{tag}.csv"
+    # the cap is in the name: a round with another cap does not reuse these runs
+    csv_path = out / f"compare_{args.instances.stem}_{tag}_{args.time_limit}s.csv"
     json_path = csv_path.with_suffix(".json")
-    instances = [i for i in read_instances(args.instances) if not args.only or i.problem in args.only]
-    rows: list[dict[str, str]] = list(csv.DictReader(csv_path.open())) if csv_path.exists() else []
+    instances = read_instances(args.instances, args.only)
+    # the last row of a run wins: a run that failed, then ran again, has two rows
+    results = {key_of(row): row for row in csv.DictReader(csv_path.open())} if csv_path.exists() else {}
     statistics = json.loads(json_path.read_text()) if json_path.exists() else {}
-    done = {(row["problem"], row["instance"], row["arm"]) for row in rows}
-    if done:
-        console.print(f"Continue {csv_path}: {len(done)} runs are done")
+    done = {key for key, row in results.items() if row["status"] not in FAILED}
+    if results:
+        console.print(f"Continue {csv_path}: {len(done)} runs are done, {len(results) - len(done)} failed")
     console.print(f"{len(instances)} instances, arms {', '.join(arm.label for arm in arms)}, cap {args.time_limit} s")
     if sys.platform == "darwin" and shutil.which("caffeinate"):
         # the timeout of subprocess.run uses a clock that stops when the computer sleeps, but the solvers do not
@@ -491,12 +572,12 @@ def main() -> None:
             writer.writeheader()
         for index, instance in enumerate(instances, 1):
             for arm in arms:  # all the arms of one instance one after the other: a drift affects them the same
-                if (instance.problem, instance.name, arm.label) in done:
+                row, run_statistics = run_one_if_not_done(instance, arm, args.time_limit, environment, done)
+                if row is None:
                     continue
-                row, run_statistics = run_one(instance, arm, args.time_limit, environment)
                 writer.writerow(row)
                 csv_file.flush()
-                rows.append(row)
+                results[key_of(row)] = row
                 statistics[f"{instance.problem}|{instance.name}|{arm.label}"] = run_statistics
                 json_path.write_text(json.dumps(statistics, indent=1, sort_keys=True))
                 console.print(
@@ -504,14 +585,8 @@ def main() -> None:
                     f"{row['objective']:>10} {float(row['wall_s']):7.1f} s {row['note']}",
                     markup=False,
                 )
-    labels = {arm.label for arm in arms}
-    names = {(instance.problem, instance.name) for instance in instances}
-    report(
-        console,
-        [row for row in rows if row["arm"] in labels and (row["problem"], row["instance"]) in names],
-        arms,
-        reference,
-    )
+    keys = {(i.problem, i.name, arm.label, " ".join(arm.flags)) for i in instances for arm in arms}
+    report(console, [row for key, row in results.items() if key in keys], arms, reference)
     console.print(f"\n[dim]{csv_path}\n{json_path}[/dim]")
 
 
