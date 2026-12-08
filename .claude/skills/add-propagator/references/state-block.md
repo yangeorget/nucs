@@ -1,15 +1,16 @@
 # State block: `get_state_<name>` and `reports_changes`
 
-`compute_domains` receives `prop_state`, its slice of one solver-owned int32 array. The slice is empty unless the
-propagator declares a size:
+`compute_domains` gets `prop_state`, which is its part of one int32 array that the solver owns. This part is empty,
+unless the propagator declares a size:
 
 ```python
 def get_state_<name>(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    # plain Python, called once per propagator at problem init
-    # returns (trailed_nb, hint_nb): a trailed prefix then an untrailed hint suffix, as one contiguous block
+    # plain Python, called one time for each propagator when the problem is initialized
+    # returns (trailed_nb, hint_nb): a trailed prefix, then a hint suffix that is not trailed, in one block
 ```
 
-Name the cells with module constants that say which part each lives in, as `count_leq_c_propagator.py` does:
+Give each cell a module constant whose comment tells the part of the block where the cell is, as
+`count_leq_c_propagator.py` does:
 
 ```python
 STATE_LIVE_NB = 0  # trailed: how many x_i are still undetermined
@@ -18,44 +19,50 @@ STATE_REPORT = 2  # the engine's change-report cell, which must be the first cel
 STATE_LIVE = 3  # the live permutation
 ```
 
-## Kinds of cell
+## Types of cell
 
-- **Scratch** (hint suffix): replaces a per-call `np.empty`/`np.zeros`, which would be paid at every fixpoint. Fully
-  overwrite it before reading it. `gcc` uses one.
-- **Hint** (hint suffix): carried across calls but never trailed, so it holds whatever the last call from *any* node
-  left. Store only values that stay valid however stale — staleness may cost time, never correctness.
-  `alldifferent` warm-starts its sort permutations from one, which is sound because a stale permutation is still a
-  permutation.
-- **Per-node state** (trailed prefix): saved and restored like a domain bound, so a node reads back what it wrote.
-  Each trailed cell costs trail entries, so keep the prefix narrow. The `count_*` propagators trail a live-set size
-  and a count there; `lexleq` and `relation` also trail cells.
+- **Scratch** (hint suffix): it replaces an `np.empty` or `np.zeros` in each call, which would cost time at each
+  fixpoint. Write all of it before you read it. `gcc` has one.
+- **Hint** (hint suffix): it stays from one call to the next, but the trail does not restore it. Thus it contains
+  the value of the last call, from *any* node. Keep in it only values that stay valid when they are old: an old
+  value can cost time, but it must not make a wrong result. `alldifferent` starts its sort permutations from a hint.
+  This is safe, because an old permutation is still a permutation.
+- **State for each node** (trailed prefix): the trail saves and restores it as a domain bound, so a node reads the
+  value that it wrote. Each trailed cell adds trail entries, so keep the prefix small. The `count_*` propagators
+  keep the size of a live set and a count there. `lexleq` and `relation` also have trailed cells.
 
 ## Change reporting: `reports_changes=True`
 
-When calls often narrow nothing, the engine can skip its write-back scan — but only if the propagator says so. Opt in
-with `reports_changes=True` and reserve the report cell, the first cell of the hint suffix: `prop_state[trailed_nb]`,
-so `hint_nb >= 1`.
+When many calls narrow nothing, the engine can skip its write-back scan, but only when the propagator tells it. To
+do this, register with `reports_changes=True`, and keep the report cell. This cell is the first cell of the hint
+suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more.
 
-- The engine sets the cell to 1 ("changed") before every call and reads it only when the call returns
-  `PROP_CONSISTENCY`. Write 0 only when the call narrowed no domain, as in `sum_eq_c_propagator.py`.
-- **A wrong 0 silently drops a pruning**: the search explores more, or returns a wrong answer if the dropped write
-  was the one that failed the node. Forgetting to write the cell only costs the scan, so when unsure leave it at 1.
-- `assert_compute_domains` checks the report on every call of your test cases.
+- Before each call, the engine sets the cell to 1 ("changed"). It reads the cell only when the call returns
+  `PROP_CONSISTENCY`. Write 0 only when the call narrowed no domain, as `sum_eq_c_propagator.py` does.
+- **A wrong 0 removes a pruning, and nothing tells you.** The search then explores more nodes. It can also give a
+  wrong answer, when the removed write was the one that made the node fail. If you do not write the cell, you only
+  lose the time of the scan. Thus, when you are not sure, keep the 1.
+- `assert_compute_domains` checks the report at each call of your test cases.
 
 ## Rules
 
-- **The block is zeroed once, at solver init** — not on backtrack, not on an `OPTIM_RESET` restart. If a call needs
-  a cleared block, clear it in `compute_domains`.
-- **Warm-starting does not bound the work.** `argsort_into_warm` costs the inversions since the previous call: small
-  after a decision, O(n²) after a jump. That is why `argsort_into` keeps its `np.argsort` fallback above `SORT_MAX_N`.
-  If a hint pays off only with locality, keep an unconditional fallback.
-- **Justify every cell in the `get_state_<name>` docstring**: why it is trailed, or why being untrailed is safe — see
-  `get_state_alldifferent`, `get_state_gcc` and `get_state_sum_eq_c`. A wrong untrailed claim shows up as a
-  heisenbug: the search finds different solutions depending on the path it took to a node.
+- **When the block is set to 0.** The solver allocates the array with zeros. At each reset to the root (solver
+  init, the start of each search, each restart, each `OPTIM_RESET`), it sets the trailed prefix to 0 again, and a
+  backtrack restores it. Nothing sets the hint suffix to 0 again. If a call needs an empty hint or scratch cell,
+  clear it in `compute_domains`.
+- **A warm start does not limit the work.** `argsort_into_warm` costs the number of inversions since the previous
+  call. This number is small after a decision, but it is O(n²) after a jump. For this reason, `argsort_into` keeps
+  its `np.argsort` path above `SORT_MAX_N`. If a hint is fast only when the calls are near in the search, keep a
+  path that does not use it.
+- **Give the reason for each cell in the docstring of `get_state_<name>`**: why the cell is trailed, or why it is
+  safe that it is not. See `get_state_alldifferent`, `get_state_gcc` and `get_state_sum_eq_c`. A wrong claim that a
+  cell needs no trail makes a bug that is difficult to reproduce: the search finds different solutions, as a
+  function of the path that it took to a node.
 
 ## Tests
 
-- **Trailed live set**: `assert_live_set_is_sound(compute_domains_<name>, domains, parameters, rng, backtrack)` runs a
-  chain of narrowings — with `backtrack=True`, also a restore of the trailed prefix — and checks at each step that the
-  warm block agrees with a cold one on status, bounds and change report. See `tests/propagators/test_count_eq.py`.
-- **Change reporting** needs no extra test: `assert_compute_domains` checks it.
+- **A trailed live set**: `assert_live_set_is_sound(compute_domains_<name>, domains, parameters, rng, backtrack)`
+  makes a sequence of narrowings. With `backtrack=True`, it also restores the trailed prefix. At each step, it makes
+  sure that the warm block and a new block give the same status, bounds and change report. See
+  `tests/propagators/test_count_eq.py`.
+- **Change reporting** needs no other test: `assert_compute_domains` checks it.
