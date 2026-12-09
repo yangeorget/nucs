@@ -5,7 +5,8 @@
 > instances.
 > Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
 > (step 16), and stage 3 starts. Gate 3 passes (step 20). Gate 4 passes against LCG before stage 4, and the memory
-> stays bounded; against `BacktrackSolver` it is 2 / 0 / 2 (step 24).
+> stays bounded; against `BacktrackSolver` it is 2 / 0 / 2 (step 24). The cause of the two losses is the walk of the
+> watch lists, and 4.8 gives the design that step 23 builds.
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -416,7 +417,8 @@ The clauses are in flat arrays, CSR style, as the propagator tables are:
 **Which bound wakes which watch.** A literal `[x >= v]` becomes false when the *upper* bound of `x` goes below `v`.
 Thus its watch is in the list of `(x, MAX)`. A literal `[x <= v]` becomes false when the lower bound goes above `v`;
 its watch is in the list of `(x, MIN)`. The `VALUE` of a watch lets the solver skip a watch without reading the
-clause: if the literal is not false yet, the solver goes to the next watch.
+clause: if the literal is not false yet, the solver goes to the next watch. Step 23 replaces these lists with one
+list for each value of a bound (4.8): on large domains, the walk of one list was 89% to 93% of the time.
 
 **Growth.** Learned clauses are added during the search. The arrays grow by doubling when full, with a new status
 `SOLVER_CLAUSES_FULL`, as the other arrays do. The reduction (Part 6.4) compacts the store at once: it moves the
@@ -577,6 +579,8 @@ For a queued bound `(x, side)`, the solver walks the watch list of `(x, side)`. 
 The explanation of a change by a clause is the negation of the other literals of the clause. It needs no `explain`
 function.
 
+Step 23 replaces this walk: a bound change visits only the watches of the values that it makes false (4.8).
+
 ### 4.5 Conflict analysis
 
 Input: a nogood (from `explain(-1)` of the failed propagator, or from a failed clause). Output: a learned clause and
@@ -655,6 +659,140 @@ If the learned clause is empty, or its asserting literal fails at level 0, the p
   literal: they have no second watch, and nothing wakes them. Thus the LCG mode keeps them in `unit_lits` (3.5), and
   applies them again after each reset, before the root propagation. Without this, the solver of 1.11 forgets
   `v = 0` at the first restart.
+
+### 4.8 Watches by threshold (step 23)
+
+This section replaces the watch lists of 3.5 and the walk of 4.4. It is a design: step 23 builds it.
+
+**Why.** The profile of the two instances that gate 4 loses to `BacktrackSolver` puts 89% (atp-stage2 annotated)
+and 93% (tdtsp `-f`) of the time of the LCG mode in the walk of 4.4 (`clause_store.py`, `propagate_clauses`). A
+count of the watch visits, by case, in 120 s (2026-12-09, a scratch copy of 0dfecca7 with counters):
+
+| watch visits | atp-stage2 annotated | tdtsp `-f` |
+|---|---|---|
+| total; for each bound change | 38.9 G; 328 | 41.2 G; 664 |
+| the literal is not false (step 1 of 4.4) | 45.2% | 66.7% |
+| the literal was false before this bound change ("parked"), and the clause is true | 42.3% | 27.1% |
+| the literal becomes false at this bound change | 12.5% | 6.3% |
+| of these, a move, a unit literal or a failure (steps 2 to 4 of 4.4) | 1.24% | 0.06% |
+| length of a list, weighted by the visits; maximum | 7,049; 28,457 | 2,563; 12,475 |
+
+One list for each bound mixes the literals of all the values. A bound change from `old` to `new` makes false only
+the literals with a value between them, but the walk reads all the list. The second loss is particular to bound
+literals. In SAT, a false literal stays false until a backtrack, so its list is not visited again. Here, each new
+change of `x.max` visits the list of `x.max` again, with all the watches that earlier changes made false. A blocking
+literal (MiniSat) removes neither loss: the skip of step 1 comes before any test of the clause.
+
+**The principle.** Each value of a watched literal gets a *node* with its own watch list. The nodes of a bound are in
+a list in the order in which they become false. A bound change visits only the nodes that it makes false, so each
+watch is visited once, when its literal becomes false, as in SAT. This is what a Boolean variable for each literal
+gives in Chuffed ([chu-thesis], the lazy literals of an integer variable), with no Boolean variable (3.2).
+
+**The key of a node.** The literal `[x >= v]` is false when `x.max < v`, that is when `-v < -x.max`. The literal
+`[x <= v]` is false when `x.min > v`, that is when `v < x.min`. Thus each node has a *key*: the value of its literal
+on the `MIN` side of the bound, the negated value on the `MAX` side; and each bound has a key: `x.min`, or `-x.max`.
+A node is false when its key is lower than the key of its bound, and a bound change only makes the key of the bound
+larger. The list of a bound is in increasing order of the keys, which is the order in which the nodes become false,
+and the two sides use the same code.
+
+**Arrays.**
+
+| array | shape | dtype | holds |
+|---|---|---|---|
+| `bound_head` | `(2 * domain_nb,)` | int32 | for each bound, its first node, `-1` when it has none; it replaces `watch_head` |
+| `nodes` | `(N, NODE_WIDTH)` | int32 | `[KEY, NEXT, WATCH]`: the key, the next node of the same bound, the first watch of the node |
+| `node_top` | `(1,)` | int64 | the number of nodes in use |
+| `bound_start` | `(2 * domain_nb + 1,)` | int32 | after a rebuild (below), the nodes of bound `b` are the rows `bound_start[b]` to `bound_start[b + 1] - 1`, in the order of the keys |
+| `watches` | `(W,)` | int32 | for each watch, the next watch of the same node; the column `VALUE` goes, because the node holds the value |
+| `clause_lits` | `(C_LITS, 3)` | int32 | a third column `LIT_NODE`: the node of the literal, `-1` when the literal has had no watch since the last rebuild |
+| `itrail` | `(L, ITRAIL_WIDTH + 1)` | int32 | a column `ITRAIL_NODE`: after the walk of the row, the last node of the bound that is false at the value of the row, `-1` when no node is false |
+
+**The walk of a row.** For a row of bound `b`, with the key `k` of its new value:
+
+1. The start: the node after `itrail[PREV, ITRAIL_NODE]`. When `PREV` is `-1`, or `ITRAIL_NODE` of `PREV` is `-1`,
+   the start is `bound_head[b]`.
+2. While the node is false (`KEY < k`): visit each watch of the node, with steps 2 to 4 of 4.4. Step 1 goes: each
+   watch of a false node is false. Then go to the next node.
+3. Set `ITRAIL_NODE` of the row to the last node of step 2, or to the node of `PREV` when step 2 visits none.
+
+Each node that the row makes false is between the node of `PREV` and the first node that is not false, so the walk
+visits each of them, and only these. When the walk stops at a failure or when the implication trail is full, it
+writes nothing in `ITRAIL_NODE`. The next call visits the row again from the start, as it does today (a second visit
+changes nothing that the first one did).
+
+**Backtracks: no work.** The start of a walk comes from the row of `PREV`. A backjump pops the rows, and the rows
+that stay have their `ITRAIL_NODE`. This is why the cursor is a column of `itrail` and not an array for each bound:
+an array would have to go on the undo trail.
+
+**New nodes.** A node is made when a literal gets a watch and its value has no node in the list of its bound:
+
+- **Lookup.** A binary search on the keys of `bound_start[b]` to `bound_start[b + 1] - 1` gives the last node
+  whose key is not larger than the key of the literal. Then the lookup follows `NEXT` over the nodes made since the
+  last rebuild. When a node has this key, it is the node; else, a new node goes in the list after the last node with
+  a lower key, or at `bound_head[b]`.
+- **The order of the cursors stays correct.** A new node that is not false goes after each node that is false, so a
+  walk that starts after the node of `PREV` reaches it. A new node that is false (the second watch of a clause that
+  `attach_clause` adds, 4.6) can go after the node of `PREV`: then the next walk visits it again. This is correct,
+  and rare.
+- **One lookup for each literal, not for each move.** The node of a literal goes into `LIT_NODE` at its first watch,
+  and `swap_lits` moves it with the literal. A watch that moves back to a literal that had a watch finds its node
+  with no lookup.
+- **Nodes are not deleted between two rebuilds.** A node whose watches all moved stays in its list. A walk crosses it
+  with one test.
+
+**The reduction rebuilds the nodes** (6.4). After the compaction, the solver collects the two watched literals of
+each clause that it keeps, sorts them by bound and by key, and makes one node for each different value: the nodes of
+a bound get consecutive rows, in the order of the keys, and `bound_start` is the result. The watches are linked in
+their nodes, `LIT_NODE` is set for the watched literals and is `-1` for the others, and each row of `itrail` gets
+its `ITRAIL_NODE` again, with a binary search. The reduction can run at any level (6.4), so the rows of the trail
+need their nodes. The rebuild also removes the nodes with no watch, and puts the nodes of a bound in consecutive
+rows: after a rebuild, a walk reads memory in order. A new search empties the nodes as it empties the watches today.
+
+**Growth.** `nodes` grows by doubling when it is full, as `watches` does. Memory: 12 bytes for each node, 4 bytes for
+each literal of the store and for each row of `itrail`, and 4 bytes less for each watch.
+
+**The prediction.** The walk keeps only the visits of the literals that become false: 12.5% of the visits on
+atp-stage2 and 6.3% on tdtsp, plus one test for each node that it crosses with no watch. If a visit costs what it
+costs today, the time of a node falls to 0.11 + 0.89 × 0.125 = 0.22 of what it is on atp-stage2 (4.5 times faster),
+and to 0.07 + 0.93 × 0.063 = 0.13 on tdtsp (8 times). If a visit costs two times more, these become 3 times and
+5.5 times. The lookups cost little: in a second count (the same scratch copy, a flag for each literal that had a
+watch since the last reduction), 5.1 M of 473 M moves on atp-stage2 (1.1%) and 0.78 M of 2.2 M moves on tdtsp go to
+a literal with no node, plus two for each new clause: about 0.06 and 0.02 lookups for each bound change, against 328
+and 664 visits today. At the end of the runs, the nodes are fewer than the watches: 45,312 nodes for 164,688 watches
+on atp-stage2, 66,129 for 103,776 on tdtsp.
+
+**What stays for later.** Most of the visits that stay are of clauses that are already true: 11.3% of 12.5% on
+atp-stage2, 6.2% of 6.3% on tdtsp. A blocking literal in each watch would skip them without a read of the clause.
+Add it only if the profile after this step shows that these visits cost much.
+
+**Rejected.**
+
+- **One list for each bound, sorted by value.** The walk stops at the first literal that is not false, but each move
+  of a watch must then find its place in a list of thousands of watches.
+- **A blocking literal only.** It does not remove the visits of step 1, 45% and 67% of the visits.
+- **Move a parked watch to a literal that is not false.** It removes some of the parked visits, at most 42% and 27%,
+  at the cost of a scan of the clause for each one, and none of the visits of step 1.
+- **One node for the two literals of a threshold** (`[x >= t]` and `[x <= t - 1]`, one Boolean variable in Chuffed).
+  It makes fewer nodes when the two sides have watches on the same threshold, but the walk of each side then crosses
+  the nodes of the other side.
+- **A dictionary from values to watch lists.** No dictionary in the jitted code (`write-numba-friendly-python-code`),
+  and a dictionary gives no order, so a walk could not find the values between `old` and `new`.
+
+**Tests.**
+
+- A test on random stores and random trails, with backtracks: after each call of `propagate_clauses`, compare the
+  watches that it visited with those that the walk of 4.4 visits and that are false; check that the list of each
+  bound is in increasing order of the keys, that each watch is in the node of its literal, and that `ITRAIL_NODE` of
+  each row that the walk visited is the last node that is false at the value of the row.
+- A rebuild in the middle of a trail: the same checks after `reduce_clause_store`.
+- The LCG tests at the solver level as they are (the same answers as `BacktrackSolver`, `tsp_find_best`). The order
+  of the visits changes, so the reasons and the learned clauses can change, and the trees can change too: compare
+  the answers, not the node counts.
+
+**Measure.** The choices per second and the conflicts per second on atp-stage2 annotated and tdtsp `-f`; the time to
+the proof on tsp gr17 and gr21; the 16 gate instances at 120 s against gate 4, with the rule of 7.1. Count the visits
+again with the scratch counters: they must fall to the shares above. **Stop rule:** if the choices per second do not
+grow by 2 times on the two instances, profile again before the pull request.
 
 ## Part 5 — Explanations, propagator by propagator
 
@@ -1803,11 +1941,13 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     alternate order): tsp gr17 1,530 to 1,763 ms (15.2%), gr21 2,279 to 2,891 ms (26.9%). A deletion costs about
     2n^2, a rule about n, thus the cost grows with the circuit. The deletion is not frequent on the gate instances,
     so gate 4 does not need a change; a cheaper fallback goes to step 23.
-23. **Do the optional work only if the measurements show the need:** the explanation of `cumulative`
+23. **Index the watches by value** (4.8). The profile after gate 4 puts 89% to 93% of the time of the two lost
+    instances in the walk of 4.4, and only 1.24% and 0.06% of its visits do work. This item is not optional.
+    Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
     pass in the LCG mode (5.2); clause minimization (question 6 of 8.2), the
-    scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).
+    scratch copy of the bounds for the explanations (4.3), and a blocking literal in each watch (4.8).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
     *Done* (2026-12-08, at 6287c186): atp-stage2 and tdtsp, the two LCG arms, 120 s with the harness of the earlier
     gates (`rerun_arm.py`, after a run of 15 s that warms the cache; on mains power, under `caffeinate -i`), then
@@ -1965,7 +2105,7 @@ of `register_propagator`. At these steps, the control is also a regression test:
 | a wrong `explain` function | wrong answers that look correct | brute-force tests for each `explain`; the debug mode; differential tests |
 | naive explanations are too long | the learned clauses prune little; memory grows | exact explanations in the order of Part 5; clause reduction |
 | the cost per node in the LCG mode | fewer nodes per second | the gate of stage 1; Chuffed shows that a node rate close to the current one is enough |
-| watch lists on large domains | a bound of a large-domain variable can have many watches with different values | sort the watches of a bound by value, or keep a blocking value; measure first |
+| watch lists on large domains | a bound of a large-domain variable can have many watches with different values | it happened: 89% to 93% of the time on the two instances that gate 4 loses; one watch list for each value (4.8, step 23) |
 | Numba limits | no dynamic lists in nopython code; no recursion for clause minimization | flat arrays with growth statuses, as today; an explicit stack instead of recursion |
 | scope | LCG touches the loop, the search, the optimization and every propagator | the stages; the fallback explanation keeps every propagator working at every stage, also the six with Tier B state (Part 2) |
 
