@@ -26,6 +26,7 @@ from nucs.constants import (
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK, CHOICEPOINT_WIDTH
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_CHOICEPOINT,
+    ITRAIL_NODE,
     ITRAIL_PREV,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
@@ -58,7 +59,8 @@ class TestImplicationTrail:
         itrail_sz = itrail_push(itrail, itrail_last, itrail_sz, 3, 5, 1, REASON_DECISION, -1, -1, -1)
         itrail_sz = itrail_push(itrail, itrail_last, itrail_sz, 0, 4, 1, REASON_PROPAGATOR, 8, 2, 0)
         itrail_top[0] = itrail_sz
-        assert itrail[:3].tolist() == [
+        # the push does not write ITRAIL_NODE: the walk of the clause propagation writes it
+        assert itrail[:3, :ITRAIL_NODE].tolist() == [
             [0, 2, -1, 0, REASON_PROPAGATOR, 7, 0, 1],
             [3, 5, -1, 1, REASON_DECISION, -1, -1, -1],
             [0, 4, 0, 1, REASON_PROPAGATOR, 8, 2, 0],  # PREV is the first change of the min of x0
@@ -104,7 +106,7 @@ class TestImplicationTrail:
         state = np.array([0, 9, 0, 6, 2], dtype=np.int32)
         itrail_root(state, INITIAL_DOMAINS, itrail, itrail_top, itrail_last)
         assert itrail_top.tolist() == [1]
-        assert itrail[0].tolist() == [3, 6, -1, 0, REASON_ROOT, -1, -1, -1]
+        assert itrail[0, :ITRAIL_NODE].tolist() == [3, 6, -1, 0, REASON_ROOT, -1, -1, -1]
         assert itrail_last.tolist() == [-1, -1, -1, 0]
         choicepoints = np.zeros((4, CHOICEPOINT_WIDTH), dtype=np.int32)
         assert itrail_check(state, INITIAL_DOMAINS, itrail, itrail_top, itrail_last, choicepoints, 0) == ITRAIL_VALID

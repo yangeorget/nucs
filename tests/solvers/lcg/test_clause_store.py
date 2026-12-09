@@ -10,7 +10,10 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+import random
+
 import numpy as np
+import pytest
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_ERROR
 from nucs.examples.all_interval_series.all_interval_series_problem import AllIntervalSeriesProblem
@@ -21,17 +24,23 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.clause_store import (
     CLAUSES_ITRAIL_FULL,
     CLAUSES_PROPAGATED,
+    LIT_NODE,
+    NODE_KEY,
+    NODE_NEXT,
+    NODE_WATCH,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
+    STORE_NODE_NB,
     STORE_UNIT_NB,
-    WATCH_NEXT,
     attach_clause,
+    bound_key,
     propagate_clauses,
     reduce_clause_store,
     store_clause,
     store_unit,
 )
 from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_NODE,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
     ITRAIL_VALUE,
@@ -39,6 +48,7 @@ from nucs.solvers.lcg.implication_trail import (
     REASON_CLAUSE,
     REASON_DECISION,
     REASON_ROOT,
+    itrail_pop,
     itrail_push,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
@@ -160,7 +170,9 @@ class TestClauseStore:
             solver.clause_lits,
             solver.clause_start,
             solver.clause_lbd,
-            solver.watch_head,
+            solver.bound_head,
+            solver.nodes,
+            solver.bound_start,
             solver.watches,
             solver.store_top,
             solver.itrail,
@@ -172,7 +184,7 @@ class TestClauseStore:
         assert solver.store_top[STORE_LIT_NB] == 8
         for clause, (literals, lbd) in enumerate(kept):
             start, end = solver.clause_start[clause], solver.clause_start[clause + 1]
-            assert [tuple(lit) for lit in solver.clause_lits[start:end].tolist()] == literals
+            assert [(lit[0], lit[1]) for lit in solver.clause_lits[start:end].tolist()] == literals
             assert solver.clause_lbd[clause] == lbd
         assert last_row(solver) == (le(5, 3), REASON_CLAUSE, 2)  # the new number of the locked clause
         # two watches for each clause, on its first two literals, and no other watch
@@ -183,6 +195,7 @@ class TestClauseStore:
         for bound in range(12):
             all_watches += watches_of(solver, bound)
         assert sorted(all_watches) == list(range(8))
+        check_nodes(solver)
 
     def test_reduce_clause_store_deletes_the_oldest_clause_among_equal_lbds(self) -> None:
         solver = new_solver(4)
@@ -192,13 +205,69 @@ class TestClauseStore:
             solver.clause_lits,
             solver.clause_start,
             solver.clause_lbd,
-            solver.watch_head,
+            solver.bound_head,
+            solver.nodes,
+            solver.bound_start,
             solver.watches,
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
         )
         assert [watched(solver, clause)[0] for clause in range(2)] == [ge(2, 5), ge(3, 5)]
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_propagate_clauses_against_brute_force(self, seed: int) -> None:
+        # random clauses, then random descents with backtracks and reductions: after each propagation, the domains are
+        # the fixpoint of the clauses, a false watched literal has a true partner, the nodes are sorted and hold each
+        # watch once, and each row keeps the last node of its bound that is false at its value (design 4.8). Domains
+        # of 10 values and clauses of 2 or 3 literals make long node lists and frequent moves
+        rng = random.Random(20261209 + seed)
+        variable_nb = 4
+        solver = new_solver(variable_nb)
+        for _ in range(16):
+            bounds = rng.sample(range(variable_nb << 1), rng.choice((2, 3)))
+            add_clause(solver, [(bound, rng.randint(1, 8)) for bound in bounds], rng.randint(1, 6))
+        assert propagate(solver) == CLAUSES_PROPAGATED
+        saved = [(int(solver.itrail_top[0]), solver.state.copy())]
+        for step in range(40):
+            free = [
+                variable for variable in range(variable_nb) if solver.domains[variable, 0] < solver.domains[variable, 1]
+            ]
+            if not free or (len(saved) > 1 and rng.random() < 0.25):
+                backtrack(solver, saved)
+                continue
+            variable = rng.choice(free)
+            low, high = solver.domains[variable].tolist()
+            side = rng.randint(0, 1)
+            value = rng.randint(low + 1, high) if side == DOMAIN_MIN else rng.randint(low, high - 1)
+            saved.append((int(solver.itrail_top[0]), solver.state.copy()))
+            set_bound(solver, ((variable << 1) | side, value), len(saved) - 1)
+            expected = clause_fixpoint(solver)
+            status = propagate(solver)
+            assert (status >= 0) == (expected is None), f"step {step}: status {status}"
+            if status >= 0:
+                backtrack(solver, saved)
+                continue
+            assert solver.domains.tolist() == expected, f"step {step}"
+            check_watches(solver)
+            check_nodes(solver)
+            check_row_nodes(solver)
+            if step % 7 == 6:
+                reduce_clause_store(
+                    solver.clause_lits,
+                    solver.clause_start,
+                    solver.clause_lbd,
+                    solver.bound_head,
+                    solver.nodes,
+                    solver.bound_start,
+                    solver.watches,
+                    solver.store_top,
+                    solver.itrail,
+                    int(solver.itrail_top[0]),
+                )
+                check_watches(solver)
+                check_nodes(solver)
+                check_row_nodes(solver)
 
     def test_backtrack_moves_the_clause_head_down(self) -> None:
         # the rows that a backtrack writes are new: the clause propagation must visit them, so its head goes down
@@ -300,8 +369,11 @@ def add_clause(solver: LcgSolver, literals: list[tuple[int, int]], lbd: int = 3)
         clause,
         solver.clause_lits,
         solver.clause_start,
-        solver.watch_head,
+        solver.bound_head,
+        solver.nodes,
+        solver.bound_start,
         solver.watches,
+        solver.store_top,
         solver.state,
         solver.utrail_log,
         solver.utrail_top,
@@ -335,8 +407,11 @@ def propagate(solver: LcgSolver, itrail_reserve: int = 0) -> int:
         solver.clause_head,
         solver.clause_lits,
         solver.clause_start,
-        solver.watch_head,
+        solver.bound_head,
+        solver.nodes,
+        solver.bound_start,
         solver.watches,
+        solver.store_top,
         solver.triggered_propagators,
         solver.entailed,
         solver.problem.triggers,
@@ -350,18 +425,113 @@ def propagate(solver: LcgSolver, itrail_reserve: int = 0) -> int:
 
 def watched(solver: LcgSolver, clause: int) -> list[tuple[int, int]]:
     start = solver.clause_start[clause]
-    return [(var_side, value) for var_side, value in solver.clause_lits[start : start + 2].tolist()]
+    return [(lit[0], lit[1]) for lit in solver.clause_lits[start : start + 2].tolist()]
+
+
+def nodes_of(solver: LcgSolver, bound: int) -> list[int]:
+    nodes: list[int] = []
+    node = solver.bound_head[bound]
+    while node >= 0:
+        # a list that the store did not link again can have a cycle: stop with a failure, not a hang
+        assert len(nodes) < solver.store_top[STORE_NODE_NB], f"the nodes of bound {bound} have a cycle"
+        nodes.append(int(node))
+        node = solver.nodes[node, NODE_NEXT]
+    return nodes
 
 
 def watches_of(solver: LcgSolver, bound: int) -> list[int]:
     watches: list[int] = []
-    watch = solver.watch_head[bound]
-    while watch >= 0:
-        # a list that the store did not link again can have a cycle: stop with a failure, not a hang
-        assert len(watches) < len(solver.watches), f"the watches of bound {bound} have a cycle"
-        watches.append(int(watch))
-        watch = solver.watches[watch, WATCH_NEXT]
+    for node in nodes_of(solver, bound):
+        watch = solver.nodes[node, NODE_WATCH]
+        while watch >= 0:
+            assert len(watches) < len(solver.watches), f"the watches of bound {bound} have a cycle"
+            watches.append(int(watch))
+            watch = solver.watches[watch]
     return watches
+
+
+def check_nodes(solver: LcgSolver) -> None:
+    # the nodes of each bound are in the increasing order of their keys, and each watch is in the node of its literal,
+    # once
+    seen: list[int] = []
+    for bound in range(len(solver.bound_head)):
+        keys = [int(solver.nodes[node, NODE_KEY]) for node in nodes_of(solver, bound)]
+        assert keys == sorted(set(keys)), f"the keys of bound {bound} are not increasing: {keys}"
+        for node in nodes_of(solver, bound):
+            watch = solver.nodes[node, NODE_WATCH]
+            while watch >= 0:
+                lit = solver.clause_start[watch >> 1] + (watch & 1)
+                var_side, value = solver.clause_lits[lit, :2].tolist()
+                assert solver.clause_lits[lit, LIT_NODE] == node and var_side ^ 1 == bound
+                assert solver.nodes[node, NODE_KEY] == bound_key(bound & 1, value)
+                seen.append(int(watch))
+                watch = solver.watches[watch]
+    assert sorted(seen) == list(range(2 * solver.store_top[STORE_CLAUSE_NB]))
+
+
+def backtrack(solver: LcgSolver, saved: list[tuple[int, np.ndarray]]) -> None:
+    # back to the state before the last decision of the test, as a backjump of one level
+    itrail_mark, state = saved.pop()
+    itrail_pop(solver.itrail, solver.itrail_top, solver.itrail_last, itrail_mark)
+    solver.state[:] = state
+    solver.clause_head[0] = min(solver.clause_head[0], solver.itrail_top[0])
+
+
+def clauses_of(solver: LcgSolver) -> list[list[tuple[int, int]]]:
+    return [
+        [
+            (lit[0], lit[1])
+            for lit in solver.clause_lits[solver.clause_start[clause] : solver.clause_start[clause + 1]].tolist()
+        ]
+        for clause in range(solver.store_top[STORE_CLAUSE_NB])
+    ]
+
+
+def is_true(domains: list[list[int]], literal: tuple[int, int]) -> bool:
+    var_side, value = literal
+    bounds = domains[var_side >> 1]
+    return bounds[0] >= value if var_side & 1 == DOMAIN_MIN else bounds[1] <= value
+
+
+def is_false(domains: list[list[int]], literal: tuple[int, int]) -> bool:
+    var_side, value = literal
+    bounds = domains[var_side >> 1]
+    return bounds[1] < value if var_side & 1 == DOMAIN_MIN else bounds[0] > value
+
+
+def clause_fixpoint(solver: LcgSolver) -> list[list[int]] | None:
+    # unit propagation by brute force, from the domains before the propagation: None when a clause fails
+    domains = solver.domains.tolist()
+    changed = True
+    while changed:
+        changed = False
+        for clause in clauses_of(solver):
+            free = [literal for literal in clause if not is_false(domains, literal)]
+            if not free:
+                return None
+            if len(free) == 1 and not is_true(domains, free[0]):
+                var_side, value = free[0]
+                domains[var_side >> 1][var_side & 1] = value
+                changed = True
+    return domains
+
+
+def check_watches(solver: LcgSolver) -> None:
+    # after a propagation, a false watched literal has a true partner: no clause can set a literal or fail
+    domains = solver.domains.tolist()
+    for clause in range(solver.store_top[STORE_CLAUSE_NB]):
+        first, second = watched(solver, clause)
+        if is_false(domains, first) or is_false(domains, second):
+            assert is_true(domains, first) or is_true(domains, second), f"clause {clause}"
+
+
+def check_row_nodes(solver: LcgSolver) -> None:
+    # each row that the walk visited keeps the last node of its bound with a key lower than the key of its value
+    for row in range(solver.clause_head[0]):
+        bound, value = solver.itrail[row, ITRAIL_VAR_SIDE], solver.itrail[row, ITRAIL_VALUE]
+        key = bound_key(bound & 1, value)
+        false_nodes = [node for node in nodes_of(solver, bound) if solver.nodes[node, NODE_KEY] < key]
+        assert solver.itrail[row, ITRAIL_NODE] == (false_nodes[-1] if false_nodes else -1), f"row {row}"
 
 
 def last_row(solver: LcgSolver) -> tuple[tuple[int, int], int, int]:

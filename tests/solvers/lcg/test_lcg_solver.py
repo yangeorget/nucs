@@ -39,6 +39,7 @@ from nucs.solvers.choicepoints import (
 )
 from nucs.solvers.lcg import lcg_solver
 from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_NODE,
     REASON_DECISION,
     REASON_PROPAGATOR,
     REASON_ROOT,
@@ -182,7 +183,7 @@ class TestLcgSolver:
         # choice point 0 branches on the decision [x0 <= 0], at row 0; at choice point 1, alldifferent, the propagator
         # 0, then sets [x1 >= 1] in a call that starts at row 1
         assert solver.itrail_top.tolist() == [2]
-        assert solver.itrail[:2].tolist() == [
+        assert solver.itrail[:2, :ITRAIL_NODE].tolist() == [
             [0 << 1 | DOMAIN_MAX, 0, -1, 1, REASON_DECISION, -1, -1, -1],
             [1 << 1 | DOMAIN_MIN, 1, -1, 1, REASON_PROPAGATOR, 0, 1, 1],
         ]
@@ -192,7 +193,7 @@ class TestLcgSolver:
         # the clause sets [x0 >= 1] there, for the rest of the search
         assert solver.choicepoint_top.tolist() == [0]
         assert solver.itrail_top.tolist() == [1]
-        assert solver.itrail[0].tolist() == [0 << 1 | DOMAIN_MIN, 1, -1, 0, REASON_ROOT, -1, -1, -1]
+        assert solver.itrail[0, :ITRAIL_NODE].tolist() == [0 << 1 | DOMAIN_MIN, 1, -1, 0, REASON_ROOT, -1, -1, -1]
         assert solver.itrail_last.tolist() == [0, -1, -1, -1]
 
     # below and at 14, the room of a call on 6 queens: 2 x 6, and the 2 rows of ITRAIL_STEP_ROW_NB
@@ -254,7 +255,7 @@ class TestLcgSolver:
         assert solution.tolist() == [1]
         # x0 = 1 is [x0 <= 1] at choice point 1, then [x0 >= 1] at choice point 2
         assert solver.itrail_top.tolist() == [2]
-        assert solver.itrail[:2].tolist() == [
+        assert solver.itrail[:2, :ITRAIL_NODE].tolist() == [
             [0 << 1 | DOMAIN_MAX, 1, -1, 1, REASON_DECISION, -1, -1, -1],
             [0 << 1 | DOMAIN_MIN, 1, -1, 2, REASON_DECISION, -1, -1, -1],
         ]
@@ -278,7 +279,7 @@ class TestLcgSolver:
         # [x0 <= 2] at choice point 1; alldifferent then sets [x0 <= 1], so [x0 >= 2] is false and opens no choice
         # point; the heuristic then splits [0, 1] at its min: [x0 <= 0] at choice point 2
         assert solver.itrail_top.tolist() == [3]
-        assert solver.itrail[:3].tolist() == [
+        assert solver.itrail[:3, :ITRAIL_NODE].tolist() == [
             [0 << 1 | DOMAIN_MAX, 2, -1, 1, REASON_DECISION, -1, -1, -1],
             [0 << 1 | DOMAIN_MAX, 1, 0, 1, REASON_PROPAGATOR, 0, 1, 0],
             [0 << 1 | DOMAIN_MAX, 0, 1, 2, REASON_DECISION, -1, -1, -1],

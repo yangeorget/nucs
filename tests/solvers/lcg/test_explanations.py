@@ -51,6 +51,7 @@ from nucs.solvers.lcg.explanations import (
     first_copies,
 )
 from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_NODE,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_VAR_IDX,
     ITRAIL_VAR_SIDE,
@@ -232,7 +233,8 @@ class TestExplanations:
         solver = LcgSolver(count_with_its_count_in_the_list(), debug=True)
         _, solution = solver._run_search_loop()
         assert solution is not None and solution.tolist() == [1, 2, 1]
-        rows = solver.itrail[: solver.itrail_top[0]].tolist()
+        # the columns of the reason: the node of the clause propagation is not part of it
+        rows = solver.itrail[: solver.itrail_top[0], :ITRAIL_NODE].tolist()
         # [x1 >= 1] at the root, by the propagator 0, in a call that starts at row 0, through the copy at index 3
         assert [(1 << 1) | DOMAIN_MIN, 1, -1, 0, REASON_PROPAGATOR, 0, 0, 3] in rows
 
