@@ -4,7 +4,8 @@
 > step 21 and step 22 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate
 > instances.
 > Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
-> (step 16), and stage 3 starts. Gate 3 passes (step 20).
+> (step 16), and stage 3 starts. Gate 3 passes (step 20). Gate 4 passes against LCG before stage 4, and the memory
+> stays bounded; against `BacktrackSolver` it is 2 / 0 / 2 (step 24).
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -1792,10 +1793,44 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     deletion has a cost there. Before gate 4, count the explanations by deletion against those by the rules on
     atp-stage2 and tsp, and measure their time. If the deletion is frequent and slow, use the one-pass option of 5.2
     in the LCG mode.
+    *The count* (2026-12-08, at 6287c186, in a scratch copy where extra parameters of `circuit_chains` count the
+    explanations; their sum is `LCG_PROPAGATOR_EXPLANATION_NB_CIRCUIT_CHAINS`). On atp-stage2 (120 s), the two
+    circuits have 9 nodes: the deletion explains 35 of 1,956 literals and failures annotated (1.8%), and 590 of 73,893
+    with `-f` (0.8%); its propagator calls are 0.02% of all the calls. Thus the deletion does not cause the 0.63x
+    conflicts per second of `-f`: the tree does. On tsp gr17, the deletion explains 11,549 of 140,659 (8.2%), with
+    392,666 propagator calls, 1.9 times the calls of `circuit_chains` in the search. *Its time*, by the probe by
+    duplication of `design/benchmarking.md` (the deletion run two times; the same tree in the 16 runs, median of 4 in
+    alternate order): tsp gr17 1,530 to 1,763 ms (15.2%), gr21 2,279 to 2,891 ms (26.9%). A deletion costs about
+    2n^2, a rule about n, thus the cost grows with the circuit. The deletion is not frequent on the gate instances,
+    so gate 4 does not need a change; a cheaper fallback goes to step 23.
 23. **Do the optional work only if the measurements show the need:** the explanation of `cumulative`
-    ([schutt-cumulative], moved from step 22), clause minimization (question 6 of 8.2), the
+    ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
+    15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
+    pass in the LCG mode (5.2); clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3), and the sorted watches for large domains (8.1).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
+    *Done* (2026-12-08, at 6287c186): atp-stage2 and tdtsp, the two LCG arms, 120 s with the harness of the earlier
+    gates (`rerun_arm.py`, after a run of 15 s that warms the cache; on mains power, under `caffeinate -i`), then
+    600 s with `fzn-nucs` on the FlatZinc files and the RSS read every 10 s. The files are
+    `results_medium_nucs_6287c186_gate4_{lcg,flcg}.csv` and `stats_medium_nucs_6287c186_gate4_{lcg,flcg}.json`.
+    "No loss" does not name its reference, thus the gate gives both, written before the run:
+
+    | | atp-stage2 annotated | atp-stage2 `-f` | tdtsp annotated | tdtsp `-f` |
+    |---|---|---|---|---|
+    | LCG now | 7,985,080 | 8,061,959 | the optimum in 5.2 s | 12,565 |
+    | LCG before stage 4 (gates 2, 3) | 7,985,080: tie | 8,092,491: win | the optimum in 4.6 s: tie | 12,565: tie |
+    | `BacktrackSolver` (gate 1) | the optimum in 53 s: loss | 8,066,620: win | the optimum in 11 s: win | the optimum in 85 s: loss |
+
+    *Against LCG before stage 4:* **pass**, with no loss and one win (atp-stage2 `-f`, from step 22). *Against
+    `BacktrackSolver`:* 2 / 0 / 2. Stage 4 causes neither loss: LCG did not prove atp-stage2 in 120 s at gate 2
+    either, and the loss on tdtsp `-f` comes from the activities of stage 3 (step 19). In 600 s, LCG proves the
+    optimum of atp-stage2 annotated in about 480 s, its first proof of this instance.
+    *Memory:* **bounded**. The RSS of the four long runs: atp-stage2 annotated 76 to 172 MB, lower after the first
+    reductions (2.55M conflicts, 124 reductions, 2.37M clauses deleted, then the proof); atp-stage2 `-f` 202 to 219
+    MB, in two steps when an array grows, flat between them (2.30M conflicts, 117 reductions); tdtsp `-f` 151 to 155
+    MB (574k conflicts, 55 reductions); tdtsp annotated proves in 5 s.
+    *For step 26:* `-f` in the LCG mode loses tdtsp to `BacktrackSolver` `-f` (no proof in 120 s against 85 s, and
+    12,565 against 9,048), as gate 3 found. Making LCG the default of `-f` loses this instance.
 
 #### Phase 6 — Release (stage 5)
 
