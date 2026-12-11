@@ -22,7 +22,8 @@ A row means "the literal (VAR_SIDE, VALUE) became true here". The rows of one bo
 itrail_last holds the last row of each chain, -1 when the bound has its root value. Each row also has a jump down its
 chain (ITRAIL_JUMP), skew-binary as in Myers (1983), and the number of steps that the jump crosses (ITRAIL_SPAN). The
 value of a bound only gets weaker down its chain, and the row number lower: a search for the end of a segment where a
-test holds can then jump, in O(log n) steps on a chain of n rows (design/proposals/lcg.md, 4.9).
+test holds can then jump, in O(log n) steps on a chain of n rows (first_row and bound_at, design/proposals/lcg.md,
+4.9).
 
 The choice point of a row is choicepoint_top[0] when the row is written: in the terms of the conflict analysis, its
 decision level. When choice point c branches, the solver writes the size of the implication trail in its column

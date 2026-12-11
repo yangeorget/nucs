@@ -10,6 +10,7 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+import random
 from collections.abc import Callable
 
 import numpy as np
@@ -52,14 +53,17 @@ from nucs.solvers.lcg.explanations import (
 )
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_NODE,
+    ITRAIL_PREV,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_VAR_IDX,
+    ITRAIL_VALUE,
     ITRAIL_VAR_SIDE,
     ITRAIL_WIDTH,
     REASON_PROPAGATOR,
     itrail_push,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
+from tests.solvers.lcg.test_implication_trail import random_trails
 
 
 @njit(cache=True)
@@ -127,6 +131,21 @@ class TestExplanations:
         for row_var_side, value in [(0, 2), (3, 7), (0, 4), (0, 5)]:
             itrail_sz = itrail_push(itrail, itrail_last, itrail_sz, row_var_side, value, 0, REASON_PROPAGATOR, 0, 0, 0)
         assert bound_at(itrail, itrail_last, initial_domains, var_side, pos) == expected
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_bound_at_against_the_linear_walk(self, seed: int) -> None:
+        # the search jumps over the rows at or above pos: it must give the value of the walk down the chain
+        rng = random.Random(20261211 + seed)
+        for itrail, itrail_top, itrail_last, initial_domains in random_trails(rng):
+            for var_side in range(4):
+                for pos in rng.sample(range(int(itrail_top[0]) + 1), min(60, int(itrail_top[0]) + 1)):
+                    row = itrail_last[var_side]
+                    while row >= pos:
+                        row = itrail[row, ITRAIL_PREV]
+                    expected = itrail[row, ITRAIL_VALUE] if row >= 0 else initial_domains[var_side >> 1, var_side & 1]
+                    assert bound_at(itrail, itrail_last, initial_domains, var_side, pos) == expected, (
+                        f"{var_side} {pos}"
+                    )
 
     def test_explanation_literals_maps_the_variables_and_drops_the_root_literals(self) -> None:
         initial_domains = np.array([[0, 9]] * 6, dtype=np.int32)

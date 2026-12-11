@@ -51,6 +51,7 @@ from nucs.propagators.explanations import EXPLAIN_WIDTH
 from nucs.solvers.lcg.explanations import explain_propagator, explanation_literals, prop_variable_range
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_CHOICEPOINT,
+    ITRAIL_JUMP,
     ITRAIL_PREV,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
@@ -157,8 +158,10 @@ def first_row(itrail: NDArray, itrail_last: NDArray, var_side: int, value: int) 
     """
     Returns the first row of the chain of a bound that makes a literal true.
 
-    The chain goes down from the last row of the bound, and the bound only gets tighter along the path. Thus the walk
-    stops at the first row whose value does not make the literal true, and the row above it is the answer.
+    The chain goes down from the last row of the bound, and the bound only gets tighter along the path. Thus the rows
+    that make the literal true are a segment at the top of the chain, and the answer is the lowest row of the segment.
+    The search jumps over the segment (ITRAIL_JUMP) when the target of the jump is still in it: its cost is O(log n) for
+    a segment of n rows (design/proposals/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -177,7 +180,12 @@ def first_row(itrail: NDArray, itrail_last: NDArray, var_side: int, value: int) 
     row = itrail_last[var_side]
     while row >= 0 and not is_stronger(var_side, value, itrail[row, ITRAIL_VALUE]):
         found = row
-        row = itrail[row, ITRAIL_PREV]
+        jump = itrail[row, ITRAIL_JUMP]
+        # the rows between a row and its jump are in the segment when the jump is
+        if jump >= 0 and not is_stronger(var_side, value, itrail[jump, ITRAIL_VALUE]):
+            row = jump
+        else:
+            row = itrail[row, ITRAIL_PREV]
     return found
 
 
