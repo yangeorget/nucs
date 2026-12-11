@@ -2086,6 +2086,27 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     (atp-stage2, community-detection 456,448 against 368,143, the proofs of multiple-constant-multiplication in 36 s
     against 57 s and nonogram, nside, saeling) come from the same cause. The order of the visits changes the reasons,
     so the learned clauses, so the activities, and the free search with restarts amplifies each change.
+    *The search of 4.9 done* (2026-12-11, at d5971f89): as 4.9 gives, in two commits, so that the cost of the push
+    has its own measurement. The push alone (601adb59, nothing reads the columns, the same counters): 1% to 2% slower
+    (tdtsp `-f` 2.3% fewer choices in 120 s, tsp gr17 and gr21 1.3% and 0.9%; atp-stage2 within the noise of the
+    order of the runs). The debug replay checks the jump and the span of each row. New tests: the jumps cross exactly
+    their spans along random pushes and pops, and `first_row` and `bound_at` give the answers of the linear walks; each
+    fails on a broken version (a blind jump, a jump below `pos`, a wrong span, no skew-binary jump). Against `lcg`
+    (944d16eb), two runs in alternate order, **the same counters** on atp-stage2 and on tsp:
+
+    | | before | after | ratio | prediction |
+    |---|---|---|---|---|
+    | atp-stage2 annotated (wall time to the proof) | 89.0, 92.1 s | 80.8, 82.4 s | 1.11× | 1.1× |
+    | tdtsp `-f` (choices in 120 s) | 991k, 979k | 2,304k, 2,278k | 2.33× | 3.3× |
+    | tsp gr17, gr21 (wall time to the proof) | 1.53-1.66 s, 2.23-2.24 s | 1.56-1.59 s, 2.26-2.27 s | about 1.01, 1.013 | 1 |
+
+    The stop rule passes: tdtsp more than 2 times faster, and no loss of more than 5%. tdtsp is under the prediction.
+    The cause is not the search: a profile of tdtsp `-f` at d5971f89 puts `first_row` at 2.9% of the time (75% before)
+    and `bound_at` at 0.3%. A probable cause is that the 2.3 times more choices of a run of 120 s reach a later part of
+    the same tree, where a choice costs more. The rest of the time is now: the loop of `lcg_algorithm`, with no line
+    in the debug information, 36%; `element_eq` and `element_l_eq` about 23%; the walk of 4.8 about 11%, mostly the
+    test of the other watched literal, which a blocking literal removes (4.8); the `min` and `max` of Numba about 6%;
+    the reference counts about 6%.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
