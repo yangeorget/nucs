@@ -6,7 +6,8 @@
 > Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
 > (step 16), and stage 3 starts. Gate 3 passes (step 20). Gate 4 passes against LCG before stage 4, and the memory
 > stays bounded; against `BacktrackSolver` it is 2 / 0 / 2 (step 24). The cause of the two losses is the walk of the
-> watch lists, and 4.8 gives the design that step 23 builds.
+> watch lists, and 4.8 gives the design that step 23 builds. Step 23 built it (3.2 and 2.8 times more choices per
+> second on the two instances); the next item of step 23 is the search of 4.9.
 
 This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
 classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
@@ -797,6 +798,110 @@ Add it only if the profile after this step shows that these visits cost much.
 the proof on tsp gr17 and gr21; the 16 gate instances at 120 s against gate 4, with the rule of 7.1. Count the visits
 again with the scratch counters: they must fall to the shares above. **Stop rule:** if the choices per second do not
 grow by 2 times on the two instances, profile again before the pull request.
+
+### 4.9 A search in O(log n) on the chain of a bound (step 23)
+
+This section is a design: step 23 builds it after 4.8.
+
+**Why.** After 4.8, a profile of tdtsp `-f` puts about 75% of the time in `first_row` (`conflict_analysis.py`). It
+finds the row that made a literal true by a walk down the chain of its bound (`PREV`, 3.3), from the last row. A count
+of these walks, in 120 s (2026-12-11, a scratch copy of ea576eb5 with counters):
+
+| `first_row` | atp-stage2 annotated | tdtsp `-f` |
+|---|---|---|
+| calls from `mark_literal` (each literal of each explanation) | 112 M | 241 M |
+| steps for each call, mean | 20 | 90 |
+| calls of one step | 73% | 41% |
+| calls of 128 steps or more | 5% | 16% |
+| steps on the rows at or above `pos` (written after the explained call) | 90% | 80% |
+| calls from `attach_clause`; steps for each call | 24 M; 4 | 9 M; 16.5 |
+
+Almost all the steps come from a few long walks. The literal is true on a segment of the chain that starts at the last
+row, because the bound only gets tighter along the path; `first_row` gives the oldest row of this segment, and the
+walk crosses all the segment. The answer does not depend on `pos`: the 80% to 90% of the steps above `pos` are rows
+of the segment, and a start at `pos` would not remove them. On atp-stage2, `first_row` is about 13% of the time.
+
+`bound_at` (`explanations.py`) walks the same chains: it gives the value of a bound at `pos` by a walk down to the
+first row below `pos`. It is 1.7% of the time on tdtsp and 2.8% on atp-stage2.
+
+**The principle.** Each row gets a second pointer down its chain, a *jump*, as in the skew-binary random-access lists
+of [myers1983]. Along a chain, the value of the bound gets weaker and the row number gets lower at each step down, so
+"the literal is true at this row" and "this row is at or above `pos`" are each true on a segment that starts at the
+last row. A search for the end of such a segment jumps when the target of the jump is still in the segment, and else
+goes down one row: this takes O(log n) steps on a chain of n rows.
+
+**Columns.** Two new columns of `itrail`:
+
+| column | holds |
+|---|---|
+| `ITRAIL_JUMP` | a row lower on the chain of the same bound, `-1` past the first row of the chain |
+| `ITRAIL_SPAN` | the number of steps down the chain that the jump crosses |
+
+**The push.** For a new row of a bound whose last row is `p` (its `PREV`):
+
+1. When `p` is `-1`, the jump is `-1` and the span is 1.
+2. Else, with `j` the jump of `p`: when `j` is not `-1` and the spans of `p` and `j` are equal, the jump is the jump
+   of `j`, and the span is `1 + span(p) + span(j)`.
+3. Else, the jump is `p`, and the span is 1.
+
+This is the rule of [myers1983], with the spans in place of the depths: a push reads two rows, `p` and `j`, and needs
+no column for the depth. The jumps then cover the chain as the digits of a skew-binary number. A simulation of the
+rule (2026-12-11, chains of up to 100,000 rows) gives the same answers as the linear walk, and a search across a
+segment of `s` rows takes at most `3 log2(s) + 2` steps, and less than `2 log2(s) + 2` on average.
+
+**The search.** With "true" for the test of the segment (the literal is true at the value of the row, or the row is at
+or above `pos`):
+
+```
+found = -1
+row = itrail_last[var_side]
+while row >= 0 and true(row):
+    found = row
+    jump = itrail[row, ITRAIL_JUMP]
+    row = jump if jump >= 0 and true(jump) else itrail[row, ITRAIL_PREV]
+```
+
+The rows between a row and its jump are all in the segment when the jump is, so the search can cross them. `first_row`
+returns `found`. `bound_at` uses the test "at or above `pos`", then reads the value of the row below `found`.
+
+**No other work.** `itrail_push` writes the two columns; all the rows of the LCG mode go through it. A backtrack pops
+rows, and the rows that stay keep their jumps, which point lower: there is nothing to undo. The reduction does not
+move rows. The trail grows by doubling, which copies the columns.
+
+**The cost of a push.** The push reads the row `p` and the row `j`. On tdtsp, where the chains are long, `p` is often
+a recent row, but `j` can be far, and a read of `j` can miss the cache at each bound change. This is the first
+measurement of the build: a probe by duplication of the push (`design/benchmarking.md`) on atp-stage2, where the
+search gains less.
+
+**The prediction.** A call of `s` steps takes about `min(s, 2 log2(s) + 2)` steps. From the histograms of the count:
+2.3 G steps to about 0.3 G on atp-stage2 (8 times fewer), 21.6 G to about 1.3 G on tdtsp (16 times fewer). If a step
+costs what it costs today, the time falls to about 0.25 + 0.75 / 16 = 0.30 of what it is on tdtsp (3.3 times faster)
+and to about 0.87 + 0.13 / 8 = 0.89 on atp-stage2 (1.1 times), less the cost of the push.
+
+**Rejected.**
+
+- **A start at `pos`.** The answer does not depend on `pos` (above), and the rows at or above `pos` are in the
+  segment: a start at `pos` would still need a search to find the row below `pos`.
+- **A cache for each analysis**, with the last answer of each bound. It helps only when the analysis asks about the
+  same bound again, which the count did not measure, and not `attach_clause` or `bound_at`.
+- **An array of the history of each bound.** A bisection on it would be O(log n) too, but each bound would need its
+  own array that grows, and each backtrack would have to cut each array that it changes.
+- **Boolean variables for the literals** (Chuffed). The row of a literal is then where its Boolean variable is set, in
+  O(1). This is a change of the design of 3.2, for one function.
+
+**Tests.**
+
+- A test on random chains, with pushes and pops: after each change, the jump and the span of each row agree with the
+  rule above, and the span of each row is the difference of the depths on the chain.
+- The searches against the linear walks, for random literals and random `pos`: `first_row` and `bound_at` give the same
+  rows and values.
+- The LCG tests at the solver level as they are. The search gives the same rows as the walk, so the trees must not
+  change: compare the counters on the examples, with the same tree (`SOLVER_CHOICE_NB` and the calls of each
+  propagator).
+
+**Measure.** The same trees, so the A/B of `scripts/ab_benchmark.py` applies to the examples, and two runs in
+alternate order on atp-stage2 annotated and tdtsp `-f` (the counters must be the same as before). **Stop rule:** tdtsp
+2 times faster, and no loss of more than 5% on atp-stage2 or on tsp gr17, where the chains are short.
 
 ## Part 5 — Explanations, propagator by propagator
 
@@ -1963,8 +2068,11 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     tdtsp under it (5.5× to 8×). A new profile of tdtsp `-f` gives the cause: the walk of the watches takes less than
     0.5% of the time, and `first_row` takes about 75%. It finds the row where a literal became true by a walk down the
     `PREV` chain of its bound (3.3), for each literal that the analysis marks and that `attach_clause` ranks, and on
-    tdtsp the time variables change in many small steps along one path. This is the next item: count the length of
-    these walks, then a search in O(log n) on the chain (a jump pointer in each row).
+    tdtsp the time variables change in many small steps along one path. This is the next item: a search in O(log n)
+    on the chain, with a jump pointer in each row (4.9, with the count of the walks). On atp-stage2, a profile at
+    ea576eb5 spreads the time: `disjunctive` about 26%, the loop about 23%, `first_row` about 13%, the walk of 4.8
+    about 11%, mostly on clauses that are already true (the blocking literal of 4.8 is for these), and the reference
+    counts of the code outside the loop about 10%.
     *The gate instances* (16, 120 s, `rerun_arm.py` after a run of 15 s that warms the cache, on mains power, under
     `caffeinate -i`; `results_medium_nucs_4cd5174b_step23_{lcg,flcg}.csv`). Annotated: 10 / 6 / 0 against gate 2
     (`618248c2`) and 1 / 1 / 0 against gate 4. `-f`: 6 / 4 / 6 against gate 3 (`aeaea554`), 1 / 1 / 0 against gate 4.
@@ -2251,6 +2359,11 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
 - [Audemard, Simon, *Predicting Learnt Clauses Quality in Modern SAT Solvers*, IJCAI 2009][glucose] (free): the LBD
   and the clause reduction of Glucose.
 
+### Data structures
+
+- [Myers, *An applicative random-access stack*, Information Processing Letters 17(5), 1983][myers1983]: the
+  skew-binary jump pointers of 4.9, with a search in O(log n) on a linked list.
+
 ### Solver code
 
 - [Chuffed][chuffed]: the reference LCG solver, in C++, MIT license. Read it for the details that the papers leave out.
@@ -2302,6 +2415,7 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
 [feydy2009]: https://doi.org/10.1007/978-3-642-04244-7_29
 [stuckey-cpaior2010]: https://doi.org/10.1007/978-3-642-13520-0_3
 [chu-thesis]: https://hdl.handle.net/11343/36679
+[myers1983]: https://doi.org/10.1016/0020-0190(83)90106-0
 [lecoutre-jsat]: https://doi.org/10.3233/SAT190009
 [lecoutre-ijcai]: https://www.cril.univ-artois.fr/~sais/papers/IJCAI2007NRR.pdf
 [achterberg]: https://doi.org/10.1016/j.disopt.2006.10.006
