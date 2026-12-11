@@ -2114,14 +2114,26 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     and `rebuild_nodes` wrote it), not any literal of the clause as in MiniSat, so the trees did not change. Against
     `lcg` (62974d47), two runs in alternate order, the same counters: atp-stage2 annotated 0.92× (82.0, 82.4 s to the
     proof, then 90.2, 88.1 s), tdtsp `-f` 0.95×, tsp gr17 and gr21 0.99×; the prediction was 1.03× to 1.06×. Two
-    profiles of atp-stage2 give the cause. To read them, each module that the loop inlines was padded with 10,000 × k
-    lines of comments: an inlined line keeps the name of the file of the caller, so `lcg_algorithm.py:459` could be
-    the walk or the write-back, and the padding makes the line number tell the module. The walk was 11.9% of the time,
-    as 4.8 said, but its test of the other watched literal was only 3.8%: the reads of `clause_start` and
-    `clause_lits` were mostly in the cache. With the copy, the test took 4.4%, and the loop over the nodes and their
-    watches went from about 1.5% to 5.8%: a watch row of 12 bytes in place of 4 makes `watches` three times larger,
-    and the chase of `NEXT` misses the cache more often. A copy in an array of its own could save at most the 3.8% of
-    the test, less than the 5% that a measurement can show (`design/benchmarking.md`): it is not worth a build.
+    profiles of atp-stage2, read with each module that the loop inlines padded with 10,000 × k lines of comments (an
+    inlined line keeps the name of the file of the caller, so `lcg_algorithm.py:459` could be the walk or the
+    write-back; the padding makes the line number tell the module), and each sample given the last line that
+    `llvm-objdump -l` prints before its instruction (see *Correction* below): the walk of the clauses is 27.6% of the
+    time, and its test of the other watched literal 11.2%. With the copy, this test takes 13.8% of the time of the
+    base, more than the read of the clause; the share of `lcg_algorithm` stays at 38.9% of a run that is 8% longer, so
+    the loss is spread over all the run. A probable cause, not proven: a watch row of 12 bytes in place of 4 makes
+    `watches` three times larger, and the larger working set costs everywhere. A copy in an array of its own keeps
+    `NEXT` at 4 bytes, but it is not a sure gain: a test through a copy was slower here than a test through the clause.
+
+    *Correction* (2026-12-11). The shares of the time by source line in the records of step 23 used
+    `llvm-dwarfdump --lookup`, which gives line 0 for most of the instructions of the walk of the clauses inlined in
+    `lcg_algorithm`. A sample is now given the last line that `llvm-objdump -l` prints before its instruction. At
+    14c26bbe, the walk of the clauses (4.4, 4.8) is 40.3% of the time of tdtsp `-f` and 28.4% of atp-stage2: the test
+    of the other watched literal 21.4% and 11.7%, `while watch >= 0` 8.4% and 4.8%, the loop over the nodes 5.0% and
+    3.8%; the walk of the triggers (`update_propagators`) 7.1% and 2.8%; the lines of `lcg_algorithm` itself 1.2% and
+    2.5%. This replaces "the walk of 4.8 about 11%" and "the loop of `lcg_algorithm` with no line, 36%" above: most of
+    that 36% is the walk. The first version of the record of the blocking literal, with the same method, gave its
+    test 3.8% and a loop that went from 1.5% to 5.8%; both were wrong. The measurements (the ratios of the A/B runs)
+    do not change.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
