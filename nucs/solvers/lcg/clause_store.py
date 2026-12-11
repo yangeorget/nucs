@@ -36,11 +36,12 @@ A node is made when a literal gets its first watch and its value has no node: a 
 last rebuild sorted (bound_start), then a walk over the nodes made since. The literal keeps its node (LIT_NODE), so a
 literal looks for its node once. The reduction rebuilds the nodes of the watched literals.
 
-The store deletes clauses to stay small (design/proposals/lcg.md, 6.4): after a number of conflicts that grows at each
-reduction, reduce_clause_store deletes half of the clauses that it can delete, those with the highest LBD first. It
-keeps a clause that is the reason of a row of the implication trail, and a clause with an LBD of at most
-REDUCTION_GLUE_LBD, the clauses of the nogoods of the decisions included (KEPT_CLAUSE_LBD). It then moves the other
-clauses down, gives the rows of the implication trail the new numbers of their clauses, and rebuilds the nodes.
+The store deletes clauses to stay small (design/proposals/lcg.md, 6.4, "By use"): the walk marks each clause that
+sets a literal or fails (clause_used), and after a number of conflicts that grows at each reduction,
+reduce_clause_store deletes clauses, those with no mark first. It keeps a clause that is the reason of a row of the
+implication trail, a clause of a nogood of the decisions (KEPT_CLAUSE_LBD), and a clause with an LBD of at most
+REDUCTION_GLUE_LBD that has a mark. It then moves the other clauses down, gives the rows of the implication trail the
+new numbers of their clauses, rebuilds the nodes, and clears the marks.
 
 A learned clause with one literal has no second watch, and nothing would wake it. It asserts at level 0, where no
 backjump undoes it, but a return to the root (a restart, OPTIM_RESET) undoes it too. Thus the store keeps such a clause
@@ -90,13 +91,20 @@ STORE_LIT_NB = 1  # the number of literals of these clauses
 STORE_UNIT_NB = 2  # the number of clauses with one literal, in unit_lits
 STORE_REDUCTION_CONFLICT_NB = 3  # the number of conflicts (STATS_LCG_IDX_CONFLICT_NB) at which the next reduction runs
 STORE_NODE_NB = 4  # the number of nodes in use
-STORE_WIDTH = 5
+STORE_REDUCED_CLAUSE_NB = 5  # the number of clauses after the last reduction: the clauses after them are new
+STORE_WIDTH = 6
 
 # The reductions of the store, as in Glucose: the first one after REDUCTION_FIRST conflicts, and each next one after
 # REDUCTION_INCREMENT conflicts more than the interval before it.
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
-REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is never deleted
+REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is kept while the walk marks it
+
+# The variants of the reduction (design/proposals/lcg.md, 6.4): the candidates are the clauses that are not kept, the
+# clauses with no mark first, then the highest LBD first, then the oldest first.
+REDUCTION_HALF = 0  # delete the first half of the candidates
+REDUCTION_UNUSED = 1  # delete each candidate with no mark, except the clauses learned since the last reduction
+REDUCTION_POLICY = REDUCTION_HALF  # the variant of LcgSolver
 # the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: it is at most
 # REDUCTION_GLUE_LBD, so the reduction never deletes the clause
 KEPT_CLAUSE_LBD = 0
@@ -361,6 +369,7 @@ def propagate_clauses(
     clause_head: NDArray,
     clause_lits: NDArray,
     clause_start: NDArray,
+    clause_used: NDArray,
     bound_head: NDArray,
     nodes: NDArray,
     bound_start: NDArray,
@@ -380,8 +389,8 @@ def propagate_clauses(
     the nodes that the row makes false: those with a key lower than the key of the new value. Each watch of these nodes
     is false: if the other watched literal is true, the clause holds; else the watch moves to a literal of the clause
     that is not false; else, if the other watched literal is false, the clause fails; else the other watched literal
-    must be true, and the propagation sets it, with REASON_CLAUSE. At the end of the walk, the row keeps its last false
-    node.
+    must be true, and the propagation sets it, with REASON_CLAUSE. A clause that sets a literal or fails gets its mark
+    of use (clause_used). At the end of the walk, the row keeps its last false node.
 
     The propagation stops at a failed clause, or when the implication trail has no room for one more row beside the
     reserve; the head then stays at the row that it visits, and the next call visits this row again, from its start. A
@@ -413,6 +422,8 @@ def propagate_clauses(
     :type clause_lits: NDArray
     :param clause_start: the first literal of each clause, and the number of literals after the last clause
     :type clause_start: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
     :param nodes: the nodes, in the NODE_* columns
@@ -478,11 +489,13 @@ def propagate_clauses(
                     watch = next_watch
                     continue
                 if lit_is_false(state, clause_lits[other, LIT_VAR_SIDE], clause_lits[other, LIT_VALUE]):
+                    clause_used[clause] = 1
                     clause_head[0] = row
                     return clause, utrail_sz, itrail_sz
                 if itrail_sz + 1 + itrail_reserve > len(itrail):
                     clause_head[0] = row
                     return CLAUSES_ITRAIL_FULL, utrail_sz, itrail_sz
+                clause_used[clause] = 1
                 _, utrail_sz, itrail_sz = assert_literal(
                     state,
                     utrail_log,
@@ -518,6 +531,7 @@ def store_clause(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
+    clause_used: NDArray,
     store_top: NDArray,
     learned: NDArray,
     lit_nb: int,
@@ -535,6 +549,8 @@ def store_clause(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each clause, KEPT_CLAUSE_LBD for a clause that the reduction must keep
     :type clause_lbd: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param store_top: the numbers of clauses, of literals, of unit clauses and of nodes, and the conflicts of the next
                       reduction, in the STORE_* cells
     :type store_top: NDArray
@@ -554,6 +570,7 @@ def store_clause(
     clause_lits[start : start + lit_nb, LIT_NODE] = -1
     clause_start[clause + 1] = start + lit_nb
     clause_lbd[clause] = lbd
+    clause_used[clause] = 0  # the assertion at the backjump is not a use: each new clause sets its literal once
     store_top[STORE_CLAUSE_NB] = clause + 1
     store_top[STORE_LIT_NB] = start + lit_nb
     return clause
@@ -867,6 +884,7 @@ def reduce_clause_store(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
+    clause_used: NDArray,
     bound_head: NDArray,
     nodes: NDArray,
     bound_start: NDArray,
@@ -874,11 +892,16 @@ def reduce_clause_store(
     store_top: NDArray,
     itrail: NDArray,
     itrail_sz: int,
+    policy: int,
 ) -> int:
     """
-    Deletes half of the clauses that the store can delete, those with the highest LBD first, and the oldest first
-    among those with the same LBD. A clause that is the reason of a row of the implication trail is locked: the
-    conflict analysis can still read it. A clause with an LBD of at most REDUCTION_GLUE_LBD is kept too.
+    Deletes clauses that the store can delete, by use (design/proposals/lcg.md, 6.4, "By use"). A clause that is the
+    reason of a row of the implication trail is locked: the conflict analysis can still read it. A clause of a nogood
+    of the decisions (KEPT_CLAUSE_LBD) is kept, and so is a clause with an LBD of at most REDUCTION_GLUE_LBD that has a
+    mark of use. The others are candidates, in this order: the clauses with no mark first, then the highest LBD first,
+    then the oldest first. REDUCTION_HALF deletes the first half of the candidates; REDUCTION_UNUSED deletes each
+    candidate with no mark, except the clauses learned since the last reduction, which have not had a full window.
+    After the reduction, the marks are cleared.
 
     The other clauses move down, in the same order, with their literals in the same order: the two watched literals
     stay at the first two positions. The rows with REASON_CLAUSE get the new numbers of their clauses, and the nodes
@@ -893,6 +916,8 @@ def reduce_clause_store(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each clause
     :type clause_lbd: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
     :param nodes: the nodes, in the NODE_* columns
@@ -909,6 +934,9 @@ def reduce_clause_store(
     :param itrail_sz: the number of rows in use
     :type itrail_sz: int
 
+    :param policy: REDUCTION_HALF or REDUCTION_UNUSED
+    :type policy: int
+
     :return: the number of deleted clauses
     :rtype: int
     """
@@ -918,9 +946,14 @@ def reduce_clause_store(
         if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
             kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: not a candidate, and kept below
     lbds = clause_lbd[:clause_nb]
-    candidates = np.nonzero(kept & (lbds > REDUCTION_GLUE_LBD))[0]
-    # a stable sort keeps the oldest clause first among those with the same LBD
-    deleted = candidates[np.argsort(-lbds[candidates], kind="mergesort")[: len(candidates) >> 1]]
+    used = clause_used[:clause_nb] != 0
+    candidates = np.nonzero(kept & (lbds > KEPT_CLAUSE_LBD) & np.logical_not(used & (lbds <= REDUCTION_GLUE_LBD)))[0]
+    if policy == REDUCTION_UNUSED:
+        deleted = candidates[np.logical_not(used[candidates]) & (candidates < store_top[STORE_REDUCED_CLAUSE_NB])]
+    else:
+        # the clauses with no mark first, then the highest LBD: a stable sort keeps the oldest first among equals
+        order_keys = used[candidates].astype(np.int64) * (np.int64(1) << 32) - lbds[candidates]
+        deleted = candidates[np.argsort(order_keys, kind="mergesort")[: len(candidates) >> 1]]
     kept[:] = True
     kept[deleted] = False
     new_clauses = np.full(clause_nb, -1, dtype=np.int64)
@@ -938,10 +971,12 @@ def reduce_clause_store(
             # clause_sz + 1 <= clause + 1: the cell of the next clause is still read after this write
             clause_start[clause_sz + 1] = lit_nb
             clause_lbd[clause_sz] = clause_lbd[clause]
+            clause_used[clause_sz] = 0  # a new window starts for each clause that the reduction keeps
             new_clauses[clause] = clause_sz
             clause_sz += 1
     store_top[STORE_CLAUSE_NB] = clause_sz
     store_top[STORE_LIT_NB] = lit_nb
+    store_top[STORE_REDUCED_CLAUSE_NB] = clause_sz
     for row in range(itrail_sz):
         if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
             itrail[row, ITRAIL_REASON_DATA] = new_clauses[itrail[row, ITRAIL_REASON_DATA]]
@@ -1031,7 +1066,7 @@ def rebuild_nodes(
 
 def allocate_clause_store(
     domain_nb: int,
-) -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]:
+) -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]:
     """
     Allocates an empty store of learned clauses.
 
@@ -1042,10 +1077,11 @@ def allocate_clause_store(
     :param domain_nb: the number of variables of the problem
     :type domain_nb: int
 
-    :return: clause_lits; clause_start; clause_lbd, as long as clause_start so that store_has_room tests both;
+    :return: clause_lits; clause_start; clause_lbd and clause_used, as long as clause_start so that store_has_room
+             tests them;
              bound_head; nodes; bound_start; watches; unit_lits; store_top, with the first reduction after
              REDUCTION_FIRST conflicts; clause_head
-    :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
+    :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
     """
     clause_nb = 1 << 10
     # a learned clause has at most one literal for each bound
@@ -1053,6 +1089,7 @@ def allocate_clause_store(
     clause_lits = np.empty((lit_nb, CLAUSE_LIT_WIDTH), dtype=np.int32)
     clause_start = np.zeros(clause_nb + 1, dtype=np.int32)
     clause_lbd = np.zeros(clause_nb + 1, dtype=np.int32)
+    clause_used = np.zeros(clause_nb + 1, dtype=np.uint8)
     bound_head = np.full(domain_nb << 1, -1, dtype=np.int32)
     nodes = np.empty((lit_nb, NODE_WIDTH), dtype=np.int32)
     bound_start = np.zeros((domain_nb << 1) + 1, dtype=np.int32)
@@ -1065,6 +1102,7 @@ def allocate_clause_store(
         clause_lits,
         clause_start,
         clause_lbd,
+        clause_used,
         bound_head,
         nodes,
         bound_start,

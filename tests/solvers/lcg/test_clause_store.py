@@ -28,9 +28,12 @@ from nucs.solvers.lcg.clause_store import (
     NODE_KEY,
     NODE_NEXT,
     NODE_WATCH,
+    REDUCTION_HALF,
+    REDUCTION_UNUSED,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
     STORE_NODE_NB,
+    STORE_REDUCED_CLAUSE_NB,
     STORE_UNIT_NB,
     attach_clause,
     bound_key,
@@ -82,6 +85,7 @@ class TestClauseStore:
         assert attached
         assert solver.domains[1].tolist() == [0, 3]
         assert last_row(solver) == (le(1, 3), REASON_CLAUSE, clause)
+        assert solver.clause_used[clause] == 0  # the assertion at the attach is not a use
 
     def test_attach_clause_watches_the_literals_that_became_false_last(self) -> None:
         # one literal is free: the second watch is the false literal whose row is the highest, [x2 >= 5] here
@@ -132,6 +136,7 @@ class TestClauseStore:
         assert solver.domains[1].tolist() == [0, 3]
         assert last_row(solver) == (le(1, 3), REASON_CLAUSE, clause)
         assert solver.clause_head[0] == solver.itrail_top[0]  # all the rows are visited
+        assert solver.clause_used[clause] == 1  # a literal that the clause sets is a use
 
     def test_propagate_clauses_moves_a_watch_to_a_literal_that_is_not_false(self) -> None:
         solver = new_solver(3)
@@ -142,6 +147,7 @@ class TestClauseStore:
         assert watched(solver, clause) == [ge(2, 1), le(1, 3)]
         assert watches_of(solver, le(0, 0)[0]) == []
         assert watches_of(solver, le(2, 0)[0]) == [clause << 1]
+        assert solver.clause_used[clause] == 0  # a move is not a use
 
     def test_propagate_clauses_keeps_the_watch_of_a_clause_that_holds(self) -> None:
         # [x1 <= 3] is true: the clause holds, and the watch of the false [x0 >= 5] stays
@@ -159,6 +165,7 @@ class TestClauseStore:
         set_bound(solver, ge(1, 4), 1)
         set_bound(solver, le(0, 4), 1)
         assert propagate(solver) == clause
+        assert solver.clause_used[clause] == 1  # a failure is a use
 
     def test_propagate_clauses_stops_when_the_implication_trail_is_full_and_continues(self) -> None:
         # the reserve takes the last free row: the propagation stops at the row that it visits, and visits it again
@@ -177,7 +184,7 @@ class TestClauseStore:
         solver = new_solver(6)
         clauses = [
             ([ge(0, 5), le(1, 3)], 5),
-            ([ge(1, 5), le(2, 3)], 2),  # glue: kept
+            ([ge(1, 5), le(2, 3)], 2),  # glue with no mark: a candidate, the last one
             ([ge(2, 5), le(3, 3), ge(4, 1)], 7),
             ([ge(3, 5), le(4, 3)], 4),
             ([ge(4, 5), le(5, 3)], 7),  # locked by the row below: kept
@@ -186,11 +193,12 @@ class TestClauseStore:
         for literals, lbd in clauses:
             add_clause(solver, literals, lbd)
         set_bound(solver, le(5, 3), 1, REASON_CLAUSE, 4)
-        # the candidates are the clauses 0, 2, 3 and 5: the two with the highest LBD go
+        # none has a mark: the candidates are the clauses 0, 1, 2, 3 and 5, and the two with the highest LBD go
         deleted_nb = reduce_clause_store(
             solver.clause_lits,
             solver.clause_start,
             solver.clause_lbd,
+            solver.clause_used,
             solver.bound_head,
             solver.nodes,
             solver.bound_start,
@@ -198,6 +206,7 @@ class TestClauseStore:
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
+            REDUCTION_HALF,
         )
         assert deleted_nb == 2
         kept = [clauses[clause] for clause in (1, 3, 4, 5)]
@@ -218,6 +227,50 @@ class TestClauseStore:
         assert sorted(all_watches) == list(range(8))
         check_nodes(solver)
 
+    @pytest.mark.parametrize(
+        "policy,lbds,marked,reduced_nb,expected_kept",
+        [
+            # half: the glue clause with no mark goes before the clauses with a mark, whatever their LBD
+            (REDUCTION_HALF, [2, 2, 5, 6], [0, 2, 3], 4, [0, 2, 3]),
+            # half: with no mark, the highest LBD first; the marked glue clause 0 is kept
+            (REDUCTION_HALF, [2, 2, 5, 6, 3, 4], [0], 6, [0, 1, 4, 5]),
+            # unused: each candidate with no mark goes, but clause 5, learned since the last reduction, stays
+            (REDUCTION_UNUSED, [2, 2, 5, 6, 3, 4], [0, 3], 5, [0, 3, 5]),
+            # unused: a nogood of the decisions (LBD 0) stays with no mark
+            (REDUCTION_UNUSED, [0, 3], [], 2, [0]),
+        ],
+    )
+    def test_reduce_clause_store_by_use(
+        self, policy: int, lbds: list[int], marked: list[int], reduced_nb: int, expected_kept: list[int]
+    ) -> None:
+        # design/proposals/lcg.md 6.4, "By use"; clause i has its own two bounds, so the kept clauses are found again
+        solver = new_solver(len(lbds) + 1)
+        for clause, lbd in enumerate(lbds):
+            add_clause(solver, [ge(clause, 5), le(clause + 1, 3)], lbd)
+        for clause in marked:
+            solver.clause_used[clause] = 1
+        solver.store_top[STORE_REDUCED_CLAUSE_NB] = reduced_nb
+        deleted_nb = reduce_clause_store(
+            solver.clause_lits,
+            solver.clause_start,
+            solver.clause_lbd,
+            solver.clause_used,
+            solver.bound_head,
+            solver.nodes,
+            solver.bound_start,
+            solver.watches,
+            solver.store_top,
+            solver.itrail,
+            int(solver.itrail_top[0]),
+            policy,
+        )
+        assert deleted_nb == len(lbds) - len(expected_kept)
+        kept = [watched(solver, clause)[0][0] >> 1 for clause in range(int(solver.store_top[STORE_CLAUSE_NB]))]
+        assert kept == expected_kept
+        assert solver.clause_used[: len(kept)].tolist() == [0] * len(kept)  # each kept clause starts a new window
+        assert solver.store_top[STORE_REDUCED_CLAUSE_NB] == len(kept)
+        check_nodes(solver)
+
     def test_reduce_clause_store_deletes_the_oldest_clause_among_equal_lbds(self) -> None:
         solver = new_solver(4)
         for clause in range(4):
@@ -226,6 +279,7 @@ class TestClauseStore:
             solver.clause_lits,
             solver.clause_start,
             solver.clause_lbd,
+            solver.clause_used,
             solver.bound_head,
             solver.nodes,
             solver.bound_start,
@@ -233,6 +287,7 @@ class TestClauseStore:
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
+            REDUCTION_HALF,
         )
         assert [watched(solver, clause)[0] for clause in range(2)] == [ge(2, 5), ge(3, 5)]
 
@@ -278,6 +333,7 @@ class TestClauseStore:
                     solver.clause_lits,
                     solver.clause_start,
                     solver.clause_lbd,
+                    solver.clause_used,
                     solver.bound_head,
                     solver.nodes,
                     solver.bound_start,
@@ -285,6 +341,7 @@ class TestClauseStore:
                     solver.store_top,
                     solver.itrail,
                     int(solver.itrail_top[0]),
+                    REDUCTION_HALF,
                 )
                 check_watches(solver)
                 check_nodes(solver)
@@ -381,6 +438,7 @@ def add_clause(solver: LcgSolver, literals: list[tuple[int, int]], lbd: int = 3)
         solver.clause_lits,
         solver.clause_start,
         solver.clause_lbd,
+        solver.clause_used,
         solver.store_top,
         np.array(literals, dtype=np.int32),
         len(literals),
@@ -429,6 +487,7 @@ def propagate(solver: LcgSolver, itrail_reserve: int = 0) -> int:
         solver.clause_head,
         solver.clause_lits,
         solver.clause_start,
+        solver.clause_used,
         solver.bound_head,
         solver.nodes,
         solver.bound_start,

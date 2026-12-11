@@ -38,6 +38,7 @@ from nucs.solvers.choicepoints import (
     CHOICEPOINT_ITRAIL_MARK,
 )
 from nucs.solvers.lcg import lcg_solver
+from nucs.solvers.lcg.clause_store import REDUCTION_HALF, REDUCTION_UNUSED
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_NODE,
     REASON_DECISION,
@@ -296,9 +297,11 @@ class TestLcgSolver:
         ],
         ids=["find_all", "find_best_prune", "restarts_last_conflict"],
     )
+    @pytest.mark.parametrize("policy", [REDUCTION_HALF, REDUCTION_UNUSED], ids=["half", "unused"])
     def test_same_answers_with_frequent_reductions(
         self,
         run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]],
+        policy: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         # step 21: a reduction every few conflicts deletes clauses at all the levels of the search, while rows of the
@@ -306,6 +309,7 @@ class TestLcgSolver:
         # reads the reasons of the rows: a clause that a reason names must stay, with its new number.
         monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
         monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
+        monkeypatch.setattr(lcg_solver, "REDUCTION_POLICY", policy)
         _, backtrack_solutions = run(BacktrackSolver)
         solver, lcg_solutions = run(partial(LcgSolver, debug=True))
         assert sorted(lcg_solutions) == sorted(backtrack_solutions)
@@ -313,12 +317,16 @@ class TestLcgSolver:
         assert lcg_statistics[STATS_LCG_IDX_REDUCTION_NB] > 1  # the case must reduce, and more than once
         assert lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
 
-    def test_find_all_with_frequent_reductions_finds_each_solution_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("policy", [REDUCTION_HALF, REDUCTION_UNUSED], ids=["half", "unused"])
+    def test_find_all_with_frequent_reductions_finds_each_solution_once(
+        self, policy: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # the clause learned from the nogood of a solution is the only record that the search found the solution: a
         # reduction that deleted it let the search find a solution of queens 8 again (93 solutions). The median value
         # makes interior EQ decisions, whose nogoods have the two literals of each EQ.
         monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
         monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
+        monkeypatch.setattr(lcg_solver, "REDUCTION_POLICY", policy)
         searches = [Search(var_heuristic=VAR_HEURISTIC_SMALLEST_DOMAIN, dom_heuristic=DOM_HEURISTIC_MID_VALUE)]
         expected = sorted(
             tuple(solution.tolist()) for solution in BacktrackSolver(QueensProblem(8), searches=searches).find_all()

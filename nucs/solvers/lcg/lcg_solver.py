@@ -41,6 +41,7 @@ from nucs.solvers.lcg.clause_store import (
     KEPT_CLAUSE_LBD,
     REDUCTION_FIRST,
     REDUCTION_INCREMENT,
+    REDUCTION_POLICY,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
     STORE_REDUCTION_CONFLICT_NB,
@@ -222,6 +223,7 @@ class LcgSolver(TreeSearchSolver):
             self.clause_lits,
             self.clause_start,
             self.clause_lbd,
+            self.clause_used,
             self.bound_head,
             self.nodes,
             self.bound_start,
@@ -280,6 +282,7 @@ class LcgSolver(TreeSearchSolver):
         if clause_nb + 2 > len(self.clause_start):
             self.clause_start = double_rows(self.clause_start)
             self.clause_lbd = double_rows(self.clause_lbd)
+            self.clause_used = double_rows(self.clause_used)
         if (clause_nb + 1) << 1 > len(self.watches):
             self.watches = double_rows(self.watches)
         if self.store_top[STORE_UNIT_NB] + 1 > len(self.unit_lits):
@@ -295,6 +298,7 @@ class LcgSolver(TreeSearchSolver):
             self.clause_lits,
             self.clause_start,
             self.clause_lbd,
+            self.clause_used,
             self.bound_head,
             self.nodes,
             self.bound_start,
@@ -302,6 +306,7 @@ class LcgSolver(TreeSearchSolver):
             self.store_top,
             self.itrail,
             int(self.itrail_top[0]),
+            REDUCTION_POLICY,
         )
         self.lcg_statistics[STATS_LCG_IDX_REDUCTION_NB] += 1
         self.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] += deleted_nb
@@ -448,6 +453,7 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_lits,
                 self.clause_start,
                 self.clause_lbd,
+                self.clause_used,
                 self.bound_head,
                 self.nodes,
                 self.bound_start,
@@ -551,6 +557,7 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_lits,
                 self.clause_start,
                 self.clause_lbd,
+                self.clause_used,
                 self.bound_head,
                 self.nodes,
                 self.bound_start,
@@ -658,6 +665,7 @@ def run_search_loop(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
+    clause_used: NDArray,
     bound_head: NDArray,
     nodes: NDArray,
     bound_start: NDArray,
@@ -830,6 +838,8 @@ def run_search_loop(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each learned clause
     :type clause_lbd: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
     :param nodes: the nodes of the watched values, in the NODE_* columns
@@ -889,6 +899,7 @@ def run_search_loop(
                 clause_lits,
                 clause_start,
                 clause_lbd,
+                clause_used,
                 bound_head,
                 nodes,
                 bound_start,
@@ -965,6 +976,7 @@ def run_search_loop(
             pending_conflict,
             clause_lits,
             clause_start,
+            clause_used,
             bound_head,
             nodes,
             bound_start,
@@ -1248,6 +1260,7 @@ def learn_and_backjump(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
+    clause_used: NDArray,
     bound_head: NDArray,
     nodes: NDArray,
     bound_start: NDArray,
@@ -1346,6 +1359,8 @@ def learn_and_backjump(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each learned clause
     :type clause_lbd: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
     :param nodes: the nodes of the watched values, in the NODE_* columns
@@ -1471,7 +1486,9 @@ def learn_and_backjump(
         if lit_nb == 1:
             store_unit(unit_lits, store_top, learned[0, LIT_VAR_SIDE], learned[0, LIT_VALUE])
         else:
-            new_clause = store_clause(clause_lits, clause_start, clause_lbd, store_top, learned, lit_nb, lbd)
+            new_clause = store_clause(
+                clause_lits, clause_start, clause_lbd, clause_used, store_top, learned, lit_nb, lbd
+            )
         lcg_statistics[STATS_LCG_IDX_BACKJUMP_LEVEL_NB] += choicepoint_top[0] - assertion_level
         backjump(
             statistics,
