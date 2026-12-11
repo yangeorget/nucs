@@ -40,8 +40,11 @@ from nucs.solvers.lcg.conflict_analysis import (
     MARK_NONE,
     MARK_ROW,
     analyze_conflict,
+    first_row,
 )
 from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_PREV,
+    ITRAIL_VALUE,
     REASON_CLAUSE,
     REASON_DECISION,
     REASON_PROPAGATOR,
@@ -56,6 +59,7 @@ from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
 from nucs.solvers.weights import WEIGHTS_GROWTH, WEIGHTS_INCREMENT
 from tests.marks import SLOW_WITHOUT_JIT
 from tests.solvers.backtrack.test_bc_algorithm import random_problem_with_copies
+from tests.solvers.lcg.test_implication_trail import random_trails
 
 # A row of a hand-built implication trail: (var_side, value, choicepoint, reason_kind, reason_data, reason_pos,
 # reason_var_idx).
@@ -139,6 +143,24 @@ class TestConflictAnalysis:
             ((u << 1) | DOMAIN_MIN, 3, 2, REASON_PROPAGATOR, 2, 4, 2),  # C7 on [v, k, u]
         ]
         assert analyze(problem, rows, 3) == ([le_clause(v, 0)], 2, 0, 1)
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_first_row_against_the_linear_walk(self, seed: int) -> None:
+        # the search jumps over the rows that make the literal true: it must give the row of the walk down the chain
+        rng = random.Random(20261211 + seed)
+        for itrail, itrail_top, itrail_last, initial_domains in random_trails(rng):
+            for var_side in range(4):
+                for value in rng.sample(range(-2, 1002), 60):
+                    expected = -1
+                    row = itrail_last[var_side]
+                    while row >= 0 and (
+                        itrail[row, ITRAIL_VALUE] >= value
+                        if var_side & 1 == DOMAIN_MIN
+                        else itrail[row, ITRAIL_VALUE] <= value
+                    ):
+                        expected = row
+                        row = itrail[row, ITRAIL_PREV]
+                    assert first_row(itrail, itrail_last, var_side, value) == expected, f"{var_side} {value}"
 
     @pytest.mark.parametrize(
         "rows, explanations, nogood, expected",

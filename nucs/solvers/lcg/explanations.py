@@ -42,6 +42,7 @@ from nucs.problems.problem import INFO_ALGORITHM, OFFSETS_PARAM, OFFSETS_STATE, 
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX
 from nucs.propagators.propagators import call_compute_domains, call_explain
 from nucs.solvers.lcg.implication_trail import (
+    ITRAIL_JUMP,
     ITRAIL_PREV,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
@@ -77,8 +78,9 @@ def bound_at(itrail: NDArray, itrail_last: NDArray, initial_domains: NDArray, va
     """
     Returns the value that a bound had when the implication trail had pos rows.
 
-    It walks the chain of the bound down from its last row to the first row below pos. Its cost is the number of rows
-    of the bound from pos to the top.
+    It searches the chain of the bound down from its last row to the first row below pos. The rows at or above pos make
+    a segment at the top of the chain, and the search jumps over it (ITRAIL_JUMP): its cost is O(log n) for n rows of
+    the bound from pos to the top (design/proposals/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -96,7 +98,8 @@ def bound_at(itrail: NDArray, itrail_last: NDArray, initial_domains: NDArray, va
     """
     row = itrail_last[var_side]
     while row >= pos:
-        row = itrail[row, ITRAIL_PREV]
+        jump = itrail[row, ITRAIL_JUMP]
+        row = jump if jump >= pos else itrail[row, ITRAIL_PREV]
     if row < 0:
         return initial_domains[var_side >> 1, var_side & 1]
     return itrail[row, ITRAIL_VALUE]

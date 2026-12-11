@@ -10,6 +10,8 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+import random
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
@@ -26,12 +28,14 @@ from nucs.constants import (
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK, CHOICEPOINT_WIDTH
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_CHOICEPOINT,
+    ITRAIL_JUMP,
     ITRAIL_NODE,
     ITRAIL_PREV,
     ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
     ITRAIL_REASON_POS,
     ITRAIL_REASON_VAR_IDX,
+    ITRAIL_SPAN,
     ITRAIL_VALID,
     ITRAIL_VALUE,
     ITRAIL_VAR_SIDE,
@@ -129,12 +133,35 @@ class TestImplicationTrail:
             (2, ITRAIL_CHOICEPOINT, 2, 2),  # a choice point above the current one
             (2, ITRAIL_REASON_POS, 0, 2),  # a call that starts at an earlier choice point
             (2, ITRAIL_REASON_POS, 3, 2),  # a call that starts after its own row
+            (2, ITRAIL_JUMP, -1, 2),  # a jump that does not follow the rule
+            (2, ITRAIL_SPAN, 3, 2),  # a span that does not follow the rule
         ],
     )
     def test_itrail_check_finds_the_first_bad_row(self, row: int, column: int, value: int, expected: int) -> None:
         state, itrail, itrail_top, itrail_last, choicepoints = build_valid_trail()
         itrail[row, column] = value
         assert itrail_check(state, INITIAL_DOMAINS, itrail, itrail_top, itrail_last, choicepoints, 1) == expected
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_itrail_check_finds_a_bad_jump_on_long_chains(self, seed: int) -> None:
+        # chains of many rows reach the case of the rule where a jump crosses two jumps: the replay accepts the jumps of
+        # itrail_push, and finds the first row whose jump or span is changed
+        rng = random.Random(20261211 + seed)
+        choicepoints = np.zeros((1, CHOICEPOINT_WIDTH), dtype=np.int32)
+        for itrail, itrail_top, itrail_last, initial_domains in random_trails(rng):
+            state = np.zeros(5, dtype=np.int32)
+            for var_side in range(4):
+                last = itrail_last[var_side]
+                state[var_side] = (
+                    itrail[last, ITRAIL_VALUE] if last >= 0 else initial_domains[var_side >> 1, var_side & 1]
+                )
+            assert (
+                itrail_check(state, initial_domains, itrail, itrail_top, itrail_last, choicepoints, 0) == ITRAIL_VALID
+            )
+            row = rng.randrange(int(itrail_top[0]))
+            column = rng.choice((ITRAIL_JUMP, ITRAIL_SPAN))
+            itrail[row, column] += 1
+            assert itrail_check(state, initial_domains, itrail, itrail_top, itrail_last, choicepoints, 0) == row
 
     @pytest.mark.parametrize(
         "array,index,value,expected",
@@ -152,6 +179,28 @@ class TestImplicationTrail:
         {"state": state, "itrail_last": itrail_last, "choicepoints": choicepoints}[array][index] = value
         assert itrail_check(state, INITIAL_DOMAINS, itrail, itrail_top, itrail_last, choicepoints, 1) == expected
 
+    @pytest.mark.parametrize("seed", range(3))
+    def test_the_jumps_cross_their_spans_along_pushes_and_pops(self, seed: int) -> None:
+        # a jump of span k is the row k steps down the chain, and the spans follow the skew-binary rule: each search
+        # is then O(log n) (design/proposals/lcg.md, 4.9). The pops reuse rows, whose jumps must be written again
+        for itrail, itrail_top, itrail_last, _ in random_trails(random.Random(20261211 + seed)):
+            for row in range(itrail_top[0]):
+                below = row
+                for _ in range(itrail[row, ITRAIL_SPAN]):
+                    below = itrail[below, ITRAIL_PREV] if below >= 0 else -2
+                assert itrail[row, ITRAIL_JUMP] == below, f"row {row}"
+                jump = itrail[row, ITRAIL_JUMP]
+                prev = itrail[row, ITRAIL_PREV]
+                # the rule: a jump crosses the jump of the previous row and its own jump when their spans are equal
+                if (
+                    prev >= 0
+                    and itrail[prev, ITRAIL_JUMP] >= 0
+                    and itrail[prev, ITRAIL_SPAN] == itrail[itrail[prev, ITRAIL_JUMP], ITRAIL_SPAN]
+                ):
+                    assert jump == itrail[itrail[prev, ITRAIL_JUMP], ITRAIL_JUMP]
+                else:
+                    assert jump == prev
+
     @pytest.mark.parametrize(
         "domain_nb,row_nb",
         [
@@ -164,6 +213,36 @@ class TestImplicationTrail:
         assert itrail.shape == (row_nb, ITRAIL_WIDTH)
         assert itrail_top.tolist() == [0]
         assert itrail_last.tolist() == [-1] * (2 * domain_nb)
+
+
+def random_trails(rng: random.Random) -> list[tuple[NDArray, NDArray, NDArray, NDArray]]:
+    """
+    Makes an implication trail of two variables in [0, 999] by six rounds of random pushes, each one a small step of a
+    bound, with a random pop after each round, and returns a copy of it at the end of each round, before its pop: long
+    chains, with rows that the pops make free and the next pushes write again.
+
+    :param rng: the random generator
+    :type rng: random.Random
+
+    :return: for each copy, the implication trail, the number of rows in use, the last row of each bound and the initial
+             domains
+    :rtype: List[Tuple[NDArray, NDArray, NDArray, NDArray]]
+    """
+    initial_domains = np.array([[0, 999], [0, 999]], dtype=np.int32)
+    itrail, itrail_top, itrail_last = allocate_itrail(2)
+    trails = []
+    for _ in range(6):
+        for _ in range(rng.randint(50, 300)):
+            var_side = rng.randrange(4)
+            last = itrail_last[var_side]
+            bound = itrail[last, ITRAIL_VALUE] if last >= 0 else initial_domains[var_side >> 1, var_side & 1]
+            value = bound + rng.randint(1, 3) if var_side & 1 == DOMAIN_MIN else bound - rng.randint(1, 3)
+            itrail_top[0] = itrail_push(
+                itrail, itrail_last, itrail_top[0], var_side, value, 0, REASON_DECISION, -1, -1, -1
+            )
+        trails.append((itrail.copy(), itrail_top.copy(), itrail_last.copy(), initial_domains))
+        itrail_pop(itrail, itrail_top, itrail_last, rng.randint(0, int(itrail_top[0])))
+    return trails
 
 
 def build_valid_trail() -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray]:

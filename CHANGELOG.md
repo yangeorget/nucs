@@ -51,7 +51,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   it is slower than the default.
   The propagation of the learned clauses visits only the watches of the literals that a bound change makes false: on
   atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
-  and proves the optimum of atp-stage2 in 93 s instead of about 480 s.
+  and proves the optimum of atp-stage2 in 93 s instead of about 480 s. The conflict analysis finds the row of a
+  literal by a search in O(log n) on the changes of its bound, with jump pointers: tdtsp makes 2.3 times more choices
+  per second again, and atp-stage2 is proved in 81 s.
 - **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
   chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
   The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
