@@ -768,7 +768,8 @@ on atp-stage2, 66,129 for 103,776 on tdtsp.
 
 **What stays for later.** Most of the visits that stay are of clauses that are already true: 11.3% of 12.5% on
 atp-stage2, 6.2% of 6.3% on tdtsp. A blocking literal in each watch would skip them without a read of the clause.
-Add it only if the profile after this step shows that these visits cost much.
+Add it only if the profile after this step shows that these visits cost much. *Tried, and slower* (step 23,
+2026-12-11): see the record of step 23.
 
 **Rejected.**
 
@@ -2107,11 +2108,25 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     in the debug information, 36%; `element_eq` and `element_l_eq` about 23%; the walk of 4.8 about 11%, mostly the
     test of the other watched literal, which a blocking literal removes (4.8); the `min` and `max` of Numba about 6%;
     the reference counts about 6%.
+    *The blocking literal of 4.8: tried, slower, not kept* (2026-12-11, f681d0b0 on a branch that is deleted). Each
+    watch kept a copy of the other watched literal of its clause (`[NEXT, OTHER_VAR_SIDE, OTHER_VALUE]`), and the walk
+    tested the copy before it read the clause. The copy was always the literal of the partner watch (`watch_literal`
+    and `rebuild_nodes` wrote it), not any literal of the clause as in MiniSat, so the trees did not change. Against
+    `lcg` (62974d47), two runs in alternate order, the same counters: atp-stage2 annotated 0.92× (82.0, 82.4 s to the
+    proof, then 90.2, 88.1 s), tdtsp `-f` 0.95×, tsp gr17 and gr21 0.99×; the prediction was 1.03× to 1.06×. Two
+    profiles of atp-stage2 give the cause. To read them, each module that the loop inlines was padded with 10,000 × k
+    lines of comments: an inlined line keeps the name of the file of the caller, so `lcg_algorithm.py:459` could be
+    the walk or the write-back, and the padding makes the line number tell the module. The walk was 11.9% of the time,
+    as 4.8 said, but its test of the other watched literal was only 3.8%: the reads of `clause_start` and
+    `clause_lits` were mostly in the cache. With the copy, the test took 4.4%, and the loop over the nodes and their
+    watches went from about 1.5% to 5.8%: a watch row of 12 bytes in place of 4 makes `watches` three times larger,
+    and the chase of `NEXT` misses the cache more often. A copy in an array of its own could save at most the 3.8% of
+    the test, less than the 5% that a measurement can show (`design/benchmarking.md`): it is not worth a build.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
     pass in the LCG mode (5.2); clause minimization (question 6 of 8.2), the
-    scratch copy of the bounds for the explanations (4.3), and a blocking literal in each watch (4.8).
+    scratch copy of the bounds for the explanations (4.3).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
     *Done* (2026-12-08, at 6287c186): atp-stage2 and tdtsp, the two LCG arms, 120 s with the harness of the earlier
     gates (`rerun_arm.py`, after a run of 15 s that warms the cache; on mains power, under `caffeinate -i`), then
