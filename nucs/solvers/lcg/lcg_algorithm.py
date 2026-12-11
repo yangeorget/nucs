@@ -99,8 +99,11 @@ def lcg_algorithm(
     conflict: NDArray,
     clause_lits: NDArray,
     clause_start: NDArray,
-    watch_head: NDArray,
+    bound_head: NDArray,
+    nodes: NDArray,
+    bound_start: NDArray,
     watches: NDArray,
+    store_top: NDArray,
     clause_head: NDArray,
 ) -> int:
     """
@@ -191,10 +194,17 @@ def lcg_algorithm(
     :type clause_lits: NDArray
     :param clause_start: the first literal of each learned clause
     :type clause_start: NDArray
-    :param watch_head: the first watch of each bound, -1 when the list is empty
-    :type watch_head: NDArray
-    :param watches: the watches of the learned clauses
+    :param bound_head: the first node of each bound, -1 when the bound has none
+    :type bound_head: NDArray
+    :param nodes: the nodes of the watched values, in the NODE_* columns
+    :type nodes: NDArray
+    :param bound_start: the first node of each bound among the nodes of the last rebuild
+    :type bound_start: NDArray
+    :param watches: the next watch of each watch of the learned clauses, -1 at the end of the list of a node
     :type watches: NDArray
+    :param store_top: the numbers of clauses, of literals, of unit clauses and of nodes of the store, and the conflicts
+                      of the next reduction, in the STORE_* cells
+    :type store_top: NDArray
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
     :type clause_head: NDArray
@@ -236,8 +246,11 @@ def lcg_algorithm(
             clause_head,
             clause_lits,
             clause_start,
-            watch_head,
+            bound_head,
+            nodes,
+            bound_start,
             watches,
+            store_top,
             triggered_propagators,
             entailed,
             triggers,

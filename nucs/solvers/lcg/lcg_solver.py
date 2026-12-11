@@ -222,7 +222,9 @@ class LcgSolver(TreeSearchSolver):
             self.clause_lits,
             self.clause_start,
             self.clause_lbd,
-            self.watch_head,
+            self.bound_head,
+            self.nodes,
+            self.bound_start,
             self.watches,
             self.unit_lits,
             self.store_top,
@@ -273,6 +275,8 @@ class LcgSolver(TreeSearchSolver):
         clause_nb = int(self.store_top[STORE_CLAUSE_NB])
         if self.store_top[STORE_LIT_NB] + len(self.learned) > len(self.clause_lits):
             self.clause_lits = double_rows(self.clause_lits)
+            # the nodes never outnumber the literals (see allocate_clause_store)
+            self.nodes = double_rows(self.nodes)
         if clause_nb + 2 > len(self.clause_start):
             self.clause_start = double_rows(self.clause_start)
             self.clause_lbd = double_rows(self.clause_lbd)
@@ -291,7 +295,9 @@ class LcgSolver(TreeSearchSolver):
             self.clause_lits,
             self.clause_start,
             self.clause_lbd,
-            self.watch_head,
+            self.bound_head,
+            self.nodes,
+            self.bound_start,
             self.watches,
             self.store_top,
             self.itrail,
@@ -361,7 +367,8 @@ class LcgSolver(TreeSearchSolver):
         self.store_top[STORE_REDUCTION_CONFLICT_NB] = (
             self.lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] + self.reduction_interval
         )
-        self.watch_head.fill(-1)
+        self.bound_head.fill(-1)
+        self.bound_start.fill(0)
         self.clause_log_top.fill(0)
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
 
@@ -441,7 +448,9 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_lits,
                 self.clause_start,
                 self.clause_lbd,
-                self.watch_head,
+                self.bound_head,
+                self.nodes,
+                self.bound_start,
                 self.watches,
                 self.unit_lits,
                 self.store_top,
@@ -542,7 +551,9 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_lits,
                 self.clause_start,
                 self.clause_lbd,
-                self.watch_head,
+                self.bound_head,
+                self.nodes,
+                self.bound_start,
                 self.watches,
                 self.unit_lits,
                 self.store_top,
@@ -647,7 +658,9 @@ def run_search_loop(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
-    watch_head: NDArray,
+    bound_head: NDArray,
+    nodes: NDArray,
+    bound_start: NDArray,
     watches: NDArray,
     unit_lits: NDArray,
     store_top: NDArray,
@@ -817,14 +830,18 @@ def run_search_loop(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each learned clause
     :type clause_lbd: NDArray
-    :param watch_head: the first watch of each bound, -1 when the list is empty
-    :type watch_head: NDArray
-    :param watches: the watches of the learned clauses
+    :param bound_head: the first node of each bound, -1 when the bound has none
+    :type bound_head: NDArray
+    :param nodes: the nodes of the watched values, in the NODE_* columns
+    :type nodes: NDArray
+    :param bound_start: the first node of each bound among the nodes of the last rebuild
+    :type bound_start: NDArray
+    :param watches: the next watch of each watch of the learned clauses, -1 at the end of the list of a node
     :type watches: NDArray
     :param unit_lits: the learned clauses with one literal
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, and the conflicts of the
-                      next reduction, see STORE_*
+    :param store_top: the numbers of clauses, of literals, of unit clauses and of nodes of the store, and the
+                      conflicts of the next reduction, see STORE_*
     :type store_top: NDArray
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
@@ -872,7 +889,9 @@ def run_search_loop(
                 clause_lits,
                 clause_start,
                 clause_lbd,
-                watch_head,
+                bound_head,
+                nodes,
+                bound_start,
                 watches,
                 unit_lits,
                 store_top,
@@ -946,8 +965,11 @@ def run_search_loop(
             pending_conflict,
             clause_lits,
             clause_start,
-            watch_head,
+            bound_head,
+            nodes,
+            bound_start,
             watches,
+            store_top,
             clause_head,
         )
         # the rows of a propagation that stops for a full implication trail are checked before the return: the next
@@ -1226,7 +1248,9 @@ def learn_and_backjump(
     clause_lits: NDArray,
     clause_start: NDArray,
     clause_lbd: NDArray,
-    watch_head: NDArray,
+    bound_head: NDArray,
+    nodes: NDArray,
+    bound_start: NDArray,
     watches: NDArray,
     unit_lits: NDArray,
     store_top: NDArray,
@@ -1322,14 +1346,18 @@ def learn_and_backjump(
     :type clause_start: NDArray
     :param clause_lbd: the LBD of each learned clause
     :type clause_lbd: NDArray
-    :param watch_head: the first watch of each bound, -1 when the list is empty
-    :type watch_head: NDArray
-    :param watches: the watches of the learned clauses
+    :param bound_head: the first node of each bound, -1 when the bound has none
+    :type bound_head: NDArray
+    :param nodes: the nodes of the watched values, in the NODE_* columns
+    :type nodes: NDArray
+    :param bound_start: the first node of each bound among the nodes of the last rebuild
+    :type bound_start: NDArray
+    :param watches: the next watch of each watch of the learned clauses, -1 at the end of the list of a node
     :type watches: NDArray
     :param unit_lits: the learned clauses with one literal
     :type unit_lits: NDArray
-    :param store_top: the numbers of clauses, of literals and of unit clauses of the store, and the conflicts of the
-                      next reduction, see STORE_*
+    :param store_top: the numbers of clauses, of literals, of unit clauses and of nodes of the store, and the
+                      conflicts of the next reduction, see STORE_*
     :type store_top: NDArray
     :param clause_head: the first row of the implication trail whose watches the clause propagation has not visited
                         yet, as a one-cell array
@@ -1491,8 +1519,11 @@ def learn_and_backjump(
             new_clause,
             clause_lits,
             clause_start,
-            watch_head,
+            bound_head,
+            nodes,
+            bound_start,
             watches,
+            store_top,
             state,
             utrail_log,
             utrail_top,
@@ -1501,6 +1532,7 @@ def learn_and_backjump(
             itrail,
             itrail_top,
             itrail_last,
+            clause_head,
             assertion_level,
             triggered_propagators,
             entailed,

@@ -46,7 +46,10 @@ ITRAIL_REASON_POS = 6  # for REASON_PROPAGATOR, the first row of the propagator 
 # for REASON_PROPAGATOR, the index of the variable among the variables of the propagator, -1 otherwise. A propagator can
 # have a variable twice, and each copy has its own index: this is the copy whose write moved the bound.
 ITRAIL_REASON_VAR_IDX = 7
-ITRAIL_WIDTH = 8
+# after the walk of the row by the clause propagation, the last node of the bound that is false at the value of the row,
+# -1 when no node is false: the walk of the next change of the bound starts after it (design/proposals/lcg.md, 4.8)
+ITRAIL_NODE = 8
+ITRAIL_WIDTH = 9
 
 # The kinds of reasons.
 REASON_DECISION = 0  # a decision of the search

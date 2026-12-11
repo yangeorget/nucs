@@ -19,8 +19,8 @@ from nucs.solvers.lcg.lcg_algorithm import lcg_algorithm
 from tests.solvers.backtrack.test_bc_algorithm import assert_compiled_without_refcounts
 
 # the signature of the consistency algorithms, followed by the implication trail (itrail, itrail_top and itrail_last),
-# the conflict, and the store of the learned clauses (clause_lits, clause_start, watch_head, watches and
-# clause_head)
+# the conflict, and the store of the learned clauses (clause_lits, clause_start, bound_head, nodes, bound_start,
+# watches, store_top and clause_head)
 SIGN_LCG_ALGORITHM = int64(
     *SIGN_CONSISTENCY_ALG.args,
     int32[:, ::1],
@@ -31,6 +31,9 @@ SIGN_LCG_ALGORITHM = int64(
     int32[::1],
     int32[::1],
     int32[:, ::1],
+    int32[::1],
+    int32[::1],
+    int64[::1],
     int64[::1],
 )
 

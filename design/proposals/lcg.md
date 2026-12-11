@@ -748,8 +748,12 @@ its `ITRAIL_NODE` again, with a binary search. The reduction can run at any leve
 need their nodes. The rebuild also removes the nodes with no watch, and puts the nodes of a bound in consecutive
 rows: after a rebuild, a walk reads memory in order. A new search empties the nodes as it empties the watches today.
 
-**Growth.** `nodes` grows by doubling when it is full, as `watches` does. Memory: 12 bytes for each node, 4 bytes for
-each literal of the store and for each row of `itrail`, and 4 bytes less for each watch.
+**Growth.** `nodes` has as many rows as `clause_lits`, and grows with it (step 23 departs from the first version of
+this paragraph, which grew `nodes` when it was full). A node is made only for a literal of the store that gets a
+watch and has no node, and the rebuild makes at most one node for each watched literal: thus the nodes never outnumber
+the literals of the store, and a walk, which can make a node, never finds `nodes` full in the jitted loop, where no
+array can grow. Memory: 12 bytes for each row of `clause_lits` in `nodes`, 4 bytes more for each literal of the store
+and for each row of `itrail`, and 4 bytes less for each watch.
 
 **The prediction.** The walk keeps only the visits of the literals that become false: 12.5% of the visits on
 atp-stage2 and 6.3% on tdtsp, plus one test for each node that it crosses with no watch. If a visit costs what it
@@ -1943,6 +1947,37 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     so gate 4 does not need a change; a cheaper fallback goes to step 23.
 23. **Index the watches by value** (4.8). The profile after gate 4 puts 89% to 93% of the time of the two lost
     instances in the walk of 4.4, and only 1.24% and 0.06% of its visits do work. This item is not optional.
+    *Done* (2026-12-09, at 4cd5174b): as 4.8 gives, with one departure (the growth of `nodes`, 4.8). A new test
+    compares the propagation with a fixpoint of the clauses by brute force, along random descents, backtracks and
+    reductions, and checks the watches, the order of the nodes and the node of each row; it fails on three broken
+    walks. The order of the visits changes, so the trees change a little (tsp gr17: 41,855 choices against 41,912,
+    the same optimum). Against `lcg` (7fd3c92c), 120 s, two runs in alternate order:
+
+    | | before | after | ratio |
+    |---|---|---|---|
+    | atp-stage2 annotated | 8,600 choices/s, no proof | 27,200 choices/s, the optimum proved in 93 s | 3.2× |
+    | tdtsp `-f` | 2,900 choices/s | 8,000 choices/s | 2.8× |
+    | tsp gr17, gr21 (wall time to the proof) | 1.77-1.90 s, 2.49-2.51 s | 1.54 s, 2.23-2.25 s | 0.85, 0.90 |
+
+    The stop rule (2× on the two instances) passes. atp-stage2 is at the low end of the prediction (3× to 4.5×),
+    tdtsp under it (5.5× to 8×). A new profile of tdtsp `-f` gives the cause: the walk of the watches takes less than
+    0.5% of the time, and `first_row` takes about 75%. It finds the row where a literal became true by a walk down the
+    `PREV` chain of its bound (3.3), for each literal that the analysis marks and that `attach_clause` ranks, and on
+    tdtsp the time variables change in many small steps along one path. This is the next item: count the length of
+    these walks, then a search in O(log n) on the chain (a jump pointer in each row).
+    *The gate instances* (16, 120 s, `rerun_arm.py` after a run of 15 s that warms the cache, on mains power, under
+    `caffeinate -i`; `results_medium_nucs_4cd5174b_step23_{lcg,flcg}.csv`). Annotated: 10 / 6 / 0 against gate 2
+    (`618248c2`) and 1 / 1 / 0 against gate 4. `-f`: 6 / 4 / 6 against gate 3 (`aeaea554`), 1 / 1 / 0 against gate 4.
+    The base `7fd3c92c` gives the results of gate 3 again on the six instances that `-f` loses
+    (`results_medium_nucs_7fd3c92c_six_flcg.csv`), so step 23 causes them. They come from other trees, not from slower
+    nodes: on gbac, kitchen, orthorio, rect-euler and sdn-chain, step 23 makes 1.2 to 1.9 times more choices in the
+    same time, and the objectives are 0.5% to 22% worse (kitchen 441 against 443, gbac 2,550 against 2,094); sdn-chain
+    needs 1.21 times more choices for its proof (21.2 s against 15.4 s). spot5 takes another path: the base learns
+    clauses of 577 literals on average (LBD 431) and makes 33 propagator calls for each choice, step 23 learns
+    clauses of 284 literals (LBD 60) and makes 500 calls for each choice (285,305 against 281,317). The wins of `-f`
+    (atp-stage2, community-detection 456,448 against 368,143, the proofs of multiple-constant-multiplication in 36 s
+    against 57 s and nonogram, nside, saeling) come from the same cause. The order of the visits changes the reasons,
+    so the learned clauses, so the activities, and the free search with restarts amplifies each change.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one

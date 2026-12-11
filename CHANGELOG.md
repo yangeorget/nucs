@@ -49,6 +49,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   restarts (scale 500) stay the defaults, as without `--lcg`. The solver configuration declares `--lcg` to MiniZinc
   (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
   it is slower than the default.
+  The propagation of the learned clauses visits only the watches of the literals that a bound change makes false: on
+  atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
+  and proves the optimum of atp-stage2 in 93 s instead of about 480 s.
 - **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
   chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
   The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
