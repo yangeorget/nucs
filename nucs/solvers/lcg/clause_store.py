@@ -77,7 +77,9 @@ CLAUSE_LIT_WIDTH = LIT_WIDTH + 1
 
 # The columns of nodes. Watches is a flat array: clause c owns the watches 2c and 2c + 1, and watches[w] is the next
 # watch of the node of w, -1 at the end.
-NODE_KEY = 0  # the value of the literal, negated when the bound of the node is a MAX
+# the value of the literal, negated when the bound of the node is a MAX. It fits in an int32: only [x >= INT32_MIN]
+# would not, and this literal is always true, so no clause has it
+NODE_KEY = 0
 NODE_NEXT = 1  # the next node of the same bound, in the order of the keys, -1 at the end
 NODE_WATCH = 2  # the first watch of the node, -1 when the node has none
 NODE_WIDTH = 3
@@ -598,6 +600,7 @@ def attach_clause(
     itrail: NDArray,
     itrail_top: NDArray,
     itrail_last: NDArray,
+    clause_head: NDArray,
     choicepoint: int,
     triggered_propagators: NDArray,
     entailed: NDArray,
@@ -613,7 +616,8 @@ def attach_clause(
     literals that became false last: when the search backjumps, these become free first. When exactly one literal is
     not false, the clause sets it, with REASON_CLAUSE. When all the literals are false, the level violates the clause:
     the watches are linked all the same, and the call returns false, so that the caller analyzes the clause as a
-    conflict.
+    conflict; the propagation then goes back to the row that made the second watch false, so that it finds the clause
+    again when a backjump makes it unit.
 
     :param clause: the clause
     :type clause: int
@@ -648,6 +652,8 @@ def attach_clause(
     :type itrail_top: NDArray
     :param itrail_last: the last row of each bound, -1 when the bound has its root value
     :type itrail_last: NDArray
+    :param clause_head: the first row whose watches the clause propagation has not visited yet, as a one-cell array
+    :type clause_head: NDArray
     :param choicepoint: the current choice point, choicepoint_top[0]
     :type choicepoint: int
     :param triggered_propagators: the Numpy array of triggered propagators
@@ -693,6 +699,12 @@ def attach_clause(
             clause_lits, bound_head, nodes, bound_start, watches, store_top, (clause << 1) | slot, start + slot
         )
     if free_nb == 0:
+        # the caller analyzes the clause as a conflict, then backjumps. A backjump that keeps the second watch false and
+        # frees the first one makes the clause unit, and no later change of the bound of the second watch visits it:
+        # the walks start after the node of the last row of the bound (design/proposals/lcg.md, 4.8). Thus the
+        # propagation goes back to the row that made the second watch false, and visits it again
+        if second_rank >= 0:
+            clause_head[0] = min(clause_head[0], second_rank)
         return False
     if free_nb == 1:
         _, utrail_sz, itrail_sz = assert_literal(

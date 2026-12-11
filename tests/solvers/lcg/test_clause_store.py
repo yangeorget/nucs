@@ -52,6 +52,7 @@ from nucs.solvers.lcg.implication_trail import (
     itrail_push,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
+from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH
 from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_IDX_SOLVER_CHOICE_NB
 
 
@@ -102,6 +103,26 @@ class TestClauseStore:
         assert watched(solver, clause) == [le(1, 3), ge(0, 5)]
         assert watches_of(solver, ge(1, 0)[0]) == [clause << 1]
         assert watches_of(solver, le(0, 0)[0]) == [(clause << 1) | 1]
+
+    def test_attach_clause_of_false_literals_is_found_again_after_a_backjump(self) -> None:
+        # the second clause has all its literals false when it is attached. A backjump to level 1 frees [x1 >= 5] and
+        # keeps [x0 >= 5] false: the clause is unit there. Its watch of [x0 >= 5] joins the node of the first clause,
+        # which is the node of the row of x0.max: the walks of x0.max start after this node, so only a new walk of the
+        # row finds the clause
+        solver = new_solver(3)
+        add_clause(solver, [ge(0, 5), le(2, 7)])
+        saved = [(int(solver.itrail_top[0]), solver.state.copy())]
+        set_bound(solver, le(0, 4), 1)
+        assert propagate(solver) == CLAUSES_PROPAGATED
+        saved.append((int(solver.itrail_top[0]), solver.state.copy()))
+        set_bound(solver, le(1, 4), 2)
+        assert propagate(solver) == CLAUSES_PROPAGATED
+        clause, attached = add_clause(solver, [ge(0, 5), ge(1, 5)])
+        assert not attached
+        backtrack(solver, saved)
+        assert propagate(solver) == CLAUSES_PROPAGATED
+        assert solver.domains[1].tolist() == [5, 9]
+        assert last_row(solver) == (ge(1, 5), REASON_CLAUSE, clause)
 
     def test_propagate_clauses_sets_the_last_literal(self) -> None:
         solver = new_solver(2)
@@ -184,7 +205,7 @@ class TestClauseStore:
         assert solver.store_top[STORE_LIT_NB] == 8
         for clause, (literals, lbd) in enumerate(kept):
             start, end = solver.clause_start[clause], solver.clause_start[clause + 1]
-            assert [(lit[0], lit[1]) for lit in solver.clause_lits[start:end].tolist()] == literals
+            assert [(lit[LIT_VAR_SIDE], lit[LIT_VALUE]) for lit in solver.clause_lits[start:end].tolist()] == literals
             assert solver.clause_lbd[clause] == lbd
         assert last_row(solver) == (le(5, 3), REASON_CLAUSE, 2)  # the new number of the locked clause
         # two watches for each clause, on its first two literals, and no other watch
@@ -382,6 +403,7 @@ def add_clause(solver: LcgSolver, literals: list[tuple[int, int]], lbd: int = 3)
         solver.itrail,
         solver.itrail_top,
         solver.itrail_last,
+        solver.clause_head,
         solver.choicepoint_top[0],
         solver.triggered_propagators,
         solver.entailed,
@@ -425,7 +447,7 @@ def propagate(solver: LcgSolver, itrail_reserve: int = 0) -> int:
 
 def watched(solver: LcgSolver, clause: int) -> list[tuple[int, int]]:
     start = solver.clause_start[clause]
-    return [(lit[0], lit[1]) for lit in solver.clause_lits[start : start + 2].tolist()]
+    return [(lit[LIT_VAR_SIDE], lit[LIT_VALUE]) for lit in solver.clause_lits[start : start + 2].tolist()]
 
 
 def nodes_of(solver: LcgSolver, bound: int) -> list[int]:
@@ -461,7 +483,7 @@ def check_nodes(solver: LcgSolver) -> None:
             watch = solver.nodes[node, NODE_WATCH]
             while watch >= 0:
                 lit = solver.clause_start[watch >> 1] + (watch & 1)
-                var_side, value = solver.clause_lits[lit, :2].tolist()
+                var_side, value = solver.clause_lits[lit, :LIT_WIDTH].tolist()
                 assert solver.clause_lits[lit, LIT_NODE] == node and var_side ^ 1 == bound
                 assert solver.nodes[node, NODE_KEY] == bound_key(bound & 1, value)
                 seen.append(int(watch))
@@ -480,7 +502,7 @@ def backtrack(solver: LcgSolver, saved: list[tuple[int, np.ndarray]]) -> None:
 def clauses_of(solver: LcgSolver) -> list[list[tuple[int, int]]]:
     return [
         [
-            (lit[0], lit[1])
+            (lit[LIT_VAR_SIDE], lit[LIT_VALUE])
             for lit in solver.clause_lits[solver.clause_start[clause] : solver.clause_start[clause + 1]].tolist()
         ]
         for clause in range(solver.store_top[STORE_CLAUSE_NB])

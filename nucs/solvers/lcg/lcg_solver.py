@@ -1532,6 +1532,7 @@ def learn_and_backjump(
             itrail,
             itrail_top,
             itrail_last,
+            clause_head,
             assertion_level,
             triggered_propagators,
             entailed,

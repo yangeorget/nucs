@@ -384,12 +384,14 @@ class TestLcgSolver:
         expected = sorted(tuple(solution.tolist()) for solution in BacktrackSolver(QueensProblem(7)).find_all())
         solver = LcgSolver(QueensProblem(7), debug=True)
         solver.clause_lits = solver.clause_lits[: len(solver.learned) + 1].copy()
+        solver.nodes = solver.nodes[: len(solver.clause_lits)].copy()  # the nodes grow with the literals
         solver.clause_start = solver.clause_start[:3].copy()
         solver.watches = solver.watches[:4].copy()
         solver.unit_lits = solver.unit_lits[:1].copy()
         solver.clause_log_info = solver.clause_log_info[:2].copy()
         assert sorted(tuple(solution.tolist()) for solution in solver.find_all()) == expected
         assert len(solver.clause_start) > 3 and len(solver.clause_log_info) > 2  # they did have to grow
+        assert len(solver.nodes) == len(solver.clause_lits) > len(solver.learned) + 1
 
     def test_statistics_count_the_learned_clauses(self) -> None:
         # the counters of the learning agree with the clauses that the debug mode logs; queens 6 learns 36 clauses,
