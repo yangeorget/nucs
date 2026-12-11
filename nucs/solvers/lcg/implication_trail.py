@@ -19,7 +19,10 @@ choice point, but the conflict analysis needs every change. The undo trail still
 trail only records.
 
 A row means "the literal (VAR_SIDE, VALUE) became true here". The rows of one bound make a chain through PREV, and
-itrail_last holds the last row of each chain, -1 when the bound has its root value.
+itrail_last holds the last row of each chain, -1 when the bound has its root value. Each row also has a jump down its
+chain (ITRAIL_JUMP), skew-binary as in Myers (1983), and the number of steps that the jump crosses (ITRAIL_SPAN). The
+value of a bound only gets weaker down its chain, and the row number lower: a search for the end of a segment where a
+test holds can then jump, in O(log n) steps on a chain of n rows (design/proposals/lcg.md, 4.9).
 
 The choice point of a row is choicepoint_top[0] when the row is written: in the terms of the conflict analysis, its
 decision level. When choice point c branches, the solver writes the size of the implication trail in its column
@@ -49,7 +52,11 @@ ITRAIL_REASON_VAR_IDX = 7
 # after the walk of the row by the clause propagation, the last node of the bound that is false at the value of the row,
 # -1 when no node is false: the walk of the next change of the bound starts after it (design/proposals/lcg.md, 4.8)
 ITRAIL_NODE = 8
-ITRAIL_WIDTH = 9
+# a row lower on the chain of the same bound, -1 past the first row of the chain, and the number of steps down the chain
+# that this jump crosses (design/proposals/lcg.md, 4.9)
+ITRAIL_JUMP = 9
+ITRAIL_SPAN = 10
+ITRAIL_WIDTH = 11
 
 # The kinds of reasons.
 REASON_DECISION = 0  # a decision of the search
@@ -66,6 +73,29 @@ ITRAIL_VALID = -1
 
 
 @njit(cache=True, inline="always")
+def jump_after(itrail: NDArray, prev: int) -> tuple[int, int]:
+    """
+    Returns the jump and the span of a new row whose previous row on its chain is prev, with the rule of Myers (1983):
+    when the jump of prev and the jump of its target cross the same number of steps, the new jump crosses both;
+    else the new jump goes to prev.
+
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param prev: the previous row of the chain, -1 when the new row is the first one
+    :type prev: int
+
+    :return: the jump, -1 past the first row of the chain; the number of steps that the jump crosses
+    :rtype: Tuple[int, int]
+    """
+    if prev < 0:
+        return -1, 1
+    jump = itrail[prev, ITRAIL_JUMP]
+    if jump >= 0 and itrail[prev, ITRAIL_SPAN] == itrail[jump, ITRAIL_SPAN]:
+        return itrail[jump, ITRAIL_JUMP], 1 + itrail[prev, ITRAIL_SPAN] + itrail[jump, ITRAIL_SPAN]
+    return prev, 1
+
+
+@njit(cache=True, inline="always")
 def itrail_push(
     itrail: NDArray,
     itrail_last: NDArray,
@@ -79,7 +109,7 @@ def itrail_push(
     reason_var_idx: int,
 ) -> int:
     """
-    Adds a row to the implication trail and makes it the last row of the chain of its bound.
+    Adds a row to the implication trail and makes it the last row of the chain of its bound, with its jump.
 
     The caller makes sure that the row fits: nothing here tests the size of itrail.
 
@@ -110,7 +140,11 @@ def itrail_push(
     """
     itrail[itrail_sz, ITRAIL_VAR_SIDE] = var_side
     itrail[itrail_sz, ITRAIL_VALUE] = value
-    itrail[itrail_sz, ITRAIL_PREV] = itrail_last[var_side]
+    prev = itrail_last[var_side]
+    itrail[itrail_sz, ITRAIL_PREV] = prev
+    jump, span = jump_after(itrail, prev)
+    itrail[itrail_sz, ITRAIL_JUMP] = jump
+    itrail[itrail_sz, ITRAIL_SPAN] = span
     itrail[itrail_sz, ITRAIL_CHOICEPOINT] = choicepoint
     itrail[itrail_sz, ITRAIL_REASON_KIND] = reason_kind
     itrail[itrail_sz, ITRAIL_REASON_DATA] = reason_data
@@ -293,6 +327,7 @@ def itrail_check(
     The checks are:
 
     - each row makes its bound strictly tighter than the replay so far, and its PREV is the last row of its bound;
+    - its jump and its span follow the rule of jump_after;
     - the choice points of the rows do not decrease and are at most the current one, and each row is between the
       first row of its choice point (itrail_start) and the mark of its choice point, when that one has branched;
     - the REASON_POS of a propagator row is a row of the same choice point, and not after the row;
@@ -329,6 +364,9 @@ def itrail_check(
         value = itrail[row, ITRAIL_VALUE]
         row_choicepoint = itrail[row, ITRAIL_CHOICEPOINT]
         if itrail[row, ITRAIL_PREV] != last[var_side]:
+            return row
+        jump, span = jump_after(itrail, last[var_side])
+        if itrail[row, ITRAIL_JUMP] != jump or itrail[row, ITRAIL_SPAN] != span:
             return row
         if (var_side & 1) == DOMAIN_MIN:
             if value <= replay[var_side]:
