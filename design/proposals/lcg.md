@@ -1106,6 +1106,72 @@ conflicts, at any level, as in MiniSat and Glucose, and it needs three more rule
 The watches are linked again after each reduction: each clause keeps its two watched literals at its first two
 positions, so the clause propagation continues from `clause_head` as before.
 
+**By use** (step 23; a design). The walk of the clauses is 40% of the time of tdtsp `-f` and 28% of atp-stage2 after
+4.8 and 4.9 (the *Correction* of step 23). Three counts in 120 s (2026-12-11, a scratch copy of 0dc85083 with counters)
+give its cause:
+
+- **The same watches, again and again.** 99.9% of the nodes that a walk crosses were crossed in an earlier descent;
+  92.5% (atp-stage2) and 98.4% (tdtsp) of the visits find the clause true; and 98.7% and 99.1% of these visits are
+  of a watch that the walk skipped 8 times or more since it was linked.
+- **Not clauses that are true for good.** The other watched literal became true at the root for 3.2% and 0.3% of
+  these visits, at the current level for 32% and 62%, at a level between for 64% and 38%: the propagation sets the
+  same facts again in each descent. Thus to delete the clauses that are true at the root (`simplify` in MiniSat) would
+  remove little, and so would a move of the watch of a true clause to another literal.
+- **Clauses that the search does not use.** Before each reduction, for each clause, the visits that found it true and
+  its uses (a literal that it sets, or a failure) since its watches were linked:
+
+  | clauses | atp-stage2: clauses / skips / uses | tdtsp `-f`: clauses / skips / uses |
+  |---|---|---|
+  | LBD 1-2 (glue, never deleted), unused | 42.8% / 43.1% / 0% | 55.8% / 64.3% / 0% |
+  | LBD 1-2, used | 0.4% / 0.4% / 8.3% | 9.4% / 8.4% / 74.7% |
+  | LBD 3-5, unused | 53.4% / 54.0% / 0% | 18.0% / 16.1% / 0% |
+  | LBD 3-5, used | 1.3% / 0.9% / 91.5% | 2.8% / 1.9% / 18.4% |
+  | LBD 6 and more, unused | 2.0% / 1.6% / 0% | 12.5% / 7.9% / 0% |
+  | **all the unused clauses** | **98.6% of the skips** | **88.3% of the skips** |
+
+  An unused clause is skipped about 1,000 to 1,300 times in a window. The unused glue clauses, which no reduction
+  deletes, take 43% and 64% of the skips. With bound literals, an LBD is small more often than in SAT: one propagation
+  can set many literals at one level. Glue is a weak sign of use here.
+
+**The policy.** A reduction keeps what the search uses, and deletes what it does not use first, as the used mark of
+CaDiCaL ([cadical]) does:
+
+1. **The mark.** `clause_used`, one byte for each clause, next to `clause_lbd`, grows and moves with it. The walk of
+   4.4 sets it when the clause sets a literal or fails; `attach_clause` does not, because each new clause sets its
+   literal once at the backjump. The walk only writes it, at 0.1% to 1.4% of the visits, and never reads it: the rows
+   of `watches` do not get wider, which #267 found costly.
+2. **Kept:** the locked clauses, the nogoods of the decisions (LBD 0), and the glue clauses that are marked.
+3. **Candidates:** all the others, the glue clauses with no mark included. The order of deletion: the clauses with no
+   mark first, then the highest LBD, then the oldest, as today.
+4. **How many**, two variants, measured in the same build:
+   - **H**: half of the candidates, as today. Only the order and the glue rule change.
+   - **U**: each candidate with no mark, except the clauses learned since the last reduction, which have not had a
+     full window yet.
+5. **After the reduction**, the marks of the kept clauses are cleared: each window starts again.
+
+**Rejected.**
+
+- **An activity for each clause** (MiniSat, Chuffed): a float, a bump in each analysis, a decay. The counts show that
+  one bit separates the clauses: on atp-stage2, 1.3% of the clauses give 91.5% of the uses.
+- **A lower glue threshold only.** It keeps the unused clauses of LBD 1, and deletes used clauses of LBD 2.
+- **The mark in a bit of `clause_lbd`.** It saves one array, but one array would then hold two meanings; the walk
+  needs one more parameter in both cases.
+
+**The prediction.** The skips on the unused clauses are the upper bound: 98.6% and 88.3% of the skips, so most of the
+walk, 28% and 40% of the time. H removes less than U: it deletes the same number of clauses as today, and only
+changes which ones. The trees change, because a deleted clause can be needed again later and is then learned again.
+
+**Tests.** The unit tests of the reduction (step 21) for the new rules: an unused glue clause goes, a marked one stays,
+the marks are cleared, the order of deletion, the protection of the new clauses in U; the walk sets the mark at an
+assertion and at a failure, and `attach_clause` does not. `test_same_answers_with_frequent_reductions` with each
+variant.
+
+**Measure.** The choices per second on atp-stage2 annotated and tdtsp `-f` (120 s, two runs in alternate order), the
+size of the store, and the census above again; then the 16 gate instances with the two arms. The trees change, so a
+loss that comes from another tree counts as at the earlier gates (Yan, 2026-12-11). **Stop rule:** keep the variant
+that is at least 1.1 times faster on both instances and whose gate is not worse than `lcg` (no more losses than
+wins); if neither variant passes, record the result and keep the glue rule.
+
 ## Part 7 — Stages, tests and measurements
 
 ### 7.0 Implementation steps
@@ -2134,6 +2200,9 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     that 36% is the walk. The first version of the record of the blocking literal, with the same method, gave its
     test 3.8% and a loop that went from 1.5% to 5.8%; both were wrong. The measurements (the ratios of the A/B runs)
     do not change.
+    *The next item: a reduction by use* (6.4, "By use"). After 4.8 and 4.9, the visits of the walk are mostly to
+    clauses that the search does not use: 98.6% of the skips on atp-stage2 and 88.3% on tdtsp, of which the glue
+    clauses that no reduction deletes take 43% and 64%. 6.4 gives the counts and the design.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
@@ -2406,6 +2475,8 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
   (free).
 - [Audemard, Simon, *Predicting Learnt Clauses Quality in Modern SAT Solvers*, IJCAI 2009][glucose] (free): the LBD
   and the clause reduction of Glucose.
+- [Biere et al., CaDiCaL, source code][cadical] (free): the reduction keeps a clause that the search used since the
+  last reduction (its `used` mark), the model of the reduction by use of 6.4.
 
 ### Data structures
 
@@ -2477,5 +2548,6 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
 [lrb]: https://cs.uwaterloo.ca/~ppoupart/publications/sat/learning-rate-branching-heuristic-SAT.pdf
 [chb]: https://cs.uwaterloo.ca/~ppoupart/publications/sat/sat-erwa.pdf
 [glucose]: https://www.ijcai.org/Proceedings/09/Papers/074.pdf
+[cadical]: https://github.com/arminbiere/cadical
 [chuffed]: https://github.com/chuffed/chuffed
 [cpsat-readme]: https://github.com/google/or-tools/blob/stable/ortools/sat/README.md
