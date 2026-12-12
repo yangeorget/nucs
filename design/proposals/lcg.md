@@ -1083,7 +1083,8 @@ that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict an
 
 After a number of conflicts, the solver deletes half of the clauses that it can delete, those with the highest LBD first
 ([glucose]): the first reduction comes after 2,000 conflicts, and each interval is 300 conflicts longer than the one
-before it. Glucose also keeps the clauses with an LBD of at most 2 (the "glue" clauses), and so does NuCS.
+before it. Glucose also keeps the clauses with an LBD of at most 2 (the "glue" clauses). NuCS did so until step 23;
+now it keeps a glue clause only while the search uses it ("By use" below).
 
 **At a conflict interval, not at a restart** (step 21 departs from the first version of this section). At a restart,
 only the rows of level 0 are left, and the analysis never explains them (4.5): no clause is a reason, and a reduction
@@ -1106,7 +1107,7 @@ conflicts, at any level, as in MiniSat and Glucose, and it needs three more rule
 The watches are linked again after each reduction: each clause keeps its two watched literals at its first two
 positions, so the clause propagation continues from `clause_head` as before.
 
-**By use** (step 23; a design). The walk of the clauses is 40% of the time of tdtsp `-f` and 28% of atp-stage2 after
+**By use** (step 23; built with the variant H, see the record of step 23). The walk of the clauses is 40% of the time of tdtsp `-f` and 28% of atp-stage2 after
 4.8 and 4.9 (the *Correction* of step 23). Three counts in 120 s (2026-12-11, a scratch copy of 0dc85083 with counters)
 give its cause:
 
@@ -2200,9 +2201,45 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     that 36% is the walk. The first version of the record of the blocking literal, with the same method, gave its
     test 3.8% and a loop that went from 1.5% to 5.8%; both were wrong. The measurements (the ratios of the A/B runs)
     do not change.
-    *The next item: a reduction by use* (6.4, "By use"). After 4.8 and 4.9, the visits of the walk are mostly to
-    clauses that the search does not use: 98.6% of the skips on atp-stage2 and 88.3% on tdtsp, of which the glue
-    clauses that no reduction deletes take 43% and 64%. 6.4 gives the counts and the design.
+    *The reduction by use of 6.4: done, variant H* (2026-12-11, at 81a247f7). After 4.8 and 4.9, the visits of the
+    walk were mostly to clauses that the search did not use: 98.6% of the skips on atp-stage2 and 88.3% on tdtsp, of
+    which the glue clauses that no reduction deleted took 43% and 64% (6.4, "By use"). The build is as 6.4 gives: the
+    mark `clause_used`, set by the walk at an assertion and at a failure; the order of deletion (no mark, then the
+    highest LBD, then the oldest); a glue clause kept only with a mark; the marks cleared after each reduction.
+    `store_top` has one more cell, `STORE_REDUCED_CLAUSE_NB`, the number of clauses after the last reduction, which
+    U needs. New tests: an unused glue clause goes and a marked one stays, the order of deletion, the protection of
+    the new clauses in U, the marks cleared; the walk marks a clause at an assertion and at a failure, and
+    `attach_clause` and a move of a watch do not; the two solver tests with frequent reductions run with H and U.
+    The two variants against `lcg` (29d460f0), three runs in rotated order, all the counters the same in each run of
+    a commit:
+
+    | | `lcg` | H | U |
+    |---|---|---|---|
+    | atp-stage2 annotated (wall time to the proof) | 82.3, 81.8, 81.6 s | 68.6, 67.6, 68.6 s: 1.19× | 86.3, 86.2, 85.7 s: 0.95× |
+    | its conflicts to the proof | 2.55M | 2.64M | 2.96M |
+    | its clauses in the store at the proof | 180k | 79k | 67k |
+    | tdtsp `-f` (choices in 120 s) | 2.28M, 2.30M, 2.29M | 3.14M, 3.15M, 3.15M: 1.37× | 2.84M, 2.87M, 2.88M: 1.25× |
+    | its clauses in the store at 120 s | 216k | 94k | 79k |
+    | tsp gr17, gr21 (wall time to the proof) | 1.54-1.67 s, 2.23-2.24 s | 1.57-1.59 s, 2.26-2.27 s | 1.62-1.65 s, 2.30-2.33 s |
+
+    H passes the stop rule of 6.4 for the speed and U fails it: U makes each conflict cheaper, but deletes so many
+    clauses that atp-stage2 needs 16% more conflicts for its proof (relearned clauses), and the proof is slower.
+    The trees change on all three models, as 6.4 predicts. The tsp times are under 5%: no measurable difference.
+    The census of 6.4 was not done again; the number of clauses in the store shows the effect. U is not kept.
+    *Gate* (120 s, after a run of 15 s that warms the cache, on mains power; the files
+    `results_medium_nucs_81a247f7_byuse_{lcg,flcg}.csv`). The reference is `lcg` (29d460f0, files
+    `results_medium_nucs_29d460f0_{all,five,rest}_{lcg,flcg}.csv`), with the rule of 7.1 (a proof, then the objective,
+    then the time):
+
+    - **Annotated: 1 win, 15 ties, 0 losses.** The win: the proof of atp-stage2 in 68 s against 82 s.
+    - **`-f`: 6 wins, 4 ties, 6 losses.** Wins: kitchen 448 against 441, nonogram solved in 30 s against 76 s,
+      saeling 175 against 176, sdn-chain proved in 17 s against 21 s, surface-based-tsp 8,684 against 8,714, tdtsp
+      11,446 against 12,563. Losses: atp-stage2 8,034,490 against 8,022,880, community-detection 317,476 against
+      456,448, gbac 4,052 against 2,550, the proof of multiple-constant-multiplication in 56 s against 37 s (1.18 times
+      more choices, at 0.79 times the rate), nside 2,119 against 2,120, rect-euler 3,328 against 3,325.
+
+    All the losses come from other trees: H deletes other clauses, and the free search with restarts amplifies each
+    change. The stop rule passes, with no margin on `-f` (as many losses as wins).
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
