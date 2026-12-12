@@ -25,8 +25,10 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MID_VALUE,
     DOM_HEURISTIC_MIN_VALUE,
     DOM_HEURISTIC_RANDOM_VALUE,
+    DOM_HEURISTIC_SAVED_VALUE,
     DOM_HEURISTIC_SPLIT_HIGH,
     DOM_HEURISTIC_SPLIT_LOW,
+    VAR_HEURISTIC_ACTIVITY,
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_GREATEST_DOMAIN,
@@ -182,15 +184,20 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     return SEARCHES_DEFAULT
 
 
-def free_search_heuristics(model: FznModel) -> list[Search]:
+def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     """
     Builds the free search (``-f``): the model's search annotations only say which variables it decides, and both
-    the order and the values are left to NuCS. The variables the annotations name come first, in one dom/wdeg search,
-    since they are the modeller's decisions; the remaining variables follow, in a second one, so that the search
-    grounds the whole problem. A model with no search annotation gets one dom/wdeg search over all its variables.
+    the order and the values are left to NuCS. The variables the annotations name come first, in one search, since
+    they are the modeller's decisions; the remaining variables follow, in a second one, so that the search grounds the
+    whole problem. A model with no search annotation gets one search over all its variables.
+
+    Each search uses dom/wdeg and the smallest value, or, for an LcgSolver, the activities and the saved values
+    (design/proposals/lcg.md, 6.3).
 
     :param model: the built model
     :type model: FznModel
+    :param lcg: whether an LcgSolver solves the model, defaults to False
+    :type lcg: bool
 
     :return: the ordered list of searches
     :rtype: List[Search]
@@ -203,6 +210,12 @@ def free_search_heuristics(model: FznModel) -> list[Search]:
                 seen.add(variable)
                 annotated.append(variable)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
+    if lcg:
+        return [
+            Search(variables, VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)
+            for variables in (annotated, remaining)
+            if variables
+        ]
     return [Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables]
 
 

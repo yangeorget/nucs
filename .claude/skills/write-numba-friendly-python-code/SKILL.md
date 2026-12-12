@@ -21,7 +21,7 @@ Most of `nucs/` runs under `@njit`. In that code:
   compilation — a dispatcher loaded from the cache has no IR.
 - **`bc_algorithm` is compiled with `_nrt=False`.** Code inlined into it must not allocate or index a typed list (it
   will not compile), and every jitted function it calls must be `inline="always"`, or LLVM inlines it with the
-  refcounts of whichever context first put it in the cache. `tests/solvers/test_bc_algorithm.py` checks both.
+  refcounts of whichever context first put it in the cache. `tests/solvers/backtrack/test_bc_algorithm.py` checks both.
 - **Do not allocate in a propagator or in the propagation loop.** An `np.empty` or `np.zeros` there is paid at each
   fixpoint. Use the scratch buffer of the solver (ARCHITECTURE.md, "A solver-owned scratch buffer").
 - **A new `@njit(cache=True)` function that a propagator calls costs about 0.2 s at the start of each process**, and

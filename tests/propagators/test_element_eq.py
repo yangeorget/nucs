@@ -15,7 +15,7 @@ import random
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.element_eq_propagator import compute_domains_element_eq
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
@@ -54,3 +54,34 @@ class TestElementEq(PropagatorTest):
             self.assert_sound_against_brute_force(
                 compute_domains_element_eq, random_bounds(rng, 1, -1, m) + random_bounds(rng, 1, -1, 5), l, is_solution
             )
+
+    @pytest.mark.parametrize("parameters", [[3, 1, 2, 1], [0, 2, 2], [1, 3, 0, 2, 1]])
+    def test_explanations_against_brute_force(self, parameters: list[int]) -> None:
+        self.assert_explanations_against_brute_force(
+            compute_domains_element_eq,
+            [(-1, 4), (0, 3)],
+            parameters,
+            lambda point: 0 <= point[0] < len(parameters) and parameters[point[0]] == point[1],
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # i >= 1: l0 = 3 is above v, at the weakest bound of v
+            ([(0, 3), (0, 2)], [3, 1, 2, 1], (0, DOMAIN_MIN, 1), [(1, DOMAIN_MAX, 2)]),
+            # v >= 3: i is 0
+            ([(0, 0), (0, 5)], [3, 1, 2, 1], (1, DOMAIN_MIN, 3), [(0, DOMAIN_MAX, 0)]),
+            # v <= 2: the elements of the range of i are at most 2
+            ([(1, 2), (0, 5)], [3, 1, 2, 1], (1, DOMAIN_MAX, 2), [(0, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 2)]),
+            # a failure: the elements of the range of i are below v
+            ([(0, 1), (5, 9)], [3, 1, 2, 1], (-1, DOMAIN_MIN, 0), [(1, DOMAIN_MIN, 4), (0, DOMAIN_MAX, 1)]),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_element_eq, domains, parameters, literal, expected_rows)

@@ -10,6 +10,65 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Added
 
+- **An optional `explain_fct` parameter of `register_propagator`.** An explain function tells why a call of the
+  propagator set a bound, or failed, with the signature `SIGN_EXPLAIN` (`nucs.propagators.propagators`). Only
+  `LcgSolver` (lazy clause generation) uses it. The default, `explain_naive`
+  (`nucs.propagators.explanations`), is correct for each sound propagator, so a propagator that is registered with
+  no explain function does not change. The reified and half-reified comparisons (`eq_c_reif`, `eq_c_imp`,
+  `neq_c_reif`, `neq_c_imp`, `eq_reif`, `eq_imp`, `neq_reif`, `neq_imp`, `leq_c_reif`, `leq_c_imp`) have exact
+  explanations, of one to five literals. The linear propagators (`linear_leq_c`, `linear_geq_c`, `linear_eq_c`,
+  `sum_leq_c`, `sum_geq_c`, `sum_eq_c`, `sum_eq`) explain a bound with one bound of each other term, except when the
+  loop inside a call of `linear_eq_c` used a bound that the call changed: then the explanation has all the bounds.
+  The element propagators (`element_l_eq`, `element_l_eq_c`, `element_eq`) explain a bound of the index by the
+  indices that are cut, and a bound of the value by the elements that the index can still take.
+  The global cardinality constraint (`gcc`) explains a bound by one interval of values that the other variables
+  fill, or that too few other variables can reach; a failure keeps the naive explanation.
+  `max_eq` and `min_eq` explain a bound of the extremum by the bounds of the terms, and a bound of a term by the
+  extremum and the other terms.
+  `mul_eq` explains by deletion: of the bounds that the call read, it keeps only those without which the propagator
+  no longer forces the bound.
+  `alldifferent` explains a bound by a Hall interval, which the other variables fill, and a failure by an interval
+  with more variables inside than values.
+  `regular` explains a bound, or a failure, by the edges of the layered graph that the bounds cut: it follows the
+  dead states away from the cut layer, and writes a bound only where an edge from a dead state reaches a live one.
+  `bin_packing_load` explains a literal by one bin, which proves it by exact subset-sum reasoning, or by the total
+  weight of the items.
+  `disjunctive` explains a failure by an overload, and a bound by the edge finding, the detectable precedences or
+  the not-first with the fewest tasks; a literal that only the chain of these rules in one call gives is explained by
+  deletion, with the propagator as the test.
+  `count_eq` explains a bound of the counter by enough x fixed to the value, or enough x that exclude it, and a bound
+  of an x by the bound of the counter and the other x.
+  `circuit_chains` explains a bound by the fixed successors that rule out each label it skips (a fixed predecessor,
+  or a fixed chain that would close too early), and a failure by a self-loop, a shared successor, a short fixed
+  cycle or a node with no possible successor; a literal that a later pass of its loop in one call gives is explained
+  by deletion. On tsp gr17 and gr21, `LcgSolver` is 3.5 and 3.7 times faster, with 3 times fewer choices.
+- **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
+  clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model and
+  the restart options do not change. With `-f`, `VAR_HEURISTIC_ACTIVITY` chooses the variables and
+  `DOM_HEURISTIC_SAVED_VALUE` their values, instead of dom/wdeg and the smallest value; last-conflict and Luby
+  restarts (scale 500) stay the defaults, as without `--lcg`. The solver configuration declares `--lcg` to MiniZinc
+  (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
+  it is slower than the default.
+  The propagation of the learned clauses visits only the watches of the literals that a bound change makes false: on
+  atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
+  and proves the optimum of atp-stage2 in 93 s instead of about 480 s. The conflict analysis finds the row of a
+  literal by a search in O(log n) on the changes of its bound, with jump pointers: tdtsp makes 2.3 times more choices
+  per second again, and atp-stage2 is proved in 81 s. The reduction of the clause store deletes first the clauses
+  that the search did not use since the last reduction, and keeps a clause of LBD 2 or less only when the search used
+  it: tdtsp `-f` makes 1.37 times more choices per second, and atp-stage2 is proved in 68 s instead of 81 s.
+- **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
+  chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
+  The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
+  the increment by `1 / activity_decay` (0.95 by default), so that the recent conflicts count more. The nogood of the
+  decisions, which only blocks a path, raises nothing. The activities
+  have the layout of the failure weights (`nucs.solvers.weights`), which also gives `weights_add` and `weights_grow`,
+  the two steps of `weights_bump`. With `BacktrackSolver`, the activities stay equal, and the heuristic chooses as
+  `VAR_HEURISTIC_SMALLEST_DOMAIN`.
+- **A domain heuristic `DOM_HEURISTIC_SAVED_VALUE`: phase saving, adapted to bounds.** Each solver keeps a saved
+  value for each variable (`saved_values`, `SAVED_VALUE_NONE` before the first one): its value in the last solution
+  and, in `LcgSolver`, its value when a backjump or a restart last unbound it. The heuristic decides x = the saved
+  value inside the domain, x = the nearest bound outside it, and splits the domain at the middle when the variable
+  has no saved value. With `BacktrackSolver`, it is solution-based phase saving (the `--sbps` of Chuffed).
 - **Three options for the examples: `--last-conflict`, `--restart` and `--time-limit`.**
   - `--last-conflict` / `--no-last-conflict` turns last-conflict reasoning on or off. Without it, each example keeps
     its own default: on for `alphanumeric`, `cryptarithmetic`, `employee_scheduling`, `magic_sequence`,
@@ -43,10 +102,20 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **Breaking: a domain heuristic takes the argument `saved_values`, after `variable`.** `SIGN_DOM_HEURISTIC` has the
+  new int64 array: the saved value of each variable, or `SAVED_VALUE_NONE` (`nucs.constants`). A custom domain
+  heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. As for the activities, the
+  saved values have an argument of their own.
+- **Breaking: a variable heuristic takes the argument `variable_activity`, after `propagator_weights`.**
+  `SIGN_VAR_HEURISTIC` has the new float64 array: the activity of each variable, then the increment and its growth.
+  A custom variable heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. The
+  activities have an argument of their own, not cells in `propagator_weights`, so that each array keeps one meaning
+  and an old heuristic fails at compile time instead of reading the wrong cells (design/proposals/lcg.md, 8.2,
+  question 2).
 - **Breaking: the arrays `algorithms` and `priorities` became one array, `propagator_infos`.** It has one row of
   uint8 cells for each propagator, with the columns `INFO_ALGORITHM`, `INFO_PRIORITY` and `INFO_COPIES` of
-  `nucs.constants`. `INFO_COPIES` is 1 for a propagator that has a variable more than once (see the fix of the copies
-  under "Fixed"). These changes follow:
+  `nucs.problems.problem`. `INFO_COPIES` is 1 for a propagator that has a variable more than once (see the fix of
+  the copies under "Fixed"). These changes follow:
   - `SIGN_CONSISTENCY_ALG`, `run_search_loop`, `backtrack` and `update_propagators` take `propagator_infos` where they
     took `priorities` (and `algorithms`). A custom consistency algorithm must change its signature;
     `docs/source/consistency.rst` says how.
@@ -105,8 +174,32 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **`RESTART_NONE` is now `RESTART_NEVER`, and `NO_RESTARTS` is now `RESTART_POLICY_NEVER`.** The first is the name of
   the policy, the second the policy object that `BacktrackSolver` uses by default. The value of `RESTART_NEVER` stays
   `"none"`, so `fzn-nucs --restart none` does not change.
-- **`solve_one_step` is now `run_search_loop`**, in `nucs.solvers.search_loop`. A call runs the compiled loop until it
-  must return to Python, which can be many nodes, not one step.
+- **The modules of `BacktrackSolver` move to the subpackage `nucs.solvers.backtrack`**: `backtrack_solver`,
+  `consistency_algorithms` and `bc_algorithm`. Replace
+  `from nucs.solvers.backtrack_solver import BacktrackSolver` with
+  `from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver`, and `nucs.solvers.consistency_algorithms`
+  with `nucs.solvers.backtrack.consistency_algorithms`. `BacktrackSolver` is now a subclass of `TreeSearchSolver`
+  (`nucs.solvers.tree_search_solver`), which holds the part of the search that does not depend on the propagation.
+  The steps of one propagator call that `bc_algorithm` inlines (`gather_domains`, `utrail_state_prefix`,
+  `record_entailment`, `count_no_change` and `update_domains`) move to `nucs.solvers.propagation_steps`. The log
+  lines of the solver now come from the loggers `nucs.solvers.tree_search_solver` and
+  `nucs.solvers.backtrack.backtrack_solver`.
+- **The propagation queue moves to the solvers.** `nucs.buckets` is now `nucs.solvers.buckets`, and
+  `update_propagators` moves from `nucs.propagators.propagators` to `nucs.solvers.propagation_steps`: a custom
+  consistency algorithm imports it from there. `compute_priority`, `BUCKET_NB` and `BUCKET_FACTOR` move to
+  `nucs.problems.problem`, which computes the priorities when the problem is built. Thus the problems and the
+  propagators import no module of the solvers.
+- **The heuristics move to two subpackages: `nucs.heuristics.variable` and `nucs.heuristics.domain`.** Replace, for
+  example, `from nucs.heuristics.max_regret_var_heuristic import regret` with
+  `from nucs.heuristics.variable.max_regret_var_heuristic import regret`, and
+  `nucs.heuristics.min_value_dom_heuristic` with `nucs.heuristics.domain.min_value_dom_heuristic`. The registry,
+  `nucs.heuristics.heuristics`, does not move: the `VAR_HEURISTIC_*` and `DOM_HEURISTIC_*` ids keep their import.
+- **The module `nucs.solvers.search_arrays` merges into `nucs.solvers.tree_search_solver`**, the only module that
+  uses it. `allocate_search_arrays`, `allocate_domain_buffer`, `double_rows` and `STEP_TIGHTENING_NB` keep their
+  names: replace `nucs.solvers.search_arrays` with `nucs.solvers.tree_search_solver` in their imports.
+- **`solve_one_step` is now `run_search_loop`**, in `nucs.solvers.backtrack.backtrack_solver`. A
+  call runs the compiled loop until it must return to Python, which can be many nodes, not one step. The `SOLVER_*`
+  statuses and the `SEARCH_CONTROL_*` cells are in `nucs.solvers.tree_search_solver`.
 - **The module `nucs.solvers.search` is now `nucs.solvers.searches`.** Replace
   `from nucs.solvers.search import Search` with `from nucs.solvers.searches import Search`.
 - **`DEFAULT_SEARCHES` is now `SEARCHES_DEFAULT`**, in `nucs.solvers.searches`, and `FREE_SEARCH_RESTART` is now
@@ -120,16 +213,46 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `nucs.solvers.interruption`), and the attribute `BacktrackSolver.interruption` is now `BacktrackSolver.interrupter`.
   The object asks the search to stop.
 - **An `Interrupter` holds two cells, one for each writer**: `Interrupter.cell` is now `Interrupter.cells`, two
-  `bool` flags indexed by `INTERRUPTION_EXTERNAL` and `INTERRUPTION_DEADLINE`, and `run_search_loop` stops when
-  either flag is set. The clearing of a deadline writes only its own cell, so it cannot erase an `interrupt()`, and
-  the flag `Interrupter.interrupted` and the value `INTERRUPTION_NONE` are gone. The clearing waits for the timer to
+  `bool` flags indexed by `INTERRUPTION_EXTERNAL` and `INTERRUPTION_DEADLINE`, and `run_search_loop` stops
+  when either flag is set. The clearing of a deadline writes only its own cell, so it cannot erase an `interrupt()`,
+  and the flag `Interrupter.interrupted` and the value `INTERRUPTION_NONE` are gone. The clearing waits for the timer to
   end before it writes, so the lock `Interrupter.deadline_lock` is gone too.
-- **`get_domain_buffer` is now `allocate_domain_buffer`**, in `nucs.solvers.search_arrays`. Like
+- **`get_domain_buffer` is now `allocate_domain_buffer`**, in `nucs.solvers.tree_search_solver`. Like
   `allocate_search_arrays`, it allocates a new array on each call.
-- **`get_solution` moves from `nucs.solvers.solver` to `nucs.solvers.search_loop`**, its only caller. The compiled
-  search no longer imports the module of the abstract `Solver`.
+- **`get_solution` moves from `nucs.solvers.solver` to `nucs.solvers.tree_search_solver`**, with the statuses and
+  the cells of the search control that the compiled search loops share.
 - **The `problem` of `Solver.__init__` is required.** It was `Problem | None`, but no solver passed `None`, and a
   solver without a problem had no `problem` attribute.
+- **The trail is now the undo trail, and its names start with `utrail`.** `LcgSolver` adds a second trail, the
+  implication trail, whose names start with `itrail`, so the name "trail" alone is no longer clear. Replace:
+  - `trail_log`, `trail_indices`, `trail_top` and `trail_headroom` with `utrail_log`, `utrail_indices`, `utrail_top`
+    and `utrail_headroom`, also as attributes of the solver;
+  - `trail_push`, `trail_set` and `trail_undo` (`nucs.solvers.state`) with `utrail_push`, `utrail_set` and
+    `utrail_undo`, and `trail_state_prefix` (`nucs.solvers.propagation_steps`) with `utrail_state_prefix`;
+  - `CHOICE_POINT_TRAIL_MARK` with `CHOICEPOINT_UTRAIL_MARK`, `TIGHTENING_TRAIL_ENTRY_NB` with
+    `TIGHTENING_UTRAIL_ENTRY_NB`, and `SOLVER_TRAIL_FULL` with `SOLVER_UTRAIL_FULL`.
+
+  The parameter `trail` of `run_search_loop` is now `utrail_log`. A custom consistency algorithm keeps its signature:
+  only the names of its parameters change. The values of the constants do not change. The log line of the solver now
+  says "The undo trail starts at ...".
+- **The stack of choice points has a fifth column, `CHOICEPOINT_ITRAIL_MARK`** (`nucs.solvers.choicepoints`), and
+  `CHOICEPOINT_WIDTH` is now 5. `LcgSolver` writes there the size of the implication trail when a choice point
+  branches, as `branch` writes the size of the undo trail in `CHOICEPOINT_UTRAIL_MARK`. `BacktrackSolver` does not use
+  it. Code that allocates its own stack of choice points must use `CHOICEPOINT_WIDTH`.
+- **"Choice point" is one word in the names: `choicepoint`.** Replace:
+  - the module `nucs.solvers.choice_points` with `nucs.solvers.choicepoints`;
+  - `choice_point_stk`, `choice_point_top` and `choice_point_init` with `choicepoints`, `choicepoint_top` and
+    `choicepoint_init`, also as attributes of the solver and as parameters of the compiled functions;
+  - `CHOICE_POINT_TRAIL_MARK`, `CHOICE_POINT_VARIABLE`, `CHOICE_POINT_BOUND`, `CHOICE_POINT_VALUE` and
+    `CHOICE_POINT_WIDTH` with `CHOICEPOINT_UTRAIL_MARK`, `CHOICEPOINT_VARIABLE`, `CHOICEPOINT_BOUND`,
+    `CHOICEPOINT_VALUE` and `CHOICEPOINT_WIDTH`, and `SOLVER_CHOICE_POINTS_FULL` with `SOLVER_CHOICEPOINTS_FULL`.
+
+  The values of the constants do not change. In the output of `scripts/benchmark.py`, the label `CHOICE_POINT_BYTES`
+  is now `CHOICEPOINT_BYTES`.
+- **The names that end with `_size` now end with `_sz`.** The parameter `utrail_size` of `utrail_push`, `utrail_set`
+  and `tighten_at` (`nucs.solvers.state`), and of `utrail_state_prefix`, `record_entailment` and `update_domains`
+  (`nucs.solvers.propagation_steps`), is now `utrail_sz`. The parameter and the attribute `group_size` of
+  `SocialGolfersProblem` are now `group_sz`. Code that gives these parameters by position does not change.
 
 ### Fixed
 
@@ -180,6 +303,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   used distances from the bound marks, and fails when a bound empties a domain. With all the pairs of heuristics that
   need no parameters, n=5 to 8 now give the known optimum. The default search finds the same optima with 0.1% to
   0.9% more choices (11,241 instead of 11,142 at n=10, 217,287 instead of 216,725 at n=11).
+- **`inverse` could make a domain larger instead of failing.** When `prev[j]` was fixed to `i`, it set `next[i]` to
+  `j` without testing that `j` was in the domain of `next[i]`. When it was not, the constraint had no solution, but
+  the propagator gave back the values that another propagator had removed, and reported no failure. The answers stay
+  correct, because the other propagators run again on the larger domain and fail. But the failure comes later: the
+  tsp example finds the same optimum with fewer choices (35,269 instead of 45,208 on gr17 with the default search),
+  and the quasigroup example also changes (301 choices instead of 201 at its default arguments).
+  `PermutationProblem` (thus `CircuitProblem`), `LatinSquareRCProblem`, the dual model of `QueensProblem` and the
+  FlatZinc builtin `inverse` post this propagator. The
+  brute-force test of the propagators now also checks that no propagator makes a domain larger. Only `inverse` did.
 
 ## 19.0.0
 

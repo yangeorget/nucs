@@ -38,6 +38,7 @@ A variable heuristic chooses the variable to branch on, and returns :code:`-1` w
        triggers: NDArray,
        triggers_offsets: NDArray,
        propagator_weights: NDArray,
+       variable_activity: NDArray,
        params: NDArray,
    ) -> int:
        for variable in decision_variables:
@@ -48,8 +49,8 @@ A variable heuristic chooses the variable to branch on, and returns :code:`-1` w
 :code:`domains` is the current domains as a :code:`(domain_nb, 2)` array indexed by variable then by
 :code:`DOMAIN_MIN` / :code:`DOMAIN_MAX`.
 
-The six arguments between :code:`domains` and :code:`params` describe the constraint network and its failures, for a heuristic
-that needs it:
+The seven arguments between :code:`domains` and :code:`params` describe the constraint network, its failures and its
+conflicts, for a heuristic that needs them:
 
 - :code:`entailed[p]` is not zero when propagator :code:`p` is entailed,
 - the variables of propagator :code:`p` are
@@ -57,7 +58,8 @@ that needs it:
 - the propagators that watch variable :code:`x` are :code:`triggers[start:end]`, where
   :code:`start, end = watchers(triggers_offsets, x)` (:mod:`nucs.propagators.propagators`): each once, in increasing
   order, without the propagators that never wake on :code:`x`,
-- :code:`propagator_weights[p]` is the failure weight of propagator :code:`p`, as the dom/wdeg heuristic reads it.
+- :code:`propagator_weights[p]` is the failure weight of propagator :code:`p`, as the dom/wdeg heuristic reads it,
+- :code:`variable_activity[x]` is the activity of variable :code:`x`, as the activity heuristic reads it.
 
 A heuristic must only read them.
 
@@ -122,6 +124,49 @@ which tells quickly if the earlier decision was the cause:
 
 In a sequential search, the conflict variable waits until the search that owns it has the decision.
 
+Activity search
+###############
+
+:code:`VAR_HEURISTIC_ACTIVITY` is the VSIDS heuristic of the SAT solvers (MiniSat, Chuffed): it chooses the unbound
+variable with the highest activity, then the smallest domain, then the first variable. The conflict analysis of
+:code:`LcgSolver` raises the activity of each variable of a conflict. With :code:`activity_decay` below 1 (0.95 by
+default), the recent conflicts count more than the old ones. Like the failure weights, the activities are never
+backtracked and never reset.
+
+.. code-block:: python
+   :linenos:
+
+   solver = LcgSolver(problem, searches=[Search(var_heuristic=VAR_HEURISTIC_ACTIVITY)], activity_decay=0.95)
+
+:code:`BacktrackSolver` has no conflict analysis: its activities stay equal, and the heuristic then chooses as
+:code:`VAR_HEURISTIC_SMALLEST_DOMAIN`.
+
+Saved values
+############
+
+:code:`DOM_HEURISTIC_SAVED_VALUE` is phase saving, adapted to bounds. The solver keeps a saved value for each
+variable: its value in the last solution and, in :code:`LcgSolver`, its value when a backjump or a restart last
+unbound it. The heuristic decides :code:`x = value` when the saved value is inside the domain, and :code:`x` = the
+nearest bound when it is outside. Without a saved value, it splits the domain at the middle and explores the lower
+half first. With :code:`BacktrackSolver`, only the solutions save values: this is solution-based phase saving,
+the :code:`--sbps` of Chuffed.
+
+On the objective variable, the heuristic tries the smallest improvement first: after a solution of value
+:code:`v`, a minimization bounds the objective by :code:`v - 1`, and the nearest bound to the saved value
+:code:`v` is :code:`v - 1`. Chuffed does the same with :code:`--sbps`. To try large improvements first, give the
+objective its own search with another domain heuristic.
+
+.. code-block:: python
+   :linenos:
+
+   solver = LcgSolver(
+       problem,
+       searches=[Search(var_heuristic=VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)],
+       restart_policy=RestartPolicy(RESTART_LUBY, scale=100),
+   )
+
+Like the activities, the saved values are never backtracked and never reset.
+
 
 Domain heuristics
 #################
@@ -141,8 +186,13 @@ kind                         explored branch          parked alternatives (resum
    :linenos:
 
    @njit(cache=True)
-   def my_dom_heuristic(domains: NDArray, variable: int, params: NDArray) -> tuple[int, int]:
+   def my_dom_heuristic(
+       domains: NDArray, variable: int, saved_values: NDArray, params: NDArray
+   ) -> tuple[int, int]:
        return DECISION_LE, (domains[variable, DOMAIN_MIN] + domains[variable, DOMAIN_MAX]) >> 1
+
+:code:`saved_values[x]` is the saved value of variable :code:`x` (see *Saved values* above), or
+:code:`SAVED_VALUE_NONE`. A heuristic that does not need it ignores it.
 
 The heuristic mutates nothing: the solver applies the decision, maintains the unbound-variable count and
 schedules the propagators the split wakes. The pair is :code:`int32`; return values in the domain's range
@@ -161,3 +211,10 @@ it, so a split is always a partition of the domain and the enumeration stays com
    The variable heuristic signature changed again in NuCS 17: six arguments that describe the constraint network
    and the failure weights come between :code:`domains` and :code:`params`. A variable heuristic written against
    the old signature will fail to compile. Add the six arguments; a heuristic that does not need them ignores them.
+
+.. warning::
+
+   Both heuristic signatures change again in NuCS 20. A variable heuristic takes :code:`variable_activity` after
+   :code:`propagator_weights`, and a domain heuristic takes :code:`saved_values` after :code:`variable`. A heuristic
+   written against the old signatures will fail to compile. Add the argument; a heuristic that does not need it
+   ignores it.

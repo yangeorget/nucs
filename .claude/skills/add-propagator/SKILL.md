@@ -63,7 +63,7 @@ Rules for `compute_domains_<name>`:
 
 A `compute_domains` is idempotent when a second call, immediately after the first, changes nothing. The engine never
 starts an idempotent propagator again because of its own changes (the `skip_prop_idx` parameter of `update_domains`
-in `nucs/solvers/bc_algorithm.py`).
+in `nucs/solvers/propagation_steps.py`).
 
 Some propagators can leave filtering that is not done after one pass. An example is a set of pairwise or cascading
 rules, where a change to one variable makes a change possible on a variable that the pass already did. Make such a

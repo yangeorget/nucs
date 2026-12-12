@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
+import numpy as np
 from numba import int64, njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -22,6 +23,9 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds
+
+# The bounds of the int32 domains: a bound widened to one of them says nothing, since every value lies between them.
 
 
 def get_complexity_mul_eq(n: int, parameters: NDArray) -> int:
@@ -182,3 +186,71 @@ def compute_domains_mul_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     if (x_ground and y_ground) or (x_ground and x[DOMAIN_MIN] == 0) or (y_ground and y[DOMAIN_MIN] == 0):
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
+
+
+@njit(cache=True, inline="always")
+def mul_eq_forces(box: NDArray, work: NDArray, empty: NDArray, var_idx: int, side: int, value: int) -> bool:
+    """
+    Tells whether x * y = z, propagated on a box, forces a literal, or a failure.
+
+    :param box: the bounds of x, y and z
+    :type box: NDArray
+    :param work: a scratch array of the shape of box, which the propagation writes
+    :type work: NDArray
+    :param empty: an empty array, for the parameters and the state of the propagator
+    :type empty: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: True when the propagation fails, or sets the literal
+    :rtype: bool
+    """
+    work[:] = box
+    if compute_domains_mul_eq(work, empty, empty) == PROP_INCONSISTENCY:
+        return True
+    if var_idx < 0:
+        return False
+    if side == DOMAIN_MIN:
+        return work[var_idx, DOMAIN_MIN] >= value
+    return work[var_idx, DOMAIN_MAX] <= value
+
+
+@njit(cache=True)
+def explain_mul_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of x * y = z (design/proposals/lcg.md, 5.3) by deletion: from the six bounds
+    that the call read, each bound in turn is widened to the bound of int32, and stays widened when the propagator,
+    run on the box, still forces the literal. The bounds that are left are the explanation: no bound of it can be
+    removed. The propagator itself is the test, so the loop inside a call needs no special case, and no explanation
+    falls back to the naive one.
+
+    :param domains: the bounds that the call read: x, y, z
+    :type domains: NDArray
+    :param parameters: unused
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    box = domains.copy()
+    work = np.empty_like(box)
+    empty = np.empty(0, dtype=np.int32)
+    for i in range(3):
+        for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
+            bound = box[i, bound_side]
+            box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
+            if not mul_eq_forces(box, work, empty, var_idx, side, value):
+                box[i, bound_side] = bound
+    return write_kept_bounds(box, out)
