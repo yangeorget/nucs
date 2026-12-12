@@ -488,6 +488,7 @@ def analyze_with_solver(
             solver.clause_lits,
             solver.clause_start,
             solver.clause_lbd,
+            solver.clause_used,
             solver.store_top,
             np.array(clause, dtype=np.int32),
             len(clause),

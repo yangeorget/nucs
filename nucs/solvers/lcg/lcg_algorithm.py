@@ -99,6 +99,7 @@ def lcg_algorithm(
     conflict: NDArray,
     clause_lits: NDArray,
     clause_start: NDArray,
+    clause_used: NDArray,
     bound_head: NDArray,
     nodes: NDArray,
     bound_start: NDArray,
@@ -194,6 +195,8 @@ def lcg_algorithm(
     :type clause_lits: NDArray
     :param clause_start: the first literal of each learned clause
     :type clause_start: NDArray
+    :param clause_used: 1 for each clause that set a literal or failed since the last reduction, else 0
+    :type clause_used: NDArray
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
     :param nodes: the nodes of the watched values, in the NODE_* columns
@@ -246,6 +249,7 @@ def lcg_algorithm(
             clause_head,
             clause_lits,
             clause_start,
+            clause_used,
             bound_head,
             nodes,
             bound_start,

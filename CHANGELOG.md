@@ -53,7 +53,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
   and proves the optimum of atp-stage2 in 93 s instead of about 480 s. The conflict analysis finds the row of a
   literal by a search in O(log n) on the changes of its bound, with jump pointers: tdtsp makes 2.3 times more choices
-  per second again, and atp-stage2 is proved in 81 s.
+  per second again, and atp-stage2 is proved in 81 s. The reduction of the clause store deletes first the clauses
+  that the search did not use since the last reduction, and keeps a clause of LBD 2 or less only when the search used
+  it: tdtsp `-f` makes 1.37 times more choices per second, and atp-stage2 is proved in 68 s instead of 81 s.
 - **A variable heuristic `VAR_HEURISTIC_ACTIVITY`, and a parameter `activity_decay` of `LcgSolver`.** The heuristic
   chooses the unbound variable with the highest activity (VSIDS), then the smallest domain, then the first variable.
   The conflict analysis of `LcgSolver` raises the activity of each variable of a conflict, once, and then multiplies
