@@ -91,20 +91,13 @@ STORE_LIT_NB = 1  # the number of literals of these clauses
 STORE_UNIT_NB = 2  # the number of clauses with one literal, in unit_lits
 STORE_REDUCTION_CONFLICT_NB = 3  # the number of conflicts (STATS_LCG_IDX_CONFLICT_NB) at which the next reduction runs
 STORE_NODE_NB = 4  # the number of nodes in use
-STORE_REDUCED_CLAUSE_NB = 5  # the number of clauses after the last reduction: the clauses after them are new
-STORE_WIDTH = 6
+STORE_WIDTH = 5
 
 # The reductions of the store, as in Glucose: the first one after REDUCTION_FIRST conflicts, and each next one after
 # REDUCTION_INCREMENT conflicts more than the interval before it.
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
 REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is kept while the walk marks it
-
-# The variants of the reduction (design/proposals/lcg.md, 6.4): the candidates are the clauses that are not kept, the
-# clauses with no mark first, then the highest LBD first, then the oldest first.
-REDUCTION_HALF = 0  # delete the first half of the candidates
-REDUCTION_UNUSED = 1  # delete each candidate with no mark, except the clauses learned since the last reduction
-REDUCTION_POLICY = REDUCTION_HALF  # the variant of LcgSolver
 # the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: it is at most
 # REDUCTION_GLUE_LBD, so the reduction never deletes the clause
 KEPT_CLAUSE_LBD = 0
@@ -892,16 +885,13 @@ def reduce_clause_store(
     store_top: NDArray,
     itrail: NDArray,
     itrail_sz: int,
-    policy: int,
 ) -> int:
     """
     Deletes clauses that the store can delete, by use (design/proposals/lcg.md, 6.4, "By use"). A clause that is the
     reason of a row of the implication trail is locked: the conflict analysis can still read it. A clause of a nogood
     of the decisions (KEPT_CLAUSE_LBD) is kept, and so is a clause with an LBD of at most REDUCTION_GLUE_LBD that has a
     mark of use. The others are candidates, in this order: the clauses with no mark first, then the highest LBD first,
-    then the oldest first. REDUCTION_HALF deletes the first half of the candidates; REDUCTION_UNUSED deletes each
-    candidate with no mark, except the clauses learned since the last reduction, which have not had a full window.
-    After the reduction, the marks are cleared.
+    then the oldest first. The first half of the candidates is deleted. After the reduction, the marks are cleared.
 
     The other clauses move down, in the same order, with their literals in the same order: the two watched literals
     stay at the first two positions. The rows with REASON_CLAUSE get the new numbers of their clauses, and the nodes
@@ -934,9 +924,6 @@ def reduce_clause_store(
     :param itrail_sz: the number of rows in use
     :type itrail_sz: int
 
-    :param policy: REDUCTION_HALF or REDUCTION_UNUSED
-    :type policy: int
-
     :return: the number of deleted clauses
     :rtype: int
     """
@@ -948,12 +935,9 @@ def reduce_clause_store(
     lbds = clause_lbd[:clause_nb]
     used = clause_used[:clause_nb] != 0
     candidates = np.nonzero(kept & (lbds > KEPT_CLAUSE_LBD) & np.logical_not(used & (lbds <= REDUCTION_GLUE_LBD)))[0]
-    if policy == REDUCTION_UNUSED:
-        deleted = candidates[np.logical_not(used[candidates]) & (candidates < store_top[STORE_REDUCED_CLAUSE_NB])]
-    else:
-        # the clauses with no mark first, then the highest LBD: a stable sort keeps the oldest first among equals
-        order_keys = used[candidates].astype(np.int64) * (np.int64(1) << 32) - lbds[candidates]
-        deleted = candidates[np.argsort(order_keys, kind="mergesort")[: len(candidates) >> 1]]
+    # the clauses with no mark first, then the highest LBD: a stable sort keeps the oldest first among equals
+    order_keys = used[candidates].astype(np.int64) * (np.int64(1) << 32) - lbds[candidates]
+    deleted = candidates[np.argsort(order_keys, kind="mergesort")[: len(candidates) >> 1]]
     kept[:] = True
     kept[deleted] = False
     new_clauses = np.full(clause_nb, -1, dtype=np.int64)
@@ -976,7 +960,6 @@ def reduce_clause_store(
             clause_sz += 1
     store_top[STORE_CLAUSE_NB] = clause_sz
     store_top[STORE_LIT_NB] = lit_nb
-    store_top[STORE_REDUCED_CLAUSE_NB] = clause_sz
     for row in range(itrail_sz):
         if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
             itrail[row, ITRAIL_REASON_DATA] = new_clauses[itrail[row, ITRAIL_REASON_DATA]]

@@ -2206,12 +2206,12 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     which the glue clauses that no reduction deleted took 43% and 64% (6.4, "By use"). The build is as 6.4 gives: the
     mark `clause_used`, set by the walk at an assertion and at a failure; the order of deletion (no mark, then the
     highest LBD, then the oldest); a glue clause kept only with a mark; the marks cleared after each reduction.
-    `store_top` has one more cell, `STORE_REDUCED_CLAUSE_NB`, the number of clauses after the last reduction, which
-    U needs. New tests: an unused glue clause goes and a marked one stays, the order of deletion, the protection of
-    the new clauses in U, the marks cleared; the walk marks a clause at an assertion and at a failure, and
-    `attach_clause` and a move of a watch do not; the two solver tests with frequent reductions run with H and U.
-    The two variants against `lcg` (29d460f0), three runs in rotated order, all the counters the same in each run of
-    a commit:
+    New tests: an unused glue clause goes and a marked one stays, the order of deletion, a nogood of the decisions
+    kept with no mark, the marks cleared; the walk marks a clause at an assertion and at a failure, and
+    `attach_clause` and a move of a watch do not. The two variants were measured in one build: 81a247f7 has the
+    two variants and runs H, and U ran with the same code and U as the default (the solver tests with frequent
+    reductions ran with each variant). Against `lcg` (29d460f0), three runs in rotated order, all the counters the
+    same in each run of a commit:
 
     | | `lcg` | H | U |
     |---|---|---|---|
@@ -2225,7 +2225,8 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     H passes the stop rule of 6.4 for the speed and U fails it: U makes each conflict cheaper, but deletes so many
     clauses that atp-stage2 needs 16% more conflicts for its proof (relearned clauses), and the proof is slower.
     The trees change on all three models, as 6.4 predicts. The tsp times are under 5%: no measurable difference.
-    The census of 6.4 was not done again; the number of clauses in the store shows the effect. U is not kept.
+    The census of 6.4 was not done again; the number of clauses in the store shows the effect. U is not kept, and its
+    code is removed.
     *Gate* (120 s, after a run of 15 s that warms the cache, on mains power; the files
     `results_medium_nucs_81a247f7_byuse_{lcg,flcg}.csv`). The reference is `lcg` (29d460f0, files
     `results_medium_nucs_29d460f0_{all,five,rest}_{lcg,flcg}.csv`), with the rule of 7.1 (a proof, then the objective,

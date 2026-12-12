@@ -41,7 +41,6 @@ from nucs.solvers.lcg.clause_store import (
     KEPT_CLAUSE_LBD,
     REDUCTION_FIRST,
     REDUCTION_INCREMENT,
-    REDUCTION_POLICY,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
     STORE_REDUCTION_CONFLICT_NB,
@@ -306,7 +305,6 @@ class LcgSolver(TreeSearchSolver):
             self.store_top,
             self.itrail,
             int(self.itrail_top[0]),
-            REDUCTION_POLICY,
         )
         self.lcg_statistics[STATS_LCG_IDX_REDUCTION_NB] += 1
         self.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] += deleted_nb

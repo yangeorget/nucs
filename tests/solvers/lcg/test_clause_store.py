@@ -28,12 +28,9 @@ from nucs.solvers.lcg.clause_store import (
     NODE_KEY,
     NODE_NEXT,
     NODE_WATCH,
-    REDUCTION_HALF,
-    REDUCTION_UNUSED,
     STORE_CLAUSE_NB,
     STORE_LIT_NB,
     STORE_NODE_NB,
-    STORE_REDUCED_CLAUSE_NB,
     STORE_UNIT_NB,
     attach_clause,
     bound_key,
@@ -206,7 +203,6 @@ class TestClauseStore:
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
-            REDUCTION_HALF,
         )
         assert deleted_nb == 2
         kept = [clauses[clause] for clause in (1, 3, 4, 5)]
@@ -228,28 +224,23 @@ class TestClauseStore:
         check_nodes(solver)
 
     @pytest.mark.parametrize(
-        "policy,lbds,marked,reduced_nb,expected_kept",
+        "lbds,marked,expected_kept",
         [
-            # half: the glue clause with no mark goes before the clauses with a mark, whatever their LBD
-            (REDUCTION_HALF, [2, 2, 5, 6], [0, 2, 3], 4, [0, 2, 3]),
-            # half: with no mark, the highest LBD first; the marked glue clause 0 is kept
-            (REDUCTION_HALF, [2, 2, 5, 6, 3, 4], [0], 6, [0, 1, 4, 5]),
-            # unused: each candidate with no mark goes, but clause 5, learned since the last reduction, stays
-            (REDUCTION_UNUSED, [2, 2, 5, 6, 3, 4], [0, 3], 5, [0, 3, 5]),
-            # unused: a nogood of the decisions (LBD 0) stays with no mark
-            (REDUCTION_UNUSED, [0, 3], [], 2, [0]),
+            # the glue clause with no mark goes before the clauses with a mark, whatever their LBD
+            ([2, 2, 5, 6], [0, 2, 3], [0, 2, 3]),
+            # with no mark, the highest LBD first; the marked glue clause 0 is kept
+            ([2, 2, 5, 6, 3, 4], [0], [0, 1, 4, 5]),
+            # a nogood of the decisions (LBD 0) stays with no mark, although the clauses with no mark go first
+            ([0, 3, 4], [1, 2], [0, 1]),
         ],
     )
-    def test_reduce_clause_store_by_use(
-        self, policy: int, lbds: list[int], marked: list[int], reduced_nb: int, expected_kept: list[int]
-    ) -> None:
+    def test_reduce_clause_store_by_use(self, lbds: list[int], marked: list[int], expected_kept: list[int]) -> None:
         # design/proposals/lcg.md 6.4, "By use"; clause i has its own two bounds, so the kept clauses are found again
         solver = new_solver(len(lbds) + 1)
         for clause, lbd in enumerate(lbds):
             add_clause(solver, [ge(clause, 5), le(clause + 1, 3)], lbd)
         for clause in marked:
             solver.clause_used[clause] = 1
-        solver.store_top[STORE_REDUCED_CLAUSE_NB] = reduced_nb
         deleted_nb = reduce_clause_store(
             solver.clause_lits,
             solver.clause_start,
@@ -262,13 +253,11 @@ class TestClauseStore:
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
-            policy,
         )
         assert deleted_nb == len(lbds) - len(expected_kept)
         kept = [watched(solver, clause)[0][0] >> 1 for clause in range(int(solver.store_top[STORE_CLAUSE_NB]))]
         assert kept == expected_kept
         assert solver.clause_used[: len(kept)].tolist() == [0] * len(kept)  # each kept clause starts a new window
-        assert solver.store_top[STORE_REDUCED_CLAUSE_NB] == len(kept)
         check_nodes(solver)
 
     def test_reduce_clause_store_deletes_the_oldest_clause_among_equal_lbds(self) -> None:
@@ -287,7 +276,6 @@ class TestClauseStore:
             solver.store_top,
             solver.itrail,
             int(solver.itrail_top[0]),
-            REDUCTION_HALF,
         )
         assert [watched(solver, clause)[0] for clause in range(2)] == [ge(2, 5), ge(3, 5)]
 
@@ -341,7 +329,6 @@ class TestClauseStore:
                     solver.store_top,
                     solver.itrail,
                     int(solver.itrail_top[0]),
-                    REDUCTION_HALF,
                 )
                 check_watches(solver)
                 check_nodes(solver)
