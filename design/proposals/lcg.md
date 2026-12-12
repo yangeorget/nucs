@@ -411,6 +411,7 @@ The clauses are in flat arrays, CSR style, as the propagator tables are:
 | `clause_lits` | `(C_LITS, 2)` | int32 | the literals of all the clauses, concatenated: `[var_side, value]` |
 | `clause_start` | `(C + 1,)` | int32 | for each clause, its first literal; the clause ends where the next one starts |
 | `clause_lbd` | `(C + 1,)` | int32 | the LBD of each clause (step 21: the activities wait for question 2 of 8.2, and the compaction needs no deleted flag) |
+| `clause_used` | `(C + 1,)` | uint8 | 1 for each clause that set a literal or failed in the walk since the last reduction (step 23, 6.4 "By use") |
 | `watch_head` | `(2 * domain_nb,)` | int32 | for each `var_side`, the first watch of the literals that a change of this bound can make false |
 | `watches` | `(W, WATCH_WIDTH)` | int32 | linked watch entries: `[CLAUSE, VALUE, NEXT]` |
 | `unit_lits` | `(U, 2)` | int32 | the learned clauses with one literal: `[var_side, value]`; they have no watches (4.7) |
@@ -1100,7 +1101,7 @@ conflicts, at any level, as in MiniSat and Glucose, and it needs three more rule
   enumeration, is the only record that the search found the solution. A learned clause is implied by the constraints and
   by these nogoods, so the search can learn it again; a nogood of a solution is not. A reduction that deleted one let
   the search find the solution again (queens 8 with the median value: 93 solutions). These clauses are stored with an
-  LBD of 0 (`KEPT_CLAUSE_LBD`), which the glue rule keeps. The test is on the kind of the conflict, so the clauses of
+  LBD of 0 (`KEPT_CLAUSE_LBD`), which the reduction keeps with or without a mark of use ("By use" below). The test is on the kind of the conflict, so the clauses of
   the other nogoods of the decisions are kept too: a dead end where no search claims a variable, and an analysis with
   no asserting clause. The constraints imply them, but they are rare.
 

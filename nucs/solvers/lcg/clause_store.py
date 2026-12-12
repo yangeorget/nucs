@@ -98,8 +98,8 @@ STORE_WIDTH = 5
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
 REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is kept while the walk marks it
-# the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: it is at most
-# REDUCTION_GLUE_LBD, so the reduction never deletes the clause
+# the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: the reduction
+# keeps each clause with this LBD, with or without a mark of use (reduce_clause_store)
 KEPT_CLAUSE_LBD = 0
 
 # What propagate_clauses returns when no clause fails; a clause that fails returns its index instead.
@@ -712,7 +712,9 @@ def attach_clause(
         # the caller analyzes the clause as a conflict, then backjumps. A backjump that keeps the second watch false and
         # frees the first one makes the clause unit, and no later change of the bound of the second watch visits it:
         # the walks start after the node of the last row of the bound (design/proposals/lcg.md, 4.8). Thus the
-        # propagation goes back to the row that made the second watch false, and visits it again
+        # propagation goes back to the row that made the second watch false, and visits it again. The clause gets no mark
+        # of use, as the walk would give it at a failure: the analysis learns a new clause from it at once, and the
+        # search uses the new clause (design/proposals/lcg.md, 6.4, "By use": only the walk sets the mark)
         if second_rank >= 0:
             clause_head[0] = min(clause_head[0], second_rank)
         return False
