@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.0.0
+
 ### Added
 
 - **A solver `LcgSolver` (`nucs.solvers.lcg.lcg_solver`), for lazy clause generation.** At each failure, it learns
