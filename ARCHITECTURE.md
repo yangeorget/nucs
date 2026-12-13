@@ -29,7 +29,9 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   `bc_algorithm` (`bc_algorithm.py`), registered as `CONSISTENCY_ALG_BC` in `consistency_algorithms.py`. The search
   driver is `run_search_loop`, the compiled loop that `BacktrackSolver` calls, in the same module. `lcg/` holds
   `LcgSolver`, for lazy clause generation (`design/proposals/lcg.md`), with its own `run_search_loop` in the same module
-  (`lcg_solver.py`), and its own propagation (`lcg_algorithm.py`). The base class of both solvers, `TreeSearchSolver`
+  (`lcg_solver.py`), its own propagation (`lcg_algorithm.py`), and the parts of the learning: `literals.py`,
+  `implication_trail.py`, `decisions.py`, `explanations.py`, `conflict_analysis.py` and `clause_store.py` (see *The
+  solve loop of `LcgSolver`* below). The base class of both solvers, `TreeSearchSolver`
   (`tree_search_solver.py`), holds the Python part of the search: the state, the restarts, the optimization modes and
   the growth of the arrays; a subclass gives only its compiled loop, in `_run_search_loop`. The same module holds what
   the two loops share: the statuses that say why a loop returned, the cells of the search control and `get_solution`.
@@ -83,6 +85,50 @@ to the choice point that the search resumes.
 A **descent** is the search from one start at the root to the next restart. Without restarts, the whole search is one
 descent. A descent is not one call of `run_search_loop`: a call also returns at each solution and each time an
 array must grow, so one descent can take many calls.
+
+### The solve loop of `LcgSolver`
+
+`LcgSolver` (lazy clause generation) has the same two phases, and learns a clause from each failure. Its parts are in
+`nucs/solvers/lcg/`, and the docstring of each module gives its rules:
+
+- **Literals** (`literals.py`). A literal is a fact about one bound: `[x >= v]` or `[x <= v]`, the pair
+  `(var_side, value)` with `var_side = (variable << 1) | side`. The domains are intervals, so these two kinds are
+  sufficient, and no Boolean variable is created for a literal.
+- **The implication trail** (`implication_trail.py`). Each bound change of the path is one row, with its choice point
+  (its level) and its reason: a decision, a propagator call (`REASON_PROPAGATOR`, with the first row of the call:
+  the bounds that the call read), or a clause (`REASON_CLAUSE`). The rows of one bound make a chain, with skew-binary jump
+  pointers, so that the analysis finds the row of a literal in O(log n) steps (`first_row`, `bound_at`). The undo
+  trail still restores the state; the implication trail only records.
+- **The propagation** (`lcg_algorithm`) is `bc_algorithm` with two more steps: the write-back records each change
+  that a propagator makes on the implication trail, and the learned clauses propagate before each propagator call
+  (`propagate_clauses`), the cheaper step first. It is compiled without the reference-counting runtime, as `bc_algorithm` is (see *The
+  propagation loop is compiled without the reference-counting runtime* below).
+- **Decisions** (`decisions.py`). Each decision is one literal on its own choice point. The domain heuristics stay as
+  they are, and their result maps to one or two literals.
+- **Explanations** (`explanations.py`, and the `explain_*` functions of the propagators). To explain a row that a
+  propagator wrote, the solver rebuilds the bounds that the call read, from the chains of the trail, and calls the
+  `explain_fct` that the propagator registered (see the `add-propagator` skill). The default, `explain_naive`, gives
+  all the bounds of the call: it is correct for each sound propagator, only long.
+- **The conflict analysis** (`conflict_analysis.py`) is the first unique implication point (1UIP): from the nogood of
+  the failure, it replaces the literals of the level of the conflict with their explanations, down the trail, until
+  one is left. The learned clause asserts its negation at the assertion level, the highest level of the other
+  literals. The activities of the variables of the conflict go up (`VAR_HEURISTIC_ACTIVITY`).
+- **Learn and backjump** (`learn_and_backjump`, in `lcg_solver.py`). The clause goes into the store, the search jumps
+  back to the assertion level, and the clause sets its literal there. No alternative is parked on a choice point: the
+  learned clause gives the next branch. After a solution, the nogood of the solution is a conflict too: the bound of
+  the objective, or the decisions of the path.
+- **The clause store** (`clause_store.py`). The literals of all the clauses are in flat arrays, CSR style, and each
+  clause has two watched literals. The watches of a bound are in nodes, one for each value, in the order in which the
+  values become false, so a bound change visits only the watches that it makes false. The implication trail is the
+  queue of the propagation of the clauses: `clause_head` is its first row that the walk has not visited.
+- **The reduction** (`reduce_clause_store`). After a number of conflicts that grows at each reduction, the store
+  deletes half of the clauses that it can delete: the clauses that the search did not use since the last reduction
+  first, then the highest LBD. It keeps the reasons of the rows of the trail, the nogoods of the decisions and the
+  glue clauses (LBD of at most 2) that the search used.
+
+With `-f`, `fzn-nucs --lcg` chooses the variables by activity (`VAR_HEURISTIC_ACTIVITY`) and their values by phase
+saving (`DOM_HEURISTIC_SAVED_VALUE`), with last-conflict and Luby restarts. The debug mode of `LcgSolver` replays the
+implication trail at each node, and checks each explanation and each learned clause: the tests use it.
 
 ## Constants
 
@@ -582,6 +628,21 @@ Do not introduce a construct that only Numba can run without a non-JIT fallback.
 
 This section records the ideas that were measured and rejected, with the numbers. Each of them looks good on paper;
 the notes say why it does not pay in NuCS, so that nobody tries it a second time without a new reason.
+
+### Two ways of making the walk of the learned clauses cheaper that were slower
+
+*(measured 2026-12-11, design/proposals/lcg.md, step 23)* In `LcgSolver`, the walk of the learned clauses is about one
+third of the time of atp-stage2, and 92% of its visits find the clause true by its other watched literal (a skip).
+
+**A blocking literal in each watch.** MiniSat keeps a copy of one literal of the clause in each watch, and tests the
+copy before it reads the clause. In NuCS, the copy made each watch 12 bytes instead of 4, and the walk was 5% to 8%
+slower: the test through the copy cost more than the read of the clause, and the larger array cost everywhere.
+
+**Deleting all the clauses that the search did not use.** A census of the walk found that 98% of the skips are of
+clauses that set no literal and failed no time since the last reduction. A reduction that deleted all of them, except
+the new ones, made each conflict cheaper, but the proof of atp-stage2 needed 16% more conflicts, to learn the deleted
+clauses again: 0.95×. The reduction that was kept deletes half, the unused clauses first, and keeps the glue clauses
+that the search used: 1.19× and 1.37×. The unused glue clauses that it keeps still take 43% of the skips.
 
 ### Four ways of making a propagator incremental that do not work
 

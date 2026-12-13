@@ -81,6 +81,20 @@ On 41 MiniZinc challenge instances in 60 s, the free search found a better resul
 11 and a worse one on 5. The 5 are models whose search annotation carries knowledge that dom/wdeg does not have,
 so :code:`-f` is not always the better choice.
 
+**Lazy clause generation.** With :code:`--lcg`, NuCS solves the model with :code:`LcgSolver` (see
+:doc:`solvers`): it learns a clause from each failure, and jumps back over the decisions that the clause does not
+need. The search annotations and the restart options do not change. With :code:`-f --lcg`, the free search chooses
+the variables by their activity in the recent conflicts, and their values by the last value that each variable had
+(phase saving), with last-conflict and Luby restarts (scale 500).
+
+.. code-block:: bash
+
+   minizinc --solver nucs --lcg model.mzn
+   minizinc --solver nucs -f --lcg model.mzn
+
+On the 16 medium instances of the MiniZinc challenge 2026 in 120 s, :code:`-f --lcg` found a better result than
+:code:`-f` on 11 and a worse one on 3. On four of them, only :code:`-f --lcg` found a solution.
+
 A model that uses a builtin the adapter does not yet support exits with a clear
 :code:`constraint '<name>' is not supported` message.
 

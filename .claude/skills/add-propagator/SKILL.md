@@ -1,6 +1,6 @@
 ---
 name: add-propagator
-description: Adds a constraint propagator to NuCS from start to end — the propagator module, its ALG_* registration, the tests, the reference documentation and, when necessary, the FlatZinc builtin. Use when implementing a new constraint or global, when a FlatZinc or MiniZinc builtin needs a native propagator, or when giving an existing propagator a vacuity check, a state block or change reporting.
+description: Adds a constraint propagator to NuCS from start to end — the propagator module, its ALG_* registration, the tests, the reference documentation and, when necessary, the FlatZinc builtin. Use when implementing a new constraint or global, when a FlatZinc or MiniZinc builtin needs a native propagator, or when giving an existing propagator a vacuity check, a state block, change reporting or an explain function for LcgSolver.
 ---
 
 # Add a propagator
@@ -90,6 +90,7 @@ Read a reference only when its row applies:
 | `is_vacuous_<name>`    | the parameters (and the domains) can make the constraint true for all values  | `references/vacuity.md`     |
 | `get_state_<name>`     | the propagator needs scratch space, a hint between calls, or a state per node | `references/state-block.md` |
 | `reports_changes=True` | many calls narrow nothing, so the engine must not do its write-back scan      | `references/state-block.md` |
+| `explain_<name>`       | `LcgSolver` explains the propagator often, and the naive explanation is long  | `references/explain.md`     |
 
 ## 3. Register
 
@@ -111,6 +112,7 @@ ALG_<NAME> = register_propagator(
     idempotent=False,                # default True: make sure that it is correct, see above
     get_state_fct=get_state_<name>,  # default get_state_default: no state block
     reports_changes=True,            # default False
+    explain_fct=explain_<name>,      # default explain_naive: the bounds of all the variables, correct but long
 )
 ```
 
@@ -145,7 +147,7 @@ that is entailed if the propagator returns `PROP_ENTAILMENT`. Then make sure tha
   `tests/propagators/test_lexleq.py::test_soundness_against_brute_force` does. The `write-tests` skill tells what the
   helper checks.
 
-The references give the tests of a vacuity check and of a state block.
+The references give the tests of a vacuity check, of a state block and of an explain function.
 
 ## 5. Document
 

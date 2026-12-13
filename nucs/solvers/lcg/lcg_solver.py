@@ -161,15 +161,17 @@ class LcgSolver(TreeSearchSolver):
     Its propagation is always bound consistency, and no parameter selects another one: the conflict analysis needs a
     reason for each change of a bound, and a custom consistency algorithm gives none.
 
-    At this step (design/proposals/lcg.md, 7.0, step 10), it records each bound change on the path, with its choice
-    point and its reason, on the implication trail (nucs.solvers.lcg.implication_trail), and each decision is one
-    literal on its own choice point (nucs.solvers.lcg.decisions). At each conflict, it learns a clause by the 1UIP
-    analysis (nucs.solvers.lcg.conflict_analysis), adds it to the store, which propagates the clauses
-    (nucs.solvers.lcg.clause_store), and jumps back to the assertion level of the clause, where the clause sets its
-    asserting literal (learn_and_backjump). After a solution, the nogood of the solution is a conflict too: the bound of
-    the objective when it is armed, else the decisions of the path. It finds the solutions and the optima of
-    BacktrackSolver, with another tree, and the solutions can come in another order. The debug mode keeps the learned
-    clauses (learned_clauses), so that the tests can check them.
+    It records each bound change on the path, with its choice point and its reason, on the implication trail
+    (nucs.solvers.lcg.implication_trail), and each decision is one literal on its own choice point
+    (nucs.solvers.lcg.decisions). At each conflict, it learns a clause by the 1UIP analysis
+    (nucs.solvers.lcg.conflict_analysis), with the explain functions of the propagators, adds it to the store, which
+    propagates the clauses and deletes the clauses that the search does not use (nucs.solvers.lcg.clause_store), and
+    jumps back to the assertion level of the clause, where the clause sets its asserting literal (learn_and_backjump).
+    After a solution, the nogood of the solution is a conflict too: the bound of the objective when it is armed, else
+    the decisions of the path. It finds the solutions and the optima of BacktrackSolver, with another tree, and the
+    solutions can come in another order. The debug mode keeps the learned clauses (learned_clauses), so that the tests
+    can check them. ARCHITECTURE.md ("The solve loop of LcgSolver") gives an overview, and design/proposals/lcg.md
+    the design.
     """
 
     def __init__(

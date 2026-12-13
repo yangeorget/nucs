@@ -4,9 +4,13 @@
 Solvers
 *******
 
-NuCS comes with the following solver.
+NuCS comes with the following solvers.
 
 .. autoclass:: nucs.solvers.backtrack.backtrack_solver.BacktrackSolver
+   :members:
+   :inherited-members:
+
+.. autoclass:: nucs.solvers.lcg.lcg_solver.LcgSolver
    :members:
    :inherited-members:
 
