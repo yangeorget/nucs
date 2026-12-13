@@ -10,6 +10,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Added
 
+- **A solver `LcgSolver` (`nucs.solvers.lcg.lcg_solver`), for lazy clause generation.** At each failure, it learns
+  a clause from the explanations of the propagators (1UIP analysis), adds it to a store that propagates the clauses
+  with two watched literals, and jumps back to the highest decision that the clause needs. It takes the searches, the
+  restart policy and last-conflict of `BacktrackSolver`, and finds the same solutions and optima, with another tree.
+  Its propagation is always bound consistency. `ARCHITECTURE.md` ("The solve loop of `LcgSolver`") and
+  `design/proposals/lcg.md` describe it; `fzn-nucs --lcg` uses it (see below).
 - **An optional `explain_fct` parameter of `register_propagator`.** An explain function tells why a call of the
   propagator set a bound, or failed, with the signature `SIGN_EXPLAIN` (`nucs.propagators.propagators`). Only
   `LcgSolver` (lazy clause generation) uses it. The default, `explain_naive`
@@ -47,8 +53,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   the restart options do not change. With `-f`, `VAR_HEURISTIC_ACTIVITY` chooses the variables and
   `DOM_HEURISTIC_SAVED_VALUE` their values, instead of dom/wdeg and the smallest value; last-conflict and Luby
   restarts (scale 500) stay the defaults, as without `--lcg`. The solver configuration declares `--lcg` to MiniZinc
-  (`minizinc --solver nucs --lcg model.mzn`). The mode is under construction: most of its explanations are naive, so
-  it is slower than the default.
+  (`minizinc --solver nucs --lcg model.mzn`). On the 16 medium instances of the MiniZinc challenge 2026 (120 s),
+  `-f --lcg` finds a better result than `-f` on 11 and a worse one on 3 (nside, spot5, tdtsp); on four of them, only
+  `-f --lcg` finds a solution.
   The propagation of the learned clauses visits only the watches of the literals that a bound change makes false: on
   atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
   and proves the optimum of atp-stage2 in 93 s instead of about 480 s. The conflict analysis finds the row of a

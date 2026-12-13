@@ -2319,6 +2319,15 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
 
 25. **Write the documentation.** `ARCHITECTURE.md`, an `explain` step in the `add-propagator` skill, and the
     changelog.
+    *Done* (2026-12-13). `ARCHITECTURE.md`: the modules of `nucs/solvers/lcg/` in the structure, a section *The solve
+    loop of `LcgSolver`* (the literals, the implication trail, the propagation, the decisions, the explanations, the
+    analysis, the backjump, the store and its reduction), and an entry in *Explored, not adopted* for the blocking
+    literal and the deletion of all the unused clauses (step 23). The `add-propagator` skill: a row for
+    `explain_<name>` in its optional declarations, and `references/explain.md` (when to write one, the contract, the
+    trap of a loop inside one call, the explanation by deletion, the tests). The changelog: an entry for `LcgSolver`,
+    and the result of step 26 in the entry of `--lcg` in place of "under construction". Not in the plan, but needed:
+    the documentation for the users (`docs/source`: `solvers.rst`, `minizinc.rst` and the reference of the solvers
+    give `LcgSolver` and `--lcg`), and the docstring of `LcgSolver`, which still described step 10.
 26. **Release.** Run the `release` skill (a minor version if no signature changed). If gate 3 passed, make LCG the
     default of `fzn-nucs -f` (question 5 of 8.2); the annotated search keeps `BacktrackSolver`.
     *The input of the decision* (2026-12-13, at e6d41741, after step 23): LCG `-f` against `BacktrackSolver` `-f` on
