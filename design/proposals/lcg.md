@@ -1076,10 +1076,10 @@ rule of question 2 of Part 8 for the activities.
 ### 6.3 Restarts and the free search of `fzn-nucs`
 
 The restarts exist (`restarts.py`). With learning, they help more than without it: each descent starts with all
-that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict and Luby 500. In the LCG mode,
-`-f` uses the activities and the saved values, and keeps last-conflict and Luby 500: step 19 measured the scales
-100, 500, 2,500 and 10,000, with and without last-conflict, and this pair won. Since step 26, the LCG mode is the
-default of `-f`, and `-f --no-lcg` gives dom/wdeg.
+that the earlier descents learned. `fzn-nucs -f --no-lcg` uses dom/wdeg, last-conflict and Luby 500 (the `-f` of
+NuCS before step 26). In the LCG mode, the default of `-f` since step 26, `-f` uses the activities and the saved
+values, and keeps last-conflict and Luby 500: step 19 measured the scales 100, 500, 2,500 and 10,000, with and
+without last-conflict, and this pair won.
 
 ### 6.4 Clause database reduction
 
