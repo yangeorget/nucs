@@ -62,6 +62,10 @@ Answer = frozenset[Solution] | int | None
 # Gecode does not end an enumeration that restarts: it finds the same solutions again. The reference solvers get the
 # model without it, since the search does not change the answer.
 RESTART_ANNOTATION = " :: restart_luby(2)"
+# the first index of an array on an offset index set: 1 is the index set of FlatZinc, so it is not a choice. Gecode
+# rejects arg_max, arg_min and inverse on a negative one ("Number out of limits"), and Chuffed alone is not a reference.
+OFFSET_BASES = (-1, 0, 2)
+NONNEGATIVE_OFFSET_BASES = (0, 2)
 SEARCH_ANNOTATIONS = (
     "",
     " :: int_search(XS, input_order, indomain_min, complete)",
@@ -79,7 +83,15 @@ class TestDifferential:
         "seed", [seed if seed < 8 else pytest.param(seed, marks=SLOW_WITHOUT_JIT) for seed in range(40)]
     )
     def test_solve_random_model(self, seed: int, reference_solvers: list[str]) -> None:
-        _assert_agrees_with_the_references(seed, reference_solvers)
+        assert_agrees_with_the_references(seed, reference_solvers, False)
+
+    # MiniZinc gives each FlatZinc array the index set 1..n, but not its values: a library file of NuCS that reads
+    # index_set must pass the offset to the propagator (bin_packing_load and diffn returned UNSAT on 0-based arrays)
+    @pytest.mark.parametrize(
+        "seed", [seed if seed < 4 else pytest.param(seed, marks=SLOW_WITHOUT_JIT) for seed in range(20)]
+    )
+    def test_solve_random_model_on_offset_index_sets(self, seed: int, reference_solvers: list[str]) -> None:
+        assert_agrees_with_the_references(seed, reference_solvers, True)
 
 
 @pytest.fixture(scope="module")
@@ -90,28 +102,40 @@ def reference_solvers() -> list[str]:
     :return: the ids of the reference solvers
     :rtype: list[str]
     """
-    assert MINIZINC is not None
-    result = subprocess.run(
-        [MINIZINC, "--solvers-json"], capture_output=True, text=True, timeout=60, check=True, env=os.environ
-    )
-    listed = {solver["id"] for solver in json.loads(result.stdout)}
-    solvers = [solver for solver in REFERENCE_SOLVERS if solver in listed]
+    solvers = listed_reference_solvers()
     if not solvers:
         pytest.skip("minizinc lists neither Gecode nor Chuffed")
     return solvers
 
 
-def _assert_agrees_with_the_references(seed: int, reference_solvers: list[str]) -> None:
+def listed_reference_solvers() -> list[str]:
+    """
+    Returns the reference solvers that ``minizinc`` lists.
+
+    :return: the ids of the reference solvers, maybe none
+    :rtype: list[str]
+    """
+    assert MINIZINC is not None
+    result = subprocess.run(
+        [MINIZINC, "--solvers-json"], capture_output=True, text=True, timeout=60, check=True, env=os.environ
+    )
+    listed = {solver["id"] for solver in json.loads(result.stdout)}
+    return [solver for solver in REFERENCE_SOLVERS if solver in listed]
+
+
+def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], offset_index_sets: bool) -> None:
     """
     Solves the random model of a seed with NuCS, with and without LCG, and with each reference solver, and checks that
-    all the answers are equal.
+    all the answers are equal. Calls pytest.skip when the answer of the references cannot be trusted.
 
     :param seed: the seed of the model
     :type seed: int
     :param reference_solvers: the ids of the reference solvers
     :type reference_solvers: list[str]
+    :param offset_index_sets: whether the model puts its globals on arrays whose index sets do not start at 1
+    :type offset_index_sets: bool
     """
-    model, objective = _random_model(seed)
+    model, objective = _random_model(seed, offset_index_sets)
     # the references first: with no answer to trust, the seed shows nothing, and NuCS must not fail it
     runs = {solver: _reference_run(model, solver, objective is None) for solver in reference_solvers}
     rejected = {solver: run.stderr.strip() for solver, run in runs.items() if run.stdout.strip() == "=====ERROR====="}
@@ -288,15 +312,17 @@ def _answer(stream: str, objective: dict[str, int] | None) -> Answer:
     return sum(coefficient * values[name] for name, coefficient in objective.items())
 
 
-def _random_model(seed: int) -> tuple[str, dict[str, int] | None]:
+def _random_model(seed: int, offset_index_sets: bool) -> tuple[str, dict[str, int] | None]:
     """
     Makes a small random MiniZinc model: a few integer variables with the same domain, a few constraints of random
     kinds, a random search annotation, and in one case of three a linear objective to minimize. The variables are
-    scalars so that all the solvers print the solutions in the same form. To sweep more seeds, call
-    _assert_agrees_with_the_references on them.
+    scalars so that all the solvers print the solutions in the same form: a global on an offset index set gets its
+    arrays from array1d, which declares no variable. To sweep more seeds, run scripts/differential_sweep.py.
 
     :param seed: the seed
     :type seed: int
+    :param offset_index_sets: whether the constraints are globals on arrays whose index sets do not start at 1
+    :type offset_index_sets: bool
 
     :return: the MiniZinc text, and the coefficient of each variable in the objective, or None for a satisfaction model
     :rtype: tuple[str, Optional[dict[str, int]]]
@@ -307,12 +333,12 @@ def _random_model(seed: int) -> tuple[str, dict[str, int] | None]:
     xs = [f"x{i}" for i in range(1, rng.randint(4, 5) + 1)]
     lines = ['include "globals.mzn";'] + [f"var {lo}..{hi}: {x};" for x in xs]
     fresh: list[str] = []  # the variables that a constraint declares for itself
-    makers = list(CONSTRAINT_MAKERS)
+    makers = list(OFFSET_INDEX_SET_MAKERS if offset_index_sets else CONSTRAINT_MAKERS)
     for _ in range(rng.randint(2, 4)):
         maker = rng.choice(makers)
-        if maker is _permutation:
+        if maker in FRESH_VARIABLE_MAKERS:
             # each one declares its own variables: two of them can give a million solutions
-            makers.remove(_permutation)
+            makers = [other for other in makers if other not in FRESH_VARIABLE_MAKERS]
         lines += maker(rng, xs, lo, hi, fresh)
     annotation = rng.choice(SEARCH_ANNOTATIONS).replace("XS", f"[{', '.join(xs + fresh)}]")
     if rng.randrange(3) == 0:
@@ -445,6 +471,115 @@ def _permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: lis
     return lines + [f"var 1..{m}: {z};" for z in zs] + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]);"]
 
 
+def _array1d(base: int, items: list[str]) -> str:
+    return f"array1d({base}..{base + len(items) - 1}, [{', '.join(items)}])"
+
+
+def _offset_base(rng: random.Random, negative: bool = True) -> int:
+    return rng.choice(OFFSET_BASES if negative else NONNEGATIVE_OFFSET_BASES)
+
+
+def _offset_element(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    index, value = rng.sample(xs, 2)
+    size = rng.randint(3, 4)
+    if rng.randrange(2) == 0:
+        array = [str(rng.randint(lo, hi)) for _ in range(size)]
+    else:
+        array = [rng.choice(xs) for _ in range(size)]
+    return [f"constraint {_array1d(_offset_base(rng), array)}[{index}] = {value};"]
+
+
+def _offset_arg(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    *array, result = rng.sample(xs, 4)
+    return [f"constraint {rng.choice(['arg_max', 'arg_min'])}({_array1d(_offset_base(rng, False), array)}) = {result};"]
+
+
+def _offset_member(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    *array, value = rng.sample(xs, 4)
+    if rng.randrange(2) == 0:
+        array = [str(v) for v in rng.sample(range(lo, hi + 1), 3)]
+    return [f"constraint member({_array1d(_offset_base(rng), array)}, {value});"]
+
+
+def _offset_lex(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    a, b, c, d = rng.sample(xs, 4)
+    # the two arrays get different index sets: the constraint compares them by position
+    arrays = f"{_array1d(_offset_base(rng), [a, b])}, {_array1d(_offset_base(rng), [c, d])}"
+    return [f"constraint {rng.choice(['lex_lesseq', 'lex_less'])}({arrays});"]
+
+
+def _offset_cardinality(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    array = rng.sample(xs, 3)
+    a, b = rng.sample(xs, 2)
+    v, w = rng.sample(range(lo, hi + 1), 2)
+    base = _offset_base(rng)
+    arrays = f"{_array1d(_offset_base(rng), array)}, {_array1d(base, [str(v), str(w)])}, {_array1d(base, [a, b])}"
+    return [f"constraint global_cardinality({arrays});"]
+
+
+def _offset_scheduling(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    base = _offset_base(rng)
+    starts = rng.sample(xs, 3)
+    durations = [str(rng.randint(1, 3)) for _ in starts]
+    kind = rng.choice(["disjunctive", "disjunctive_strict", "cumulative"])
+    if kind != "cumulative":
+        return [f"constraint {kind}({_array1d(base, starts)}, {_array1d(base, durations)});"]
+    resources = [str(rng.randint(1, 2)) for _ in starts]
+    arrays = f"{_array1d(base, starts)}, {_array1d(base, durations)}, {_array1d(base, resources)}"
+    return [f"constraint cumulative({arrays}, {rng.randint(2, 3)});"]
+
+
+def _offset_diffn(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    base = _offset_base(rng)
+    x1, x2, y1, y2 = rng.sample(xs, 4)
+    widths = [str(rng.randint(1, 2)) for _ in range(2)]
+    heights = [str(rng.randint(1, 2)) for _ in range(2)]
+    origins = f"{_array1d(base, [x1, x2])}, {_array1d(base, [y1, y2])}"
+    return [f"constraint diffn({origins}, {_array1d(base, widths)}, {_array1d(base, heights)});"]
+
+
+def _offset_permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # the values of the variables are positions in the index set of the other array, or of the same array
+    m = rng.randint(3, 4)
+    kind = rng.choice(["circuit", "subcircuit", "inverse"])
+    base, other_base = _offset_base(rng, kind != "inverse"), _offset_base(rng, kind != "inverse")
+    ys = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
+    fresh += ys
+    value_base = other_base if kind == "inverse" else base
+    lines = [f"var {value_base}..{value_base + m - 1}: {y};" for y in ys] + [f"constraint {ys[0]} != {rng.choice(xs)};"]
+    if kind != "inverse":
+        return lines + [f"constraint {kind}({_array1d(base, ys)});"]
+    zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
+    fresh += zs
+    return (
+        lines
+        + [f"var {base}..{base + m - 1}: {z};" for z in zs]
+        + [f"constraint inverse({_array1d(base, ys)}, {_array1d(other_base, zs)});"]
+    )
+
+
+def _offset_bin_packing(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # the bins are positions in the index set of the loads or of the capacities, and one value is not a bin
+    bin_nb = rng.randint(2, 3)
+    base, item_base = _offset_base(rng), _offset_base(rng)
+    bins = [f"y{len(fresh) + i}" for i in range(1, 4)]
+    fresh += bins
+    weights = [str(rng.randint(1, 2)) for _ in bins]
+    lines = [f"var {base - 1}..{base + bin_nb - 1}: {b};" for b in bins] + [
+        f"constraint {bins[0]} != {rng.choice(xs)};"
+    ]
+    kind = rng.choice(["bin_packing_load", "bin_packing_capa", "bin_packing"])
+    if kind == "bin_packing_load":
+        loads = rng.sample(xs, bin_nb)
+        constraint = f"bin_packing_load({_array1d(base, loads)}, {_array1d(item_base, bins)}, "
+    elif kind == "bin_packing_capa":
+        capacities = [str(rng.randint(1, 3)) for _ in range(bin_nb)]
+        constraint = f"bin_packing_capa({_array1d(base, capacities)}, {_array1d(item_base, bins)}, "
+    else:
+        constraint = f"bin_packing({rng.randint(2, 3)}, {_array1d(item_base, bins)}, "
+    return lines + [f"constraint {constraint}{_array1d(item_base, weights)});"]
+
+
 CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]], list[str]], ...] = (
     _linear,
     _logic,
@@ -458,3 +593,17 @@ CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]
     _regular,
     _permutation,
 )
+# the globals whose meaning, or whose library file in NuCS, depends on the index sets of their arrays
+OFFSET_INDEX_SET_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]], list[str]], ...] = (
+    _offset_element,
+    _offset_arg,
+    _offset_member,
+    _offset_lex,
+    _offset_cardinality,
+    _offset_scheduling,
+    _offset_diffn,
+    _offset_permutation,
+    _offset_bin_packing,
+)
+# the makers that declare their own variables: a model gets at most one of them
+FRESH_VARIABLE_MAKERS = (_permutation, _offset_permutation, _offset_bin_packing)

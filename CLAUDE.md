@@ -23,6 +23,8 @@ Each convention lives in a skill under `.claude/skills/`, loaded on demand — i
 - Making the solver faster, judging a change to the speed or to the pruning, or comparing two commits:
   `measure-speed`.
 - Comparing NuCS with other MiniZinc solvers, or running a benchmark round on challenge instances: `compare-solvers`.
+- Changing a FlatZinc builtin, a `.mzn` file of the NuCS library, the filtering of a propagator or an explain
+  function, or checking an answer that another solver contradicts: `differential-test`.
 - After editing any Python file under `nucs/`, `tests/` or `scripts/`: `check-style`. It must pass before committing.
 - Running or debugging tests, with or without the JIT: `run-tests`.
 - Writing or editing a test: `write-tests`.
