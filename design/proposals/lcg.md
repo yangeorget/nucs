@@ -2242,11 +2242,55 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
 
     All the losses come from other trees: H deletes other clauses, and the free search with restarts amplifies each
     change. The stop rule passes, with no margin on `-f` (as many losses as wins).
+    *The profile after the reduction* (2026-12-13, at fffa3f3d, the method of the *Correction* above; the samples
+    outside the jitted code are left out of the total). tdtsp `-f`: the walk of the clauses 21% of the time (40%
+    before), of which the test of the other watched literal 10%; `element_eq` and `element_l_eq` together 28% to 30%;
+    `analyze_conflict` 11%, mostly the loop of `first_row` (3.3%) and the read of the row that it finds (3.5%); the
+    reference counts (`NRT_incref`, `NRT_decref`) 9%; the walk of the triggers 6.5%. atp-stage2 annotated (from 60 s
+    to 90 s, a later window than before, so the two shares do not compare well): the walk of the clauses 34%, of which
+    the test of the other watched literal 15%; `disjunctive` 21%; the reference counts 12%; `linear_eq_c` 4%.
+    *Correction* (2026-12-13). With `NUMBA_DEBUGINFO=1`, Numba gives the functions that it lowers the attribute
+    `noinline` (`numba/core/lowering.py`). The scalar `min` and `max` of Numba 0.68 are overloads (`ol_min`,
+    `ol_max`), so in a profile with debug information they are real calls; in a normal build, LLVM inlines them (the
+    machine code of `bc_algorithm` and `compute_domains_element_eq` on `main` has no call to them). Thus "the `min`
+    and `max` of Numba about 6%" in the record of the search of 4.9 is an artifact of the profile: that time belongs
+    to their callers, mostly the write-back of the domains in `lcg_algorithm`. A change that replaced them by
+    comparisons was built and not kept. The functions that Numba inlines on its own IR (`inline="always"`) are not
+    changed by the debug information.
+    *The census of 6.4 again* (2026-12-13, a scratch copy of fffa3f3d with the counters of 6.4, 120 s; a clause is
+    *old* when it was kept by the last reduction, *new* when it was learned after it). The other counts do not change:
+    99.9% of the nodes that a walk crosses were crossed before, and 92% (atp-stage2) and 97% (tdtsp) of the visits are
+    skips. The skips of atp-stage2:
+
+    | clauses | clauses / skips / uses |
+    |---|---|
+    | LBD 1-2, unused, old | 38.6% / 43.0% / 0% |
+    | LBD 1-2, used | 0.6% / 0.6% / 49.4% |
+    | LBD 3-5, unused, old | 16.6% / 17.8% / 0% |
+    | LBD 3-5, unused, new | 37.2% / 33.5% / 0% |
+    | LBD 3-5, used | 2.0% / 1.2% / 49.0% |
+    | LBD 6-10 | 3.2% / 3.1% / 1.6% |
+
+    The unused clauses still take 97.7% of the skips (98.6% before H). Among the clauses with no mark, H deletes the
+    highest LBD first, so the unused glue clauses go last, and nearly all of them stay: the old unused glue clauses
+    take 43% of the skips on atp-stage2 and 44% on tdtsp. To remove these skips, a reduction must delete the old
+    unused clauses first. U did so, and the proof of atp-stage2 needed 16% more conflicts, to learn the deleted
+    clauses again: 0.95×. A variant that keeps the half of H but deletes the old unused clauses first would delete
+    about 49% of the store of atp-stage2, against about 55% for U, so it is likely to give the result of U. A glue
+    clause that is not used in one window is used again later; CaDiCaL also keeps its glue clauses with no test of
+    use. Thus the reduction has no large lever left on the walk: on atp-stage2, it is near the floor of the design
+    of 4.4 and 4.8, and the remaining lever is a cheaper visit, which #267 found slower.
+    *Step 23 is closed* (2026-12-13). From step 22 (6287c186) to fffa3f3d: the proof of atp-stage2 annotated in 68 s
+    (about 480 s before), and tdtsp `-f` 2.8 × 2.33 × 1.37, about 9 times more choices per second.
     Then **do the optional work only if the measurements show the need:** the explanation of `cumulative`
     ([schutt-cumulative], moved from step 22); a cheaper fallback for the later passes of `circuit_chains` (step 22:
     15-27% of the time on tsp), which explains the fixing of a successor in an earlier pass by its own rule, or one
     pass in the LCG mode (5.2); clause minimization (question 6 of 8.2), the
     scratch copy of the bounds for the explanations (4.3).
+    *Not done* (2026-12-13): the profile after the reduction shows none of them among the costs of atp-stage2 and
+    tdtsp; they stay as options. Its largest costs are the walk of the clauses (above), `element_eq` on tdtsp, a
+    propagator of all of NuCS, and the reads of the implication trail in `first_row` and `mark_literal` (11% of
+    tdtsp).
 24. **Gate 4** (7.1). Also measure the memory on long runs.
     *Done* (2026-12-08, at 6287c186): atp-stage2 and tdtsp, the two LCG arms, 120 s with the harness of the earlier
     gates (`rerun_arm.py`, after a run of 15 s that warms the cache; on mains power, under `caffeinate -i`), then
