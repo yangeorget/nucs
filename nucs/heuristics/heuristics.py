@@ -14,22 +14,24 @@ from collections.abc import Callable
 
 from numba import float64, int32, int64, types, uint32
 
-from nucs.heuristics.critical_resource_var_heuristic import critical_resource_var_heuristic
-from nucs.heuristics.dom_wdeg_var_heuristic import dom_wdeg_var_heuristic
-from nucs.heuristics.first_not_instantiated_var_heuristic import first_not_instantiated_var_heuristic
-from nucs.heuristics.greatest_domain_var_heuristic import greatest_domain_var_heuristic
-from nucs.heuristics.largest_maximal_value_var_heuristic import largest_maximal_value_var_heuristic
-from nucs.heuristics.max_regret_var_heuristic import max_regret_var_heuristic
-from nucs.heuristics.max_value_dom_heuristic import max_value_dom_heuristic
-from nucs.heuristics.mid_value_dom_heuristic import mid_value_dom_heuristic
-from nucs.heuristics.min_cost_dom_heuristic import min_cost_dom_heuristic
-from nucs.heuristics.min_earliest_start_var_heuristic import min_earliest_start_var_heuristic
-from nucs.heuristics.min_value_dom_heuristic import min_value_dom_heuristic
-from nucs.heuristics.random_value_dom_heuristic import random_value_dom_heuristic
-from nucs.heuristics.smallest_domain_var_heuristic import smallest_domain_var_heuristic
-from nucs.heuristics.smallest_minimal_value_var_heuristic import smallest_minimal_value_var_heuristic
-from nucs.heuristics.split_high_dom_heuristic import split_high_dom_heuristic
-from nucs.heuristics.split_low_dom_heuristic import split_low_dom_heuristic
+from nucs.heuristics.domain.max_value_dom_heuristic import max_value_dom_heuristic
+from nucs.heuristics.domain.mid_value_dom_heuristic import mid_value_dom_heuristic
+from nucs.heuristics.domain.min_cost_dom_heuristic import min_cost_dom_heuristic
+from nucs.heuristics.domain.min_value_dom_heuristic import min_value_dom_heuristic
+from nucs.heuristics.domain.random_value_dom_heuristic import random_value_dom_heuristic
+from nucs.heuristics.domain.saved_value_dom_heuristic import saved_value_dom_heuristic
+from nucs.heuristics.domain.split_high_dom_heuristic import split_high_dom_heuristic
+from nucs.heuristics.domain.split_low_dom_heuristic import split_low_dom_heuristic
+from nucs.heuristics.variable.activity_var_heuristic import activity_var_heuristic
+from nucs.heuristics.variable.critical_resource_var_heuristic import critical_resource_var_heuristic
+from nucs.heuristics.variable.dom_wdeg_var_heuristic import dom_wdeg_var_heuristic
+from nucs.heuristics.variable.first_not_instantiated_var_heuristic import first_not_instantiated_var_heuristic
+from nucs.heuristics.variable.greatest_domain_var_heuristic import greatest_domain_var_heuristic
+from nucs.heuristics.variable.largest_maximal_value_var_heuristic import largest_maximal_value_var_heuristic
+from nucs.heuristics.variable.max_regret_var_heuristic import max_regret_var_heuristic
+from nucs.heuristics.variable.min_earliest_start_var_heuristic import min_earliest_start_var_heuristic
+from nucs.heuristics.variable.smallest_domain_var_heuristic import smallest_domain_var_heuristic
+from nucs.heuristics.variable.smallest_minimal_value_var_heuristic import smallest_minimal_value_var_heuristic
 
 VAR_HEURISTIC_FCTS: list[Callable] = []
 DOM_HEURISTIC_FCTS: list[Callable] = []
@@ -37,7 +39,8 @@ VAR_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based s
 DOM_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based selection (eg from the CLI)
 
 # A domain heuristic is a pure decision function: it reads the current domains and returns where to split
-# them, as (kind, value). It mutates nothing -- the solver applies the decision.
+# them, as (kind, value). It mutates nothing -- the solver applies the decision. It also gets the saved value of
+# each variable (SAVED_VALUE_NONE when there is none), which only the saved-value heuristic reads.
 #
 # The pair is int32, and that matters. A heuristic is declared @njit(cache=True) with no signature and
 # compiled for this one later, by _get_wrapper_address, so how the pair crosses back is an ABI question.
@@ -49,12 +52,15 @@ DOM_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based s
 SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
     int32[:, ::1],  # domains
     int64,  # variable
+    int64[::1],  # saved_values
     int64[:, :],  # dom_heuristic_params
 )
 
 # A variable heuristic sees the constraint network as well as the domains -- which propagators are entailed, the
-# variables of each propagator, the propagators that watch each variable (the trigger table, see watchers) -- and the
-# failure weight of each propagator. Most heuristics read only the domains; the dom/wdeg heuristic reads all of it.
+# variables of each propagator, the propagators that watch each variable (the trigger table, see watchers) --, the
+# failure weight of each propagator, and the activity of each variable, which only the conflicts of LcgSolver raise.
+# Most heuristics read only the domains; the dom/wdeg heuristic reads the network and the weights, and the activity
+# heuristic reads the activities.
 SIGN_VAR_HEURISTIC = int64(
     uint32[::1],  # decision_variables
     int32[:, ::1],  # domains
@@ -64,6 +70,7 @@ SIGN_VAR_HEURISTIC = int64(
     int32[::1],  # triggers
     int32[::1],  # triggers_offsets
     float64[::1],  # propagator_weights
+    float64[::1],  # variable_activity
     int64[:, :],  # var_heuristic_params
 )
 
@@ -132,6 +139,7 @@ def get_dom_heuristic_name(dom_heuristic: int) -> str:
     return next((name for name, idx in DOM_HEURISTICS.items() if idx == dom_heuristic), str(dom_heuristic))
 
 
+VAR_HEURISTIC_ACTIVITY = register_var_heuristic(activity_var_heuristic)
 VAR_HEURISTIC_CRITICAL_RESOURCE = register_var_heuristic(critical_resource_var_heuristic)
 VAR_HEURISTIC_DOM_WDEG = register_var_heuristic(dom_wdeg_var_heuristic)
 VAR_HEURISTIC_FIRST_NOT_INSTANTIATED = register_var_heuristic(first_not_instantiated_var_heuristic)
@@ -147,5 +155,6 @@ DOM_HEURISTIC_MID_VALUE = register_dom_heuristic(mid_value_dom_heuristic)
 DOM_HEURISTIC_MIN_COST = register_dom_heuristic(min_cost_dom_heuristic)
 DOM_HEURISTIC_MIN_VALUE = register_dom_heuristic(min_value_dom_heuristic)
 DOM_HEURISTIC_RANDOM_VALUE = register_dom_heuristic(random_value_dom_heuristic)
+DOM_HEURISTIC_SAVED_VALUE = register_dom_heuristic(saved_value_dom_heuristic)
 DOM_HEURISTIC_SPLIT_HIGH = register_dom_heuristic(split_high_dom_heuristic)
 DOM_HEURISTIC_SPLIT_LOW = register_dom_heuristic(split_low_dom_heuristic)

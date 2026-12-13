@@ -14,7 +14,7 @@
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.neq_reif_propagator import compute_domains_neq_reif
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -61,3 +61,55 @@ class TestNeqReif(PropagatorTest):
         expected_domains: list[list[int]] | None,
     ) -> None:
         self.assert_compute_domains(compute_domains_neq_reif, domains, parameters, consistency_result, expected_domains)
+
+    @pytest.mark.parametrize("y_bounds", [(0, 3), (1, 2), (2, 4)])
+    def test_explanations_against_brute_force(self, y_bounds: tuple[int, int]) -> None:
+        self.assert_explanations_against_brute_force(
+            compute_domains_neq_reif, [(0, 1), (0, 3), y_bounds], [], lambda point: point[0] == (point[1] != point[2])
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # b is 0: the minimum of x rises to the minimum of y
+            ([(0, 0), (0, 5), (2, 4)], [], (1, DOMAIN_MIN, 2), [(0, DOMAIN_MAX, 0), (2, DOMAIN_MIN, 2)]),
+            # b is 1: x is 3, so the minimum of y moves off 3
+            (
+                [(1, 1), (3, 3), (3, 5)],
+                [],
+                (2, DOMAIN_MIN, 4),
+                [(0, DOMAIN_MIN, 1), (1, DOMAIN_MIN, 3), (1, DOMAIN_MAX, 3), (2, DOMAIN_MIN, 3)],
+            ),
+            # x is below y: b is 1
+            ([(0, 1), (0, 2), (4, 5)], [], (0, DOMAIN_MIN, 1), [(1, DOMAIN_MAX, 2), (2, DOMAIN_MIN, 3)]),
+            # x and y are 4: b is 0
+            (
+                [(0, 1), (4, 4), (4, 4)],
+                [],
+                (0, DOMAIN_MAX, 0),
+                [(1, DOMAIN_MIN, 4), (1, DOMAIN_MAX, 4), (2, DOMAIN_MIN, 4), (2, DOMAIN_MAX, 4)],
+            ),
+            # b is 0 and x is below y: failure
+            (
+                [(0, 0), (0, 2), (4, 5)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MAX, 0), (1, DOMAIN_MAX, 2), (2, DOMAIN_MIN, 3)],
+            ),
+            # b is 1 and x and y are 4: failure
+            (
+                [(1, 1), (4, 4), (4, 4)],
+                [],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MIN, 1), (1, DOMAIN_MIN, 4), (1, DOMAIN_MAX, 4), (2, DOMAIN_MIN, 4), (2, DOMAIN_MAX, 4)],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_neq_reif, domains, parameters, literal, expected_rows)

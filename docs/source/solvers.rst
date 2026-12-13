@@ -18,7 +18,7 @@ A solver accepts the following parameters:
 Backtracking-based solver
 *************************
 
-NuCS provides :mod:`nucs.solvers.backtrack_solver` which is the main solver.
+NuCS provides :mod:`nucs.solvers.backtrack.backtrack_solver` which is the main solver.
 
 
 Backtracking solver arguments
@@ -44,7 +44,38 @@ Each :code:`Search` (:mod:`nucs.solvers.searches`) gives:
        problem, searches=[Search(var_heuristic=VAR_HEURISTIC_SMALLEST_DOMAIN, dom_heuristic=DOM_HEURISTIC_MAX_VALUE)]
    )
 
-The stack of choice points and the trail start at sizes taken from the problem, and grow when the search needs more.
+The stack of choice points and the undo trail start at sizes taken from the problem, and grow when necessary.
+
+
+*******************************
+Lazy clause generation solver
+*******************************
+
+:mod:`nucs.solvers.lcg.lcg_solver` provides :code:`LcgSolver`, which learns from its failures (lazy clause
+generation). At each failure, it finds a reason for the failure in terms of the bounds of the variables, adds it to
+a store of learned clauses, and jumps back to the highest decision that the clause still needs. The learned clauses
+then prune the rest of the search, in the same way as the propagators.
+
+It takes the same searches, restart policy and last-conflict parameter as :code:`BacktrackSolver`, and finds the same
+solutions and optima, with another tree. Its propagation is always bound consistency. It has one more parameter,
+:code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable heuristic that only :code:`LcgSolver` feeds
+(see :doc:`heuristics`).
+
+.. code-block:: python
+   :linenos:
+
+   from nucs.solvers.lcg.lcg_solver import LcgSolver
+   from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
+
+   solver = LcgSolver(
+       problem,
+       searches=[Search(var_heuristic=VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)],
+       restart_policy=RestartPolicy(RESTART_LUBY, scale=500),
+       last_conflict=True,
+   )
+
+Each propagator explains its deductions with an explain function. A propagator with no explain function gets the
+bounds of all its variables, which is correct but makes longer clauses.
 
 
 *******************

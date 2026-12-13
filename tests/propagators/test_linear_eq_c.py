@@ -16,7 +16,7 @@ import random
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.linear_eq_c_propagator import compute_domains_linear_eq_c
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -84,6 +84,55 @@ class TestLinearEqC(PropagatorTest):
             if status != PROP_INCONSISTENCY:
                 assert domains.tolist() == expected, (bounds, factors, c)
                 assert (status == PROP_ENTAILMENT) == (expected_status == PROP_ENTAILMENT), (bounds, factors, c)
+
+    @pytest.mark.parametrize("parameters", [[1, 1, 1, 4], [2, 3, -1, 5], [1, -2, 3, 2], [1, 0, -1, 1]])
+    def test_explanations_against_brute_force(self, parameters: list[int]) -> None:
+        # with factors 2 and 3, the loop of the propagator often needs a bound that the call changed
+        self.assert_explanations_against_brute_force(
+            compute_domains_linear_eq_c,
+            [(0, 3), (0, 3), (0, 3)],
+            parameters,
+            lambda point: sum(a * x for a, x in zip(parameters, point)) == parameters[-1],
+        )
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # the side <= gives the maximum of x
+            ([(0, 4), (2, 4), (1, 4)], [1, 1, 1, 4], (0, DOMAIN_MAX, 1), [(1, DOMAIN_MIN, 2), (2, DOMAIN_MIN, 1)]),
+            # the side >= gives the minimum of x
+            ([(0, 4), (0, 1), (0, 1)], [1, 1, 1, 4], (0, DOMAIN_MIN, 2), [(1, DOMAIN_MAX, 1), (2, DOMAIN_MAX, 1)]),
+            # a failure of the side >=
+            (
+                [(0, 1), (0, 1), (0, 1)],
+                [1, 1, 1, 4],
+                (-1, DOMAIN_MIN, 0),
+                [(0, DOMAIN_MAX, 1), (1, DOMAIN_MAX, 1), (2, DOMAIN_MAX, 1)],
+            ),
+            # the loop raised y to 2 first, so the bounds that the call read do not force z >= 1: the naive explanation
+            (
+                [(0, 0), (0, 2), (0, 1)],
+                [2, 3, -1, 5],
+                (2, DOMAIN_MIN, 1),
+                [
+                    (0, DOMAIN_MIN, 0),
+                    (0, DOMAIN_MAX, 0),
+                    (1, DOMAIN_MIN, 0),
+                    (1, DOMAIN_MAX, 2),
+                    (2, DOMAIN_MIN, 0),
+                    (2, DOMAIN_MAX, 1),
+                ],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_linear_eq_c, domains, parameters, literal, expected_rows)
 
 
 def _one_pass_fixpoint(bounds: list[tuple[int, int]], factors: list[int], c: int) -> tuple[int, list[list[int]]]:

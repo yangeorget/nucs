@@ -69,17 +69,32 @@ The search annotations of the model are followed exactly, with the MiniZinc rest
    minizinc --solver nucs --restart luby,500 model.mzn
 
 **Free search.** With :code:`-f`, NuCS keeps only which variables the search annotations name, and chooses the
-order and the values itself: dom/wdeg on the annotated variables, then on the others, with last-conflict and Luby
-restarts (scale 500). :code:`--no-last-conflict` and :code:`--restart` change these defaults.
+order and the values itself, on the annotated variables, then on the others. It solves the model with
+:code:`LcgSolver` (lazy clause generation, see below): it chooses the variables by their activity in the recent
+conflicts, and their values by the last value that each variable had (phase saving), with last-conflict and Luby
+restarts (scale 500). :code:`--no-lcg` solves with :code:`BacktrackSolver` and dom/wdeg instead.
+:code:`--no-last-conflict` and :code:`--restart` change the other defaults.
 
 .. code-block:: bash
 
    minizinc --solver nucs -f model.mzn
+   minizinc --solver nucs -f --no-lcg model.mzn
    minizinc --solver nucs -f --restart none model.mzn
 
-On 41 MiniZinc challenge instances in 60 s, the free search found a better result than the models' own searches on
-11 and a worse one on 5. The 5 are models whose search annotation carries knowledge that dom/wdeg does not have,
-so :code:`-f` is not always the better choice.
+On the 16 medium instances of the MiniZinc challenge 2026 in 120 s, :code:`-f` found a better result than
+:code:`-f --no-lcg` on 11 and a worse one on 3. On four of them, only :code:`-f` found a solution. On 41 MiniZinc
+challenge instances in 60 s, :code:`-f --no-lcg` found a better result than the models' own searches on 11 and a
+worse one on 5: the 5 are models whose search annotation carries knowledge that dom/wdeg does not have, so the free
+search is not always the better choice.
+
+**Lazy clause generation.** :code:`LcgSolver` (see :doc:`solvers`) learns a clause from each failure, and jumps
+back over the decisions that the clause does not need. It is the default with :code:`-f`. With :code:`--lcg`, it also
+solves a model that follows its own search annotations; the search annotations and the restart options do not
+change.
+
+.. code-block:: bash
+
+   minizinc --solver nucs --lcg model.mzn
 
 A model that uses a builtin the adapter does not yet support exits with a clear
 :code:`constraint '<name>' is not supported` message.

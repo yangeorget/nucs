@@ -28,7 +28,9 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MID_VALUE,
     DOM_HEURISTIC_MIN_VALUE,
     DOM_HEURISTIC_RANDOM_VALUE,
+    DOM_HEURISTIC_SAVED_VALUE,
     DOM_HEURISTIC_SPLIT_HIGH,
+    VAR_HEURISTIC_ACTIVITY,
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
@@ -146,6 +148,20 @@ class TestSearchAnnotations:
         assert [list(s.decision_variables or []) for s in searches] == [[y, x], [z]]
         assert all(s.var_heuristic == VAR_HEURISTIC_DOM_WDEG for s in searches)
 
+    def test_free_search_heuristics_lcg(self) -> None:
+        # the same searches, with the activities and the saved values (design/proposals/lcg.md, 6.3)
+        model = build_model(
+            parse(
+                "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
+                "solve :: int_search([y, x], input_order, indomain_min, complete) satisfy;"
+            )
+        )
+        searches = free_search_heuristics(model, lcg=True)
+        x, y, z = (model.var_index_of(Id(name)) for name in "xyz")
+        assert [list(s.decision_variables or []) for s in searches] == [[y, x], [z]]
+        assert all(s.var_heuristic == VAR_HEURISTIC_ACTIVITY for s in searches)
+        assert all(s.dom_heuristic == DOM_HEURISTIC_SAVED_VALUE for s in searches)
+
     def test_free_search_heuristics_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nvar 0..3: y;\nsolve satisfy;"))
         searches = free_search_heuristics(model)
@@ -153,15 +169,15 @@ class TestSearchAnnotations:
         assert sorted(searches[0].decision_variables or []) == list(range(model.problem.domain_nb))
 
     @pytest.mark.parametrize(
-        "free_search,last_conflict,restart,expected",
+        "free_search,last_conflict,restart,lcg,expected",
         [
-            # the fixed search: no last-conflict, and the model's restart annotation (restart_luby(7) here)
-            (False, None, None, (False, RestartPolicy(RESTART_LUBY, 7))),
-            # the free search: its defaults, and the model's restart annotation is ignored
-            (True, None, None, (True, RESTART_POLICY_FREE_SEARCH)),
+            # the fixed search: BacktrackSolver, no last-conflict, and the model's restart annotation (restart_luby(7))
+            (False, None, None, None, (False, RestartPolicy(RESTART_LUBY, 7), False)),
+            # the free search: its defaults, LcgSolver included, and the model's restart annotation is ignored
+            (True, None, None, None, (True, RESTART_POLICY_FREE_SEARCH, True)),
             # what the command line gives wins, in both modes
-            (True, False, RestartPolicy(), (False, RestartPolicy())),
-            (False, True, RestartPolicy(RESTART_LUBY, 50), (True, RestartPolicy(RESTART_LUBY, 50))),
+            (True, False, RestartPolicy(), False, (False, RestartPolicy(), False)),
+            (False, True, RestartPolicy(RESTART_LUBY, 50), True, (True, RestartPolicy(RESTART_LUBY, 50), True)),
         ],
     )
     def test_search_options(
@@ -169,10 +185,11 @@ class TestSearchAnnotations:
         free_search: bool,
         last_conflict: bool | None,
         restart: RestartPolicy | None,
-        expected: tuple[bool, RestartPolicy],
+        lcg: bool | None,
+        expected: tuple[bool, RestartPolicy, bool],
     ) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: restart_luby(7) satisfy;"))
-        assert search_options(model, free_search, last_conflict, restart) == expected
+        assert search_options(model, free_search, last_conflict, restart, lcg) == expected
 
     def test_build_model_search_heuristics_dom_w_deg(self, caplog: pytest.LogCaptureFixture) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: int_search([x], dom_w_deg, indomain_min, complete) satisfy;"))

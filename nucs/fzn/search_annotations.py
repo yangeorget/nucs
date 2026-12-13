@@ -25,8 +25,10 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MID_VALUE,
     DOM_HEURISTIC_MIN_VALUE,
     DOM_HEURISTIC_RANDOM_VALUE,
+    DOM_HEURISTIC_SAVED_VALUE,
     DOM_HEURISTIC_SPLIT_HIGH,
     DOM_HEURISTIC_SPLIT_LOW,
+    VAR_HEURISTIC_ACTIVITY,
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_GREATEST_DOMAIN,
@@ -119,15 +121,19 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
 # lost 3 (proofs that got slower) against the free search without restarts.
 FREE_SEARCH_LAST_CONFLICT = True
 RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
+# LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
+# (design/proposals/lcg.md, 7.0, step 26)
+FREE_SEARCH_LCG = True
 
 
 def search_options(
-    model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None
-) -> tuple[bool, RestartPolicy]:
+    model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None, lcg: bool | None
+) -> tuple[bool, RestartPolicy, bool]:
     """
-    Resolves last-conflict and the restart policy from the mode and the command line. What the command line gives
-    wins. Otherwise the free search takes its defaults and ignores the model's restart annotation, as it ignores the
-    rest of its search annotation; the fixed search takes no last-conflict and follows the restart annotation.
+    Resolves last-conflict, the restart policy and the solver from the mode and the command line. What the command
+    line gives wins. Otherwise the free search takes its defaults, LcgSolver included, and ignores the model's restart
+    annotation, as it ignores the rest of its search annotation; the fixed search takes BacktrackSolver, no
+    last-conflict, and follows the restart annotation.
 
     :param model: the built model
     :type model: FznModel
@@ -137,15 +143,19 @@ def search_options(
     :type last_conflict: Optional[bool]
     :param restart: the restart policy as the command line gives it, or None for the mode's default
     :type restart: Optional[RestartPolicy]
+    :param lcg: whether LcgSolver solves the model, as the command line gives it, or None for the mode's default
+    :type lcg: Optional[bool]
 
-    :return: whether to use last-conflict, and the restart policy
-    :rtype: Tuple[bool, RestartPolicy]
+    :return: whether to use last-conflict, the restart policy, and whether LcgSolver solves the model
+    :rtype: Tuple[bool, RestartPolicy, bool]
     """
     if last_conflict is None:
         last_conflict = FREE_SEARCH_LAST_CONFLICT if free_search else False
     if restart is None:
         restart = RESTART_POLICY_FREE_SEARCH if free_search else restart_policy_of(model)
-    return last_conflict, restart
+    if lcg is None:
+        lcg = FREE_SEARCH_LCG if free_search else False
+    return last_conflict, restart, lcg
 
 
 def search_heuristics(model: FznModel) -> Sequence[Search]:
@@ -182,15 +192,20 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     return SEARCHES_DEFAULT
 
 
-def free_search_heuristics(model: FznModel) -> list[Search]:
+def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     """
     Builds the free search (``-f``): the model's search annotations only say which variables it decides, and both
-    the order and the values are left to NuCS. The variables the annotations name come first, in one dom/wdeg search,
-    since they are the modeller's decisions; the remaining variables follow, in a second one, so that the search
-    grounds the whole problem. A model with no search annotation gets one dom/wdeg search over all its variables.
+    the order and the values are left to NuCS. The variables the annotations name come first, in one search, since
+    they are the modeller's decisions; the remaining variables follow, in a second one, so that the search grounds the
+    whole problem. A model with no search annotation gets one search over all its variables.
+
+    Each search uses dom/wdeg and the smallest value, or, for an LcgSolver, the activities and the saved values
+    (design/proposals/lcg.md, 6.3).
 
     :param model: the built model
     :type model: FznModel
+    :param lcg: whether an LcgSolver solves the model, defaults to False
+    :type lcg: bool
 
     :return: the ordered list of searches
     :rtype: List[Search]
@@ -203,6 +218,12 @@ def free_search_heuristics(model: FznModel) -> list[Search]:
                 seen.add(variable)
                 annotated.append(variable)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
+    if lcg:
+        return [
+            Search(variables, VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)
+            for variables in (annotated, remaining)
+            if variables
+        ]
     return [Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables]
 
 

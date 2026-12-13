@@ -12,6 +12,9 @@
 ###############################################################################
 import pytest
 
+from nucs.constants import LOG_LEVEL_ERROR
+from nucs.problems.problem import Problem
+from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.weights import WEIGHTS_INCREMENT, WEIGHTS_RESCALE_LIMIT, weights_bump, weights_init
 
 
@@ -23,8 +26,18 @@ class TestWeights:
 
     @pytest.mark.parametrize("decay", [0.0, -0.5, 1.5])
     def test_weights_init_rejects_a_decay_out_of_range(self, decay: float) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="weight decay"):
             weights_init(2, decay)
+
+    @pytest.mark.parametrize(
+        "weight_decay, activity_decay, name", [(0.0, 0.95, "weight decay"), (1.0, 0.0, "activity decay")]
+    )
+    def test_solver_names_the_decay_out_of_range(self, weight_decay: float, activity_decay: float, name: str) -> None:
+        # the two decays share weights_init: the error tells which parameter to correct
+        with pytest.raises(ValueError, match=name):
+            LcgSolver(
+                Problem([(0, 1)]), log_level=LOG_LEVEL_ERROR, weight_decay=weight_decay, activity_decay=activity_decay
+            )
 
     def test_weights_bump_without_decay_counts_the_failures(self) -> None:
         weights = weights_init(3)

@@ -25,9 +25,8 @@ These rules are the decisions of this project, not general advice. For jitted co
 
 - Use the words that the code already uses. Before you make a new name, search for the concept (`git grep`). Do not
   make a synonym for a concept that has a name.
-- A count ends with `_nb` (`domain_nb`, `trailed_nb`). A size ends with `_sz` (`utrail_sz`, `table_sz`): `lcg` has
-  this rule since 2026-11-09, and `main` gets it when `lcg` merges. Names that come from outside NuCS (the standard
-  library, Numba, a dataset key) keep their spelling.
+- A count ends with `_nb` (`domain_nb`, `trailed_nb`). A size ends with `_sz` (`utrail_sz`, `table_sz`). Names
+  that come from outside NuCS (the standard library, Numba, a dataset key) keep their spelling.
 - A propagator `<name>` lives in `nucs/propagators/<name>_propagator.py` and has the functions
   `get_complexity_<name>`, `get_triggers_<name>`, `compute_domains_<name>` and, when it has a state,
   `get_state_<name>`. A private variant of one of them starts with `_` and ends with what makes it different
