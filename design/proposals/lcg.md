@@ -1076,9 +1076,10 @@ rule of question 2 of Part 8 for the activities.
 ### 6.3 Restarts and the free search of `fzn-nucs`
 
 The restarts exist (`restarts.py`). With learning, they help more than without it: each descent starts with all
-that the earlier descents learned. `fzn-nucs -f` uses dom/wdeg, last-conflict and Luby 500. In the LCG mode,
-`-f` uses the activities and the saved values, and keeps last-conflict and Luby 500: step 19 measured the scales
-100, 500, 2,500 and 10,000, with and without last-conflict, and this pair won.
+that the earlier descents learned. `fzn-nucs -f --no-lcg` uses dom/wdeg, last-conflict and Luby 500 (the `-f` of
+NuCS before step 26). In the LCG mode, the default of `-f` since step 26, `-f` uses the activities and the saved
+values, and keeps last-conflict and Luby 500: step 19 measured the scales 100, 500, 2,500 and 10,000, with and
+without last-conflict, and this pair won.
 
 ### 6.4 Clause database reduction
 
@@ -2360,6 +2361,13 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     step 23); nside makes few choices per second, so the cost of LCG for each node weighs most. LCG `-f` gives the
     results of the gate of the reduction by use (step 23) again, except saeling (173 against 175). **Decision** (Yan,
     2026-12-13): LCG becomes the default of `fzn-nucs -f` at this step; the loss of tdtsp is known.
+    *The default: done* (2026-12-13). `search_options` resolves the solver with the other defaults of the mode
+    (`FREE_SEARCH_LCG`): `LcgSolver` with `-f`, `BacktrackSolver` without it, and the command line wins. `--lcg` is a
+    flag with a negative form, as `--last-conflict` is: `--no-lcg` gives the free search of `BacktrackSolver`, and
+    `nucs.msc` declares it to MiniZinc. A test runs the four cases on a model that fails; it fails when the default
+    is `BacktrackSolver`. The documentation (`minizinc.rst`, `ARCHITECTURE.md`, the `compare-solvers` skill) and the
+    changelog say it. *The release* waits for the merge of `lcg` into `main`: a release is cut from `main`, and the
+    `release` skill decides the level (the changelog has breaking changes, so a minor version is not possible).
 
 ### 7.1 Stages
 

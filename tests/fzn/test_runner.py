@@ -179,6 +179,23 @@ class TestRunner:
         assert "%%%mzn-stat: LCG_CONFLICT_NB=" in out.getvalue()
         assert "%%%mzn-stat: LCG_CONFLICT_NB=0\n" not in out.getvalue()
 
+    @pytest.mark.parametrize(
+        "free_search,lcg,expected_lcg",
+        [
+            (True, None, True),  # the free search learns by default (design/proposals/lcg.md, 7.0, step 26)
+            (False, None, False),  # the fixed search does not
+            (True, False, False),  # --no-lcg
+            (False, True, True),  # --lcg
+        ],
+    )
+    def test_run_solver_of_the_mode(self, free_search: bool, lcg: bool | None, expected_lcg: bool) -> None:
+        # 3 pigeons in 2 holes: only LcgSolver prints the statistics of the learning
+        text = "array [1..3] of var 0..1: x;\nconstraint all_different_int(x);\nsolve satisfy;\n"
+        out = io.StringIO()
+        run(build_model(parse(text)), out, statistics=True, free_search=free_search, lcg=lcg)
+        assert "=====UNSATISFIABLE=====" in out.getvalue()
+        assert ("%%%mzn-stat: LCG_CONFLICT_NB=" in out.getvalue()) == expected_lcg
+
     @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, False), (False, True), (True, True)])
     def test_run_free_search_finds_the_optimum(self, free_search: bool, lcg: bool) -> None:
         # the free search ignores the annotation's order and values, and must still prove the optimum

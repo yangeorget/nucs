@@ -121,15 +121,19 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
 # lost 3 (proofs that got slower) against the free search without restarts.
 FREE_SEARCH_LAST_CONFLICT = True
 RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
+# LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
+# (design/proposals/lcg.md, 7.0, step 26)
+FREE_SEARCH_LCG = True
 
 
 def search_options(
-    model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None
-) -> tuple[bool, RestartPolicy]:
+    model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None, lcg: bool | None
+) -> tuple[bool, RestartPolicy, bool]:
     """
-    Resolves last-conflict and the restart policy from the mode and the command line. What the command line gives
-    wins. Otherwise the free search takes its defaults and ignores the model's restart annotation, as it ignores the
-    rest of its search annotation; the fixed search takes no last-conflict and follows the restart annotation.
+    Resolves last-conflict, the restart policy and the solver from the mode and the command line. What the command
+    line gives wins. Otherwise the free search takes its defaults, LcgSolver included, and ignores the model's restart
+    annotation, as it ignores the rest of its search annotation; the fixed search takes BacktrackSolver, no
+    last-conflict, and follows the restart annotation.
 
     :param model: the built model
     :type model: FznModel
@@ -139,15 +143,19 @@ def search_options(
     :type last_conflict: Optional[bool]
     :param restart: the restart policy as the command line gives it, or None for the mode's default
     :type restart: Optional[RestartPolicy]
+    :param lcg: whether LcgSolver solves the model, as the command line gives it, or None for the mode's default
+    :type lcg: Optional[bool]
 
-    :return: whether to use last-conflict, and the restart policy
-    :rtype: Tuple[bool, RestartPolicy]
+    :return: whether to use last-conflict, the restart policy, and whether LcgSolver solves the model
+    :rtype: Tuple[bool, RestartPolicy, bool]
     """
     if last_conflict is None:
         last_conflict = FREE_SEARCH_LAST_CONFLICT if free_search else False
     if restart is None:
         restart = RESTART_POLICY_FREE_SEARCH if free_search else restart_policy_of(model)
-    return last_conflict, restart
+    if lcg is None:
+        lcg = FREE_SEARCH_LCG if free_search else False
+    return last_conflict, restart, lcg
 
 
 def search_heuristics(model: FznModel) -> Sequence[Search]:

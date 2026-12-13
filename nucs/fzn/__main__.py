@@ -91,13 +91,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-f",
         "--free-search",
         action="store_true",
-        help="ignore how the search annotations branch: dom/wdeg (with --lcg: the activities and the saved values) "
-        "on the annotated variables, then on the others, with last-conflict and Luby restarts unless told otherwise",
+        help="ignore how the search annotations branch: lazy clause generation with the activities and the saved "
+        "values (with --no-lcg: dom/wdeg) on the annotated variables, then on the others, with last-conflict and Luby "
+        "restarts unless told otherwise",
     )
     parser.add_argument(
         "--lcg",
-        action="store_true",
-        help="learn a clause from each failure (lazy clause generation) and backjump",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="learn a clause from each failure (lazy clause generation) and backjump (default: on with -f, off "
+        "otherwise)",
     )
     # Accepted and ignored for compatibility with the FlatZinc solver interface.
     parser.add_argument("-p", "--parallel", type=int, default=None, help=argparse.SUPPRESS)

@@ -51,7 +51,7 @@ def run(
     last_conflict: bool | None = None,
     free_search: bool = False,
     restart: RestartPolicy | None = None,
-    lcg: bool = False,
+    lcg: bool | None = None,
 ) -> None:
     """
     Solves the model and writes the FlatZinc solution stream.
@@ -84,14 +84,15 @@ def run(
     :param last_conflict: whether the search branches first on the variable of the last refuted decision, or None for
         the mode's default (see search_options)
     :type last_conflict: Optional[bool]
-    :param free_search: whether to ignore how the search annotations branch and use dom/wdeg instead
-        (see free_search_heuristics)
+    :param free_search: whether to ignore how the search annotations branch and use the solver's own heuristics
+        instead (see free_search_heuristics)
     :type free_search: bool
     :param restart: the restart policy, or None for the mode's default (see search_options)
     :type restart: Optional[RestartPolicy]
     :param lcg: whether an LcgSolver, which learns a clause from each failure, solves the model instead of a
-        BacktrackSolver
-    :type lcg: bool
+        BacktrackSolver, or None for the mode's default: LcgSolver with free_search, BacktrackSolver otherwise (see
+        search_options)
+    :type lcg: Optional[bool]
     """
     # Resolve the objective before constructing the solver, since the solver snapshots the domains on init.
     objective_var = None
@@ -99,7 +100,7 @@ def run(
         if model.solve.objective is None:
             raise FznUnsupportedError("an optimization objective is required")
         objective_var = model.var_index_of(model.solve.objective)
-    last_conflict, restart_policy = search_options(model, free_search, last_conflict, restart)
+    last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     solver = (LcgSolver if lcg else BacktrackSolver)(
         model.problem,
         searches=free_search_heuristics(model, lcg) if free_search else search_heuristics(model),

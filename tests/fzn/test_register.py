@@ -34,5 +34,6 @@ class TestRegister:
             "--no-last-conflict",
             "--restart",
             "--lcg",
+            "--no-lcg",
         ]
         assert "-f" in config["stdFlags"]  # MiniZinc passes -f only to a solver that declares it
