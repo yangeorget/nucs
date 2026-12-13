@@ -2321,6 +2321,36 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     changelog.
 26. **Release.** Run the `release` skill (a minor version if no signature changed). If gate 3 passed, make LCG the
     default of `fzn-nucs -f` (question 5 of 8.2); the annotated search keeps `BacktrackSolver`.
+    *The input of the decision* (2026-12-13, at e6d41741, after step 23): LCG `-f` against `BacktrackSolver` `-f` on
+    the 16 medium instances, 120 s, with the harness of the gates (after a run of 15 s that warms the cache, on mains
+    power); the files are `results_medium_nucs_e6d41741_step26_{f,flcg}.csv`. With the rule of 7.1 (a proof, then the
+    objective, then the time), LCG `-f` has **11 wins, 2 ties, 3 losses**:
+
+    | instance | `BacktrackSolver` `-f` | LCG `-f` |
+    |---|---|---|
+    | atp-stage2 (min) | 8,066,620 | **8,034,490** |
+    | community-detection (max) | 85,715 | **317,476** |
+    | filters | the optimum in 0.6 s | the optimum in 0.6 s |
+    | gbac (min) | 27,192 | **4,052** |
+    | gcc-benchmark | no solution | no solution |
+    | kitchen (max) | 403 | **448** |
+    | multiple-constant-multiplication (min) | 12, no proof | **the optimum in 54.5 s** |
+    | nonogram | no solution | **solved in 29 s** |
+    | nside (max) | **4,497** | 2,119 |
+    | orthorio (min) | no solution | **62** |
+    | rect-euler (min) | 3,764 | **3,328** |
+    | saeling (min) | 188 | **173** |
+    | sdn-chain (min) | no solution | **the optimum in 17.7 s** |
+    | spot5 (min) | **184,313** | 285,305 |
+    | surface-based-tsp (min) | no solution | **8,684** |
+    | tdtsp (min) | **the optimum in 82 s** | 11,446 |
+
+    On four instances (nonogram, orthorio, sdn-chain, surface-based-tsp), only LCG finds a solution. The three
+    losses have three causes: tdtsp makes too few choices per second for its proof (element and the walk of the
+    clauses, step 23); spot5 takes another path (clauses of about 280 literals, 500 propagator calls for each choice,
+    step 23); nside makes few choices per second, so the cost of LCG for each node weighs most. LCG `-f` gives the
+    results of the gate of the reduction by use (step 23) again, except saeling (173 against 175). **Decision** (Yan,
+    2026-12-13): LCG becomes the default of `fzn-nucs -f` at this step; the loss of tdtsp is known.
 
 ### 7.1 Stages
 
@@ -2480,6 +2510,8 @@ The decisions below were taken on 2026-11-02, except question 2, decided on 2026
    only, or also of the annotated search?
    **Decision:** the default of `-f` only (6.3). The annotated search keeps `BacktrackSolver`, so it still follows
    the search of the model exactly. A flag of `fzn-nucs` selects LCG for the annotated search.
+   *Condition met* (2026-12-13): LCG `-f` wins 11, ties 2 and loses 3 against `BacktrackSolver` `-f` on the 16
+   medium instances (step 26 gives the table), and Yan confirmed the change of the default for step 26.
 6. **Clause minimization** (removing the literals that the other literals of the clause already imply) is standard in
    SAT solvers ([minisat]). It is not in the stages above.
    **Decision:** stage 4, and only if the mean length of the clauses stays high after the exact explanations of
