@@ -126,8 +126,9 @@ array must grow, so one descent can take many calls.
   first, then the highest LBD. It keeps the reasons of the rows of the trail, the nogoods of the decisions and the
   glue clauses (LBD of at most 2) that the search used.
 
-With `-f`, `fzn-nucs --lcg` chooses the variables by activity (`VAR_HEURISTIC_ACTIVITY`) and their values by phase
-saving (`DOM_HEURISTIC_SAVED_VALUE`), with last-conflict and Luby restarts. The debug mode of `LcgSolver` replays the
+`fzn-nucs -f` uses `LcgSolver` (`--no-lcg` keeps `BacktrackSolver`, and `--lcg` uses `LcgSolver` without `-f`).
+It chooses the variables by activity (`VAR_HEURISTIC_ACTIVITY`) and their values by phase saving
+(`DOM_HEURISTIC_SAVED_VALUE`), with last-conflict and Luby restarts. The debug mode of `LcgSolver` replays the
 implication trail at each node, and checks each explanation and each learned clause: the tests use it.
 
 ## Constants

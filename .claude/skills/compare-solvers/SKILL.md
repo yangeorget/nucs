@@ -29,12 +29,14 @@ when MiniZinc finds them. The first arm is the reference of the tally (`--refere
 
 ```bash
 python scripts/compare_solvers.py ~/dev/mzn-challenge/2026/medium.txt
-python scripts/compare_solvers.py medium.txt --arm nucs_f=nucs,-f --arm nucs_lcg=nucs,-f,--lcg --arm chuffed_f=chuffed,-f
+python scripts/compare_solvers.py medium.txt --arm nucs_f=nucs,-f --arm nucs_bt_f=nucs,-f,--no-lcg --arm chuffed_f=chuffed,-f
 python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --only tdtsp
 ```
 
-- `-f` lets a solver use its own search: dom/wdeg, last-conflict and Luby restarts for NuCS. Without `-f`, each
-  solver follows the search annotations of the model. Compare arms with the same choice.
+- `-f` lets a solver use its own search. For NuCS, it is `LcgSolver` with the activities, the saved values,
+  last-conflict and Luby restarts; `-f --no-lcg` is `BacktrackSolver` with dom/wdeg (the `-f` of NuCS before step
+  26 of `design/proposals/lcg.md`). Without `-f`, each solver follows the search annotations of the model. Compare
+  arms with the same choice.
 - The cap of the medium rounds is 120 s. A full round with five arms takes up to 16 x 5 x 120 s, about 2.7 hours.
   Test a change first with `--only` and a cap of 10 to 20 s.
 - After a crash, run the same command again. The script skips the runs that are done (same instance, arm and

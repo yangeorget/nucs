@@ -58,4 +58,5 @@ class TestMain:
 
     def test_main_lcg_flag(self) -> None:
         assert build_arg_parser().parse_args(["--lcg", "model.fzn"]).lcg is True
-        assert build_arg_parser().parse_args(["model.fzn"]).lcg is False
+        assert build_arg_parser().parse_args(["--no-lcg", "model.fzn"]).lcg is False
+        assert build_arg_parser().parse_args(["model.fzn"]).lcg is None  # the mode's default

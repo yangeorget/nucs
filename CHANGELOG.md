@@ -15,7 +15,7 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   with two watched literals, and jumps back to the highest decision that the clause needs. It takes the searches, the
   restart policy and last-conflict of `BacktrackSolver`, and finds the same solutions and optima, with another tree.
   Its propagation is always bound consistency. `ARCHITECTURE.md` ("The solve loop of `LcgSolver`") and
-  `design/proposals/lcg.md` describe it; `fzn-nucs --lcg` uses it (see below).
+  `design/proposals/lcg.md` describe it; `fzn-nucs -f` and `fzn-nucs --lcg` use it (see below).
 - **An optional `explain_fct` parameter of `register_propagator`.** An explain function tells why a call of the
   propagator set a bound, or failed, with the signature `SIGN_EXPLAIN` (`nucs.propagators.propagators`). Only
   `LcgSolver` (lazy clause generation) uses it. The default, `explain_naive`
@@ -48,14 +48,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   or a fixed chain that would close too early), and a failure by a self-loop, a shared successor, a short fixed
   cycle or a node with no possible successor; a literal that a later pass of its loop in one call gives is explained
   by deletion. On tsp gr17 and gr21, `LcgSolver` is 3.5 and 3.7 times faster, with 3 times fewer choices.
-- **An option `--lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** `LcgSolver`, which learns a
-  clause from each failure and backjumps, solves the model instead of `BacktrackSolver`. The search of the model and
-  the restart options do not change. With `-f`, `VAR_HEURISTIC_ACTIVITY` chooses the variables and
-  `DOM_HEURISTIC_SAVED_VALUE` their values, instead of dom/wdeg and the smallest value; last-conflict and Luby
-  restarts (scale 500) stay the defaults, as without `--lcg`. The solver configuration declares `--lcg` to MiniZinc
-  (`minizinc --solver nucs --lcg model.mzn`). On the 16 medium instances of the MiniZinc challenge 2026 (120 s),
-  `-f --lcg` finds a better result than `-f` on 11 and a worse one on 3 (nside, spot5, tdtsp); on four of them, only
-  `-f --lcg` finds a solution.
+- **The options `--lcg` and `--no-lcg` of `fzn-nucs`, and a parameter `lcg` of `nucs.fzn.runner.run`.** With
+  `--lcg`, `LcgSolver`, which learns a clause from each failure and backjumps, solves the model instead of
+  `BacktrackSolver`, also when the search follows the annotations of the model: the search of the model and the
+  restart options do not change. `LcgSolver` is the default of `-f` (see "Changed"), and `--no-lcg` keeps
+  `BacktrackSolver`. With `-f`, `LcgSolver` uses `VAR_HEURISTIC_ACTIVITY` for the variables and
+  `DOM_HEURISTIC_SAVED_VALUE` for their values, instead of dom/wdeg and the smallest value; last-conflict and Luby
+  restarts (scale 500) stay the defaults. The solver configuration declares the two options to MiniZinc
+  (`minizinc --solver nucs --lcg model.mzn`): run `fzn-nucs --register` again after the upgrade.
   The propagation of the learned clauses visits only the watches of the literals that a bound change makes false: on
   atp-stage2 and tdtsp (MiniZinc challenge), the mode makes 3.2 and 2.8 times more choices per second than before,
   and proves the optimum of atp-stage2 in 93 s instead of about 480 s. The conflict analysis finds the row of a
@@ -109,6 +109,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`fzn-nucs -f` solves the model with `LcgSolver`.** On the 16 medium instances of the MiniZinc challenge 2026
+  (120 s), the free search of `LcgSolver` finds a better result than the free search of `BacktrackSolver` on 11, and a
+  worse one on 3 (nside, spot5, and tdtsp, where `BacktrackSolver` proves the optimum in 82 s); on four of them
+  (nonogram, orthorio, sdn-chain, surface-based-tsp), only `LcgSolver` finds a solution. To get the free search of
+  before, give `-f --no-lcg` (`lcg=False` for `nucs.fzn.runner.run`). The annotated search keeps `BacktrackSolver`.
+  `search_options` (`nucs.fzn.search_annotations`) takes the `lcg` of the command line, and returns the resolved one
+  after the restart policy.
 - **Breaking: a domain heuristic takes the argument `saved_values`, after `variable`.** `SIGN_DOM_HEURISTIC` has the
   new int64 array: the saved value of each variable, or `SAVED_VALUE_NONE` (`nucs.constants`). A custom domain
   heuristic must add the parameter; `docs/source/heuristics.rst` gives the signature. As for the activities, the

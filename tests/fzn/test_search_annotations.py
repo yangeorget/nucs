@@ -169,15 +169,15 @@ class TestSearchAnnotations:
         assert sorted(searches[0].decision_variables or []) == list(range(model.problem.domain_nb))
 
     @pytest.mark.parametrize(
-        "free_search,last_conflict,restart,expected",
+        "free_search,last_conflict,restart,lcg,expected",
         [
-            # the fixed search: no last-conflict, and the model's restart annotation (restart_luby(7) here)
-            (False, None, None, (False, RestartPolicy(RESTART_LUBY, 7))),
-            # the free search: its defaults, and the model's restart annotation is ignored
-            (True, None, None, (True, RESTART_POLICY_FREE_SEARCH)),
+            # the fixed search: BacktrackSolver, no last-conflict, and the model's restart annotation (restart_luby(7))
+            (False, None, None, None, (False, RestartPolicy(RESTART_LUBY, 7), False)),
+            # the free search: its defaults, LcgSolver included, and the model's restart annotation is ignored
+            (True, None, None, None, (True, RESTART_POLICY_FREE_SEARCH, True)),
             # what the command line gives wins, in both modes
-            (True, False, RestartPolicy(), (False, RestartPolicy())),
-            (False, True, RestartPolicy(RESTART_LUBY, 50), (True, RestartPolicy(RESTART_LUBY, 50))),
+            (True, False, RestartPolicy(), False, (False, RestartPolicy(), False)),
+            (False, True, RestartPolicy(RESTART_LUBY, 50), True, (True, RestartPolicy(RESTART_LUBY, 50), True)),
         ],
     )
     def test_search_options(
@@ -185,10 +185,11 @@ class TestSearchAnnotations:
         free_search: bool,
         last_conflict: bool | None,
         restart: RestartPolicy | None,
-        expected: tuple[bool, RestartPolicy],
+        lcg: bool | None,
+        expected: tuple[bool, RestartPolicy, bool],
     ) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: restart_luby(7) satisfy;"))
-        assert search_options(model, free_search, last_conflict, restart) == expected
+        assert search_options(model, free_search, last_conflict, restart, lcg) == expected
 
     def test_build_model_search_heuristics_dom_w_deg(self, caplog: pytest.LogCaptureFixture) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: int_search([x], dom_w_deg, indomain_min, complete) satisfy;"))

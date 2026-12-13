@@ -168,7 +168,7 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
     :rtype: Optional[int]
     """
     model = build_model(parse(fzn))
-    last_conflict, restart_policy = search_options(model, False, None, None)
+    last_conflict, restart_policy, _ = search_options(model, False, None, None, lcg)
     searches = search_heuristics(model)
     solver: TreeSearchSolver = (
         LcgSolver(
