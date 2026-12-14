@@ -379,6 +379,33 @@ def test_redirected_global_counts_solutions(model, count, tmp_path) -> None:  # 
     assert _count_solutions(model, tmp_path) == count
 
 
+def _truncated_div(x: int, y: int) -> int:
+    """The quotient of MiniZinc's div: it rounds toward zero."""
+    return abs(x) // abs(y) * (1 if (x >= 0) == (y > 0) else -1)
+
+
+@pytest.mark.parametrize(
+    "model, count",
+    [
+        # a divisor with 0 in its domain, and each sign on each side
+        (
+            "var -7..7: x; var -3..3: y; var -9..9: q; constraint q = x div y;",
+            sum(1 for x in range(-7, 8) for y in range(-3, 4) if y != 0 and -9 <= _truncated_div(x, y) <= 9),
+        ),
+        # a narrow quotient prunes the dividend and the divisor
+        (
+            "var -20..20: x; var -6..6: y; var -3..3: q; constraint q = x div y;",
+            sum(1 for x in range(-20, 21) for y in range(-6, 7) if y != 0 and -3 <= _truncated_div(x, y) <= 3),
+        ),
+        # the divisor is the dividend
+        ("var -5..5: x; constraint 1 = x div x;", 10),
+    ],
+)
+def test_int_div_by_a_variable_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """int_div with a variable divisor is a decomposition: it keeps exactly the solutions of MiniZinc's div."""
+    assert _count_solutions(model, tmp_path) == count
+
+
 @pytest.mark.parametrize("name", sorted(KEPT_GLOBALS))
 def test_global_stays_native(name, tmp_path) -> None:  # type: ignore[no-untyped-def]
     """The NuCS globals library keeps each kept global native instead of decomposing it."""
