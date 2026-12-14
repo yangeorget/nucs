@@ -23,6 +23,10 @@ class TestCountLeqC(PropagatorTest):
     @pytest.mark.parametrize(
         "domains,parameters,consistency_result,expected_domains",
         [
+            # c below 0: no domain moves a count, so only the test before the scan finds it
+            ([(1, 3), (2, 4)], [2, -1], PROP_INCONSISTENCY, None),
+            # c at least n: entailed before the scan
+            ([(1, 3), (2, 4)], [2, 2], PROP_ENTAILMENT, [[1, 3], [2, 4]]),
             (
                 [(1, 4), (3, 5), (3, 6), (6, 8), 3, 5],
                 [5, 0],

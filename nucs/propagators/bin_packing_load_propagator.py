@@ -204,6 +204,7 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     Filtering (weights are non-negative, per the MiniZinc contract), iterated to a fixpoint so a single call is
     idempotent:
 
+    - each bin[i] is a bin: between the offset and the offset + bin_nb - 1;
     - each load[j] is bounded below by its required load (items fixed to j) and above by its possible load;
     - when the candidate weights are small enough, exact subset-sum reasoning (Shaw's no-sum, but complete)
       tightens load[j] to a value its candidates can actually reach, prunes a candidate from a bin when the
@@ -229,6 +230,16 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     suffix = prop_state
     prefix = np.empty(cols_cap, dtype=np.int32)
     counts = np.empty(cols_cap, dtype=np.int32)
+    bin_high = bin_low + bin_nb - 1
+    # each item is in a bin, as in the decomposition of MiniZinc: an item on a value that is not a bin was in no load.
+    # The first call, in the fixpoint at the root, sets these bounds; explain_bin_packing_load gives the naive
+    # explanation of a bound of an item outside the bins.
+    for i in range(item_nb):
+        item = domains[bin_nb + i]
+        item[DOMAIN_MIN] = max(item[DOMAIN_MIN], bin_low)
+        item[DOMAIN_MAX] = min(item[DOMAIN_MAX], bin_high)
+        if item[DOMAIN_MIN] > item[DOMAIN_MAX]:
+            return PROP_INCONSISTENCY
     for j in range(bin_nb):
         v = bin_low + j
         required = 0
@@ -338,28 +349,23 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
                 elif required + total - w < load[DOMAIN_MIN]:  # nothing else can fill bin j
                     item[DOMAIN_MIN] = v
                     item[DOMAIN_MAX] = v
-    # total-weight channeling: when every item is placed within range, the loads sum to the total weight
+    # total-weight channeling: each item is in a bin, so the loads sum to the total weight
     weight_sum = 0
-    all_in_range = True
     for i in range(item_nb):
         weight_sum += parameters[1 + i]
-        item = domains[bin_nb + i]
-        if item[DOMAIN_MIN] < bin_low or item[DOMAIN_MAX] > bin_low + bin_nb - 1:
-            all_in_range = False
-    if all_in_range:
-        load_min_sum = 0
-        load_max_sum = 0
-        for j in range(bin_nb):
-            load_min_sum += domains[j][DOMAIN_MIN]
-            load_max_sum += domains[j][DOMAIN_MAX]
-        for j in range(bin_nb):
-            load = domains[j]
-            new_min = weight_sum - (load_max_sum - load[DOMAIN_MAX])
-            new_max = weight_sum - (load_min_sum - load[DOMAIN_MIN])
-            load[DOMAIN_MIN] = max(load[DOMAIN_MIN], new_min)
-            load[DOMAIN_MAX] = min(load[DOMAIN_MAX], new_max)
-            if load[DOMAIN_MIN] > load[DOMAIN_MAX]:
-                return PROP_INCONSISTENCY
+    load_min_sum = 0
+    load_max_sum = 0
+    for j in range(bin_nb):
+        load_min_sum += domains[j][DOMAIN_MIN]
+        load_max_sum += domains[j][DOMAIN_MAX]
+    for j in range(bin_nb):
+        load = domains[j]
+        new_min = weight_sum - (load_max_sum - load[DOMAIN_MAX])
+        new_max = weight_sum - (load_min_sum - load[DOMAIN_MIN])
+        load[DOMAIN_MIN] = max(load[DOMAIN_MIN], new_min)
+        load[DOMAIN_MAX] = min(load[DOMAIN_MAX], new_max)
+        if load[DOMAIN_MIN] > load[DOMAIN_MAX]:
+            return PROP_INCONSISTENCY
     return PROP_CONSISTENCY
 
 
@@ -768,7 +774,9 @@ def explain_bin_packing_load(
     - a bound of a load, or a failure: one bin that proves it by exact subset-sum reasoning (explain_bin), else the
       total weight of the items (explain_channeling);
     - [bin_i >= x]: one bin u >= x that the item must be in, else each bin from the lower bound of the item to x - 1,
-      which the item cannot be in, and the lower bound of the item; [bin_i <= x] is the same on the other side.
+      which the item cannot be in, and the lower bound of the item; [bin_i <= x] is the same on the other side;
+    - each item is in a bin: a literal that only puts an item in the bins needs no reason, and an item with no bin fails
+      by one of its bounds.
 
     Each bin proves its part from the bounds that the call read. The propagator also chains the bins in one call: a
     bin reads the items that an earlier bin fixed. A literal that only this chain gives gets the naive explanation.
@@ -799,6 +807,16 @@ def explain_bin_packing_load(
     bin_nb = n - item_nb
     bin_low = parameters[0]
     bin_high = bin_low + bin_nb - 1
+    # each item is in a bin: an item with no bin fails by one of its bounds, and a bound that puts an item in the bins
+    # needs no reason
+    if var_idx < 0:
+        for i in range(item_nb):
+            if domains[bin_nb + i, DOMAIN_MAX] < bin_low:
+                return write_literal(out, 0, bin_nb + i, DOMAIN_MAX, bin_low - 1)
+            if domains[bin_nb + i, DOMAIN_MIN] > bin_high:
+                return write_literal(out, 0, bin_nb + i, DOMAIN_MIN, bin_high + 1)
+    elif var_idx >= bin_nb and (value <= bin_low if side == DOMAIN_MIN else value >= bin_high):
+        return 0
     weight_sum = 0
     for i in range(item_nb):
         if parameters[1 + i] < 0:
@@ -813,27 +831,33 @@ def explain_bin_packing_load(
     load_bounds = cells[weight_sum + 1 + item_nb + 2 * n :].reshape((bin_nb, 2))
     need[:, DOMAIN_MIN] = -NEED_NONE
     need[:, DOMAIN_MAX] = NEED_NONE
+    # the parts read the items in the bins, as the propagator does; the rows below skip the bounds that only put an
+    # item in the bins, so each row is true in the bounds that the call read
+    inside = domains.copy()
+    for i in range(item_nb):
+        inside[bin_nb + i, DOMAIN_MIN] = max(inside[bin_nb + i, DOMAIN_MIN], bin_low)
+        inside[bin_nb + i, DOMAIN_MAX] = min(inside[bin_nb + i, DOMAIN_MAX], bin_high)
     found = False
     if var_idx < 0:
         for j in range(bin_nb):
-            if explain_bin(domains, parameters, weight_sum, j, BIN_QUERY_FAIL, -1, 0, status, reach, need):
+            if explain_bin(inside, parameters, weight_sum, j, BIN_QUERY_FAIL, -1, 0, status, reach, need):
                 found = True
                 break
         if not found:
             found = explain_channeling(
-                domains, parameters, weight_sum, -1, side, value, load_bounds, status, reach, need
+                inside, parameters, weight_sum, -1, side, value, load_bounds, status, reach, need
             )
     elif var_idx < bin_nb:
         query = BIN_QUERY_LOAD_MIN if side == DOMAIN_MIN else BIN_QUERY_LOAD_MAX
-        found = explain_bin(domains, parameters, weight_sum, var_idx, query, -1, value, status, reach, need)
+        found = explain_bin(inside, parameters, weight_sum, var_idx, query, -1, value, status, reach, need)
         if not found:
             found = explain_channeling(
-                domains, parameters, weight_sum, var_idx, side, value, load_bounds, status, reach, need
+                inside, parameters, weight_sum, var_idx, side, value, load_bounds, status, reach, need
             )
     else:
         i = var_idx - bin_nb
-        item_min = domains[var_idx, DOMAIN_MIN]
-        item_max = domains[var_idx, DOMAIN_MAX]
+        item_min = inside[var_idx, DOMAIN_MIN]
+        item_max = inside[var_idx, DOMAIN_MAX]
         # the bins that would give the literal if the item had to be in one of them
         if side == DOMAIN_MIN:
             force_lo = max(value, bin_low)
@@ -842,7 +866,7 @@ def explain_bin_packing_load(
             force_lo = max(item_min, bin_low)
             force_hi = min(value, bin_high)
         for u in range(force_lo, force_hi + 1):
-            if explain_bin(domains, parameters, weight_sum, u - bin_low, BIN_QUERY_FORCE, i, 0, status, reach, need):
+            if explain_bin(inside, parameters, weight_sum, u - bin_low, BIN_QUERY_FORCE, i, 0, status, reach, need):
                 found = True
                 break
         if not found:
@@ -857,7 +881,7 @@ def explain_bin_packing_load(
             v = exclude_lo
             while found and v <= exclude_hi:
                 found = explain_bin(
-                    domains, parameters, weight_sum, v - bin_low, BIN_QUERY_EXCLUDE, i, 0, status, reach, need
+                    inside, parameters, weight_sum, v - bin_low, BIN_QUERY_EXCLUDE, i, 0, status, reach, need
                 )
                 v += 1
             if found:
@@ -866,8 +890,11 @@ def explain_bin_packing_load(
         return explain_naive(domains, parameters, var_idx, side, value, out)
     row = 0
     for var in range(n):
-        if need[var, DOMAIN_MIN] != -NEED_NONE:
+        # no bound needed, or for an item a bound that the constraint gives
+        low = -NEED_NONE if var < bin_nb else bin_low
+        high = NEED_NONE if var < bin_nb else bin_high
+        if need[var, DOMAIN_MIN] > low:
             row = write_literal(out, row, var, DOMAIN_MIN, need[var, DOMAIN_MIN])
-        if need[var, DOMAIN_MAX] != NEED_NONE:
+        if need[var, DOMAIN_MAX] < high:
             row = write_literal(out, row, var, DOMAIN_MAX, need[var, DOMAIN_MAX])
     return row

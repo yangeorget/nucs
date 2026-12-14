@@ -18,6 +18,21 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   the new test `test_solve_random_model_on_offset_index_sets` does. Set `MZN_SOLVER_PATH` when `minizinc` does not
   list Chuffed.
 
+### Fixed
+
+- **`bin_packing_load` accepted an item on a value that is not a bin.** With `array[1..2] of var 0..5: load` and
+  `array[1..3] of var 0..3: bin`, NuCS also gave the solutions where an item is in bin 0 or 3, and counted that item
+  in no load: 64 solutions instead of 8. MiniZinc requires `bin[i] in index_set(load)`. The propagator
+  now limits each item to the bins at its first call, and the explanation of `LcgSolver` gives no row for a bound
+  that only puts an item in the bins. The offset sweep of `scripts/differential_sweep.py` found it (74 of 2,000
+  seeds).
+- **`count_eq_c`, `count_leq_c` and `count_geq_c` accepted a constant count outside `0..n`.** With fewer than 16
+  variables, `count(x, 2) = -1` gave the solutions of `count(x, 2) = 0`, and `count(x, 2) = 4` on 3 variables gave
+  those of `count(x, 2) = 3`; `count_leq_c` with `c < 0` and `count_geq_c` with `c > n` were the same. Only the path
+  with a live set (16 variables or more) tested the counts before its scan. The path with no live set now makes
+  the same test. MiniZinc posts a negative count when the compilation fixes it, as in seed 1932 of the offset sweep
+  (`global_cardinality`).
+
 ## 20.0.0
 
 ### Added

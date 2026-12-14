@@ -322,6 +322,20 @@ def _seq_precede_chain(x: tuple[int, ...]) -> bool:
                 if x.count(0) == 1 and x.count(5) == 2 and x.count(9) == 1
             ),
         ),
+        # each item is in a bin: 0 and 3 are not bins, and on 0-based loads, -1 and 2 are not
+        (
+            "array[1..2] of var 0..5: load; array[1..3] of var 0..3: bin; constraint bin_packing_load(load, bin, [2, 1, 1]);",
+            2**3,
+        ),
+        (
+            "array[0..1] of var 0..5: load; array[1..3] of var -1..2: bin; constraint bin_packing_load(load, bin, [2, 1, 1]);",
+            2**3,
+        ),
+        # a fixed count outside 0..n: no solution
+        ("array[1..3] of var 0..3: x; constraint count(x, 2) = -1;", 0),
+        ("array[1..3] of var 0..3: x; constraint count(x, 2) = 4;", 0),
+        ("array[1..3] of var 0..3: x; constraint at_most(-1, x, 2);", 0),
+        ("array[1..3] of var 0..3: x; constraint at_least(4, x, 2);", 0),
         # variable counts keep the standard decomposition
         (
             "array[1..3] of var 0..3: x; array[1..2] of var 0..3: c; constraint global_cardinality(x, [1, 2], c);",
