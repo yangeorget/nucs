@@ -45,6 +45,8 @@ from rich.table import Table
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "datasets" / "fzn"
+# the globals library of NuCS: a change to it changes the FlatZinc of a model, as a change to the model does
+LIBRARY_DIR = ROOT / "nucs" / "fzn" / "share" / "minizinc" / "nucs"
 MINIZINC = os.environ.get("MINIZINC") or shutil.which("minizinc")
 
 
@@ -86,7 +88,8 @@ def target_of(mzn: Path) -> str | None:
 
 def compile_model(mzn: Path, rebuild: bool = False) -> Path:
     """
-    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source.
+    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source. The cached
+    FlatZinc is out of date when the model, its data or a file of the library is newer.
 
     :param mzn: the model to compile
     :type mzn: Path
@@ -100,8 +103,8 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
         raise RuntimeError("minizinc is not on PATH; set MINIZINC or install it")
     fzn = mzn.with_suffix(".fzn")
     dzn = mzn.with_suffix(".dzn")
-    fresh = not rebuild and fzn.exists() and fzn.stat().st_mtime >= mzn.stat().st_mtime
-    if fresh and (not dzn.exists() or fzn.stat().st_mtime >= dzn.stat().st_mtime):
+    sources = [mzn, *([dzn] if dzn.exists() else []), *LIBRARY_DIR.glob("*.mzn")]
+    if not rebuild and fzn.exists() and fzn.stat().st_mtime >= max(source.stat().st_mtime for source in sources):
         return fzn
     command = [MINIZINC, "-c", "--solver", "nucs", str(mzn)]
     if dzn.exists():

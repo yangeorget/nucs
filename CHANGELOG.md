@@ -39,6 +39,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   the same reversed names, so these two globals were correct. Now `count_leq` posts `ALG_COUNT_GEQ_C`, `count_geq`
   posts `ALG_COUNT_LEQ_C`, and the files of `at_most` and `at_least` call the other name. Found when the fixes above
   were tested; the generator of the differential test now also makes these forms.
+- **`scripts/fzn_benchmark.py` kept a FlatZinc that the globals library of NuCS made out of date.** It compiled a
+  model again only when the model or its data was newer. Now a newer file in `nucs/fzn/share/minizinc/nucs` also
+  makes it compile again: after the fix above, the cached `count_shifts.fzn` still had the old names of `at_most`
+  and `at_least`.
 
 ## 20.0.0
 
