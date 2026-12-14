@@ -32,6 +32,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   with a live set (16 variables or more) tested the counts before its scan. The path with no live set now makes
   the same test. MiniZinc posts a negative count when the compilation fixes it, as in seed 1932 of the offset sweep
   (`global_cardinality`).
+- **`count(x, v) <= k` and `count(x, v) >= k` gave wrong solutions in MiniZinc models.** MiniZinc defines
+  `count_leq(x, y, c)` as `c <= count(x, y)`, and posts `count(x, v) <= k` as `fzn_count_geq(x, v, k)`. The
+  FlatZinc builtins read the two names the other way round: `count(x, 1) <= 1` on 3 variables in `0..1` gave the 7
+  assignments with at least one 1, instead of the 4 with at most one. The NuCS files of `at_most` and `at_least` used
+  the same reversed names, so these two globals were correct. Now `count_leq` posts `ALG_COUNT_GEQ_C`, `count_geq`
+  posts `ALG_COUNT_LEQ_C`, and the files of `at_most` and `at_least` call the other name. Found when the fixes above
+  were tested; the generator of the differential test now also makes these forms.
 
 ## 20.0.0
 

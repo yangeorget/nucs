@@ -920,34 +920,34 @@ class TestBuiltins:
         )
         assert [prop[1] for prop in model.problem.propagators] == [ALG_COUNT_EQ]
 
-    def test_solve_fzn_count_geq(self) -> None:
-        # at least 2 of the three vars equal 2; fixing two to 2 and one to 1 satisfies it
+    def test_solve_fzn_count_leq(self) -> None:
+        # count_leq(x, 2, 2): 2 is at most the number of x_i equal to 2; with c fixed to 1, a and b must be 2
         out = solve_fzn(
             "var 1..3: a :: output_var;\nvar 1..3: b :: output_var;\nvar 1..3: c :: output_var;\n"
             "constraint int_eq(c, 1);\n"
             "array [1..3] of var int: x = [a, b, c];\n"
-            "constraint count_geq(x, 2, 2);\n"
+            "constraint count_leq(x, 2, 2);\n"
             "solve satisfy;"
         )
         assert "a = 2;" in out and "b = 2;" in out and "c = 1;" in out
 
-    def test_build_model_count_geq_maps_to_count_geq_c(self) -> None:
-        model = build_model(parse("array [1..3] of var 1..3: x;\nconstraint count_geq(x, 2, 2);\nsolve satisfy;"))
+    def test_build_model_count_leq_maps_to_count_geq_c(self) -> None:
+        model = build_model(parse("array [1..3] of var 1..3: x;\nconstraint count_leq(x, 2, 2);\nsolve satisfy;"))
         assert [prop[1] for prop in model.problem.propagators] == [ALG_COUNT_GEQ_C]
         assert model.problem.propagators[0][2] == [2, 2]
 
-    def test_solve_fzn_count_leq_too_many_unsatisfiable(self) -> None:
-        # at most 1 var may equal 2, but all three are forced to 2 -> inconsistent
+    def test_solve_fzn_count_geq_too_many_unsatisfiable(self) -> None:
+        # count_geq(x, 2, 1): 1 is at least the number of x_i equal to 2, but all three are 2 -> inconsistent
         out = solve_fzn(
             "var 2..2: a;\nvar 2..2: b;\nvar 2..2: c;\n"
             "array [1..3] of var int: x = [a, b, c];\n"
-            "constraint count_leq(x, 2, 1);\n"
+            "constraint count_geq(x, 2, 1);\n"
             "solve satisfy;"
         )
         assert "----------" not in out
 
-    def test_build_model_count_leq_maps_to_count_leq_c(self) -> None:
-        model = build_model(parse("array [1..3] of var 1..3: x;\nconstraint count_leq(x, 2, 1);\nsolve satisfy;"))
+    def test_build_model_count_geq_maps_to_count_leq_c(self) -> None:
+        model = build_model(parse("array [1..3] of var 1..3: x;\nconstraint count_geq(x, 2, 1);\nsolve satisfy;"))
         assert [prop[1] for prop in model.problem.propagators] == [ALG_COUNT_LEQ_C]
         assert model.problem.propagators[0][2] == [2, 1]
 
