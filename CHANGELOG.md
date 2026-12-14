@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.1.0
+
 ### Added
 
 - **`scripts/differential_sweep.py` runs the differential test of NuCS on many seeds.** The test
