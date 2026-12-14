@@ -429,6 +429,11 @@ def _count(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]
                 f"constraint count([{array}], {v}) >= {k};",
                 f"constraint at_most({k}, [{array}], {v});",
                 f"constraint at_least({k}, [{array}], {v});",
+                # a variable count, a variable value, or both
+                f"constraint count([{array}], {v}) <= {a};",
+                f"constraint count([{array}], {v}) >= {a};",
+                f"constraint count([{array}], {b}) = {k};",
+                f"constraint count([{array}], {b}) <= {a};",
                 f"constraint among({a}, [{array}], {{{v}, {w}}});",
                 f"constraint global_cardinality([{array}], [{v}, {w}], [{a}, {b}]);",
                 f"constraint nvalue({a}, [{array}]);",

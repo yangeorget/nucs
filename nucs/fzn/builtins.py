@@ -825,40 +825,88 @@ def _array_int_minimum(model: "FznModel", args: list[Term]) -> None:
 
 def _count_eq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_eq(x, y, c)`` as the number of x_i equal to y is c, supported only when y is a constant.
+    Handles ``count_eq(x, y, c)`` as the number of x_i equal to y is c.
     """
-    if not _is_const(model, args[1]):
-        raise FznUnsupportedError("count_eq with a variable value is not supported")
-    value = model.const_of(args[1])
-    if _is_const(model, args[2]):
-        model.problem.add_propagator(ALG_COUNT_EQ_C, model.var_list_of(args[0]), [value, model.const_of(args[2])])
+    if _is_const(model, args[1]) and _is_const(model, args[2]):
+        model.problem.add_propagator(
+            ALG_COUNT_EQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
+        )
     else:
-        variables = model.var_list_of(args[0]) + [model.var_index_of(args[2])]
-        model.problem.add_propagator(ALG_COUNT_EQ, variables, [value])
+        _post_count(model, model.var_list_of(args[0]), args[1], model.var_index_of(args[2]))
 
 
 def _count_geq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_geq(x, y, c)`` as c is at least the number of x_i equal to y, as MiniZinc defines it, supported
-    only when y and c are constants. MiniZinc posts ``count(x, y) <= c`` as ``count_geq(x, y, c)``.
+    Handles ``count_geq(x, y, c)`` as c is at least the number of x_i equal to y, as MiniZinc defines it. MiniZinc
+    posts ``count(x, y) <= c`` as ``count_geq(x, y, c)``.
     """
-    if not _is_const(model, args[1]) or not _is_const(model, args[2]):
-        raise FznUnsupportedError("count_geq with a variable value or count is not supported")
-    model.problem.add_propagator(
-        ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
-    )
+    if _is_const(model, args[1]) and _is_const(model, args[2]):
+        model.problem.add_propagator(
+            ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
+        )
+    else:
+        count = _new_count(model, args[0], args[1])
+        model.problem.add_propagator(ALG_LEQ_C, [count, model.var_index_of(args[2])], [0])
 
 
 def _count_leq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_leq(x, y, c)`` as c is at most the number of x_i equal to y, as MiniZinc defines it, supported
-    only when y and c are constants. MiniZinc posts ``count(x, y) >= c`` as ``count_leq(x, y, c)``.
+    Handles ``count_leq(x, y, c)`` as c is at most the number of x_i equal to y, as MiniZinc defines it. MiniZinc
+    posts ``count(x, y) >= c`` as ``count_leq(x, y, c)``.
     """
-    if not _is_const(model, args[1]) or not _is_const(model, args[2]):
-        raise FznUnsupportedError("count_leq with a variable value or count is not supported")
-    model.problem.add_propagator(
-        ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
-    )
+    if _is_const(model, args[1]) and _is_const(model, args[2]):
+        model.problem.add_propagator(
+            ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
+        )
+    else:
+        count = _new_count(model, args[0], args[1])
+        model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[2]), count], [0])
+
+
+def _new_count(model: "FznModel", x: Term, y: Term) -> int:
+    """
+    Adds a variable that is the number of x_i equal to y.
+
+    :param model: the model
+    :type model: FznModel
+    :param x: the array
+    :type x: Term
+    :param y: the value, a constant or a variable
+    :type y: Term
+
+    :return: the index of the new variable
+    :rtype: int
+    """
+    variables = model.var_list_of(x)
+    count = model.problem.add_variable((0, len(variables)))
+    _post_count(model, variables, y, count)
+    return count
+
+
+def _post_count(model: "FznModel", variables: list[int], y: Term, count: int) -> None:
+    """
+    Posts that a variable is the number of x_i equal to y: count_eq when y is a constant, else one reified equality
+    for each x_i and their sum.
+
+    :param model: the model
+    :type model: FznModel
+    :param variables: the indices of the x_i
+    :type variables: list[int]
+    :param y: the value, a constant or a variable
+    :type y: Term
+    :param count: the index of the variable
+    :type count: int
+    """
+    if _is_const(model, y):
+        model.problem.add_propagator(ALG_COUNT_EQ, variables + [count], [model.const_of(y)])
+        return
+    value = model.var_index_of(y)
+    equalities = []
+    for variable in variables:
+        equality = model.problem.add_variable((0, 1))
+        model.problem.add_propagator(ALG_EQ_REIF, [equality, variable, value])
+        equalities.append(equality)
+    model.problem.add_propagator(ALG_SUM_EQ, equalities + [count])
 
 
 def _disjunctive(model: "FznModel", args: list[Term]) -> None:
