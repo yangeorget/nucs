@@ -27,7 +27,8 @@ Each seed gets one outcome:
 - skipped: the references do not give an answer to trust (they disagree, or only Chuffed accepts the model).
 - failed: NuCS does not agree. The report gives the model: to reproduce it, call
   assert_agrees_with_the_references(seed, ...) or solve the model with minizinc.
-- error: the run stopped, for example at a timeout of a reference solver.
+- error: the run stopped before an answer of NuCS: a reference solver stopped with an error or did not complete its
+  search (ReferenceSolverError), or a timeout.
 
 Set MZN_SOLVER_PATH when minizinc does not list Chuffed, for example to the solvers of the MiniZinc IDE bundle. Do not
 change the sources of NuCS during a sweep: each process imports them when it starts.

@@ -77,6 +77,12 @@ SEARCH_ANNOTATIONS = (
 )
 
 
+class ReferenceSolverError(Exception):
+    """
+    A reference solver stopped with an error, or did not complete its search: the seed shows nothing about NuCS.
+    """
+
+
 class TestDifferential:
     # without the JIT, the first seeds run the same code at a fraction of the cost
     @pytest.mark.parametrize(
@@ -126,7 +132,8 @@ def listed_reference_solvers() -> list[str]:
 def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], offset_index_sets: bool) -> None:
     """
     Solves the random model of a seed with NuCS, with and without LCG, and with each reference solver, and checks that
-    all the answers are equal. Calls pytest.skip when the answer of the references cannot be trusted.
+    all the answers are equal. Calls pytest.skip when the answer of the references cannot be trusted, and raises
+    ReferenceSolverError when a reference solver stops with an error or does not complete its search.
 
     :param seed: the seed of the model
     :type seed: int
@@ -137,11 +144,17 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
     """
     model, objective = _random_model(seed, offset_index_sets)
     # the references first: with no answer to trust, the seed shows nothing, and NuCS must not fail it
-    runs = {solver: _reference_run(model, solver, objective is None) for solver in reference_solvers}
-    rejected = {solver: run.stderr.strip() for solver, run in runs.items() if run.stdout.strip() == "=====ERROR====="}
-    reference_answers = {
-        solver: _answer(run.stdout, objective) for solver, run in runs.items() if solver not in rejected
-    }
+    try:
+        runs = {solver: _reference_run(model, solver, objective is None) for solver in reference_solvers}
+        rejected = {
+            solver: run.stderr.strip() for solver, run in runs.items() if run.stdout.strip() == "=====ERROR====="
+        }
+        reference_answers = {
+            solver: _answer(run.stdout, objective) for solver, run in runs.items() if solver not in rejected
+        }
+    except AssertionError as error:
+        # not an AssertionError: a sweep reports it as an error of the references, not as a failure of NuCS
+        raise ReferenceSolverError(f"a reference solver failed on seed {seed}: {error}") from error
     if set(reference_answers) <= {CHUFFED}:
         # Chuffed 0.13.2 rejects a div or a mod on a variable whose sign is not fixed, and is wrong on some models, most
         # with a div or a mod; the Gecode of the MiniZinc 2.10.1 bundle of the CI rejected two seeds that Gecode 6.4.0

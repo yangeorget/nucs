@@ -20,7 +20,10 @@ wrong learned clause, or a library file that reads an index set wrong.
 | the search, the clause store, the conflict analysis | the test, then a sweep of 5,000 seeds |
 | a solve that another solver contradicts | a sweep, and section 4 on the model |
 
-The test is skipped when `minizinc` lists neither Gecode nor Chuffed. Locally, Chuffed comes from the MiniZinc IDE:
+The test is skipped when `minizinc` lists neither Gecode nor Chuffed, and a seed is skipped when only Chuffed gives an
+answer. Until #275, Gecode did not start on CI (no `libEGL.so.1`), and 39 of the 40 seeds were skipped with no
+failure. The step "Verify MiniZinc" of the workflow now solves a model with each reference, and pytest runs with
+`-rs`: when a CI log shows skips of this test, read their reasons. Locally, Chuffed comes from the MiniZinc IDE:
 
 ```bash
 export MZN_SOLVER_PATH=/Applications/MiniZincIDE.app/Contents/Resources/share/minizinc/solvers
@@ -43,8 +46,9 @@ python scripts/differential_sweep.py --seeds 0:2000 --offset-index-sets --jobs 8
 ```
 
 The script gives the outcome of each seed: `passed`, `skipped` (the references give no answer to trust), `failed`
-(NuCS does not agree; the report gives the model) or `error` (for example a timeout). It stops with status 1 when a
-seed failed. With 8 processes, 2,000 seeds take 4 to 6 minutes.
+(NuCS does not agree; the report gives the model) or `error` (a reference solver stopped with an error or did not
+complete its search, or a timeout). It runs all the seeds, and at the end it exits with status 1 when a seed failed
+or had an error. With 8 processes, 2,000 seeds take 4 to 6 minutes.
 
 - Do not change the sources of NuCS during a sweep: each process imports them when it starts. To check that a sweep
   finds a bug, break the code after the sweep (see 5).
