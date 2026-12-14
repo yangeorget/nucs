@@ -201,8 +201,8 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     The first ``bin_nb`` domains are the loads, the remaining ``item_nb`` domains are the bins; parameters[0]
     is the bin offset (the value of bin[i] denoting the first load) and parameters[1:] are the item weights.
 
-    Filtering (weights are non-negative, per the MiniZinc contract), iterated to a fixpoint so a single call is
-    idempotent:
+    Filtering (weights are non-negative, per the MiniZinc contract), in one pass: a later rule can make an earlier
+    rule prune again, thus the propagator is registered as not idempotent:
 
     - each bin[i] is a bin: between the offset and the offset + bin_nb - 1;
     - each load[j] is bounded below by its required load (items fixed to j) and above by its possible load;
@@ -232,8 +232,8 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     counts = np.empty(cols_cap, dtype=np.int32)
     bin_high = bin_low + bin_nb - 1
     # each item is in a bin, as in the decomposition of MiniZinc: an item on a value that is not a bin was in no load.
-    # The first call, in the fixpoint at the root, sets these bounds; explain_bin_packing_load gives the naive
-    # explanation of a bound of an item outside the bins.
+    # The first call, in the fixpoint at the root, sets these bounds; explain_bin_packing_load gives no row for a bound
+    # that only puts an item in the bins.
     for i in range(item_nb):
         item = domains[bin_nb + i]
         item[DOMAIN_MIN] = max(item[DOMAIN_MIN], bin_low)
