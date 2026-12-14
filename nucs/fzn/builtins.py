@@ -832,7 +832,7 @@ def _count_eq(model: "FznModel", args: list[Term]) -> None:
             ALG_COUNT_EQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
         )
     else:
-        _post_count(model, args[0], args[1], model.var_index_of(args[2]))
+        _post_count(model, model.var_list_of(args[0]), args[1], model.var_index_of(args[2]))
 
 
 def _count_geq(model: "FznModel", args: list[Term]) -> None:
@@ -877,26 +877,26 @@ def _new_count(model: "FznModel", x: Term, y: Term) -> int:
     :return: the index of the new variable
     :rtype: int
     """
-    count = model.problem.add_variable((0, len(model.var_list_of(x))))
-    _post_count(model, x, y, count)
+    variables = model.var_list_of(x)
+    count = model.problem.add_variable((0, len(variables)))
+    _post_count(model, variables, y, count)
     return count
 
 
-def _post_count(model: "FznModel", x: Term, y: Term, count: int) -> None:
+def _post_count(model: "FznModel", variables: list[int], y: Term, count: int) -> None:
     """
     Posts that a variable is the number of x_i equal to y: count_eq when y is a constant, else one reified equality
     for each x_i and their sum.
 
     :param model: the model
     :type model: FznModel
-    :param x: the array
-    :type x: Term
+    :param variables: the indices of the x_i
+    :type variables: list[int]
     :param y: the value, a constant or a variable
     :type y: Term
     :param count: the index of the variable
     :type count: int
     """
-    variables = model.var_list_of(x)
     if _is_const(model, y):
         model.problem.add_propagator(ALG_COUNT_EQ, variables + [count], [model.const_of(y)])
         return

@@ -900,22 +900,30 @@ class TestBuiltins:
         assert "n = 2;" in out
 
     @pytest.mark.parametrize(
-        "constraint,algorithms",
+        "constraint,algorithms,count_first",
         [
             # a variable value: one reified equality for each x_i, and their sum is the count
-            ("count_eq(x, y, n)", [ALG_EQ_REIF] * 3 + [ALG_SUM_EQ]),
-            # a variable count: a new count variable, then the comparison
-            ("count_geq(x, 2, n)", [ALG_COUNT_EQ, ALG_LEQ_C]),
-            ("count_leq(x, 2, n)", [ALG_COUNT_EQ, ALG_LEQ_C]),
+            ("count_eq(x, y, n)", [ALG_EQ_REIF] * 3 + [ALG_SUM_EQ], None),
+            # a variable count: a new count variable, then the comparison; count_geq(x, y, c) is count <= c, and
+            # count_leq(x, y, c) is c <= count
+            ("count_geq(x, 2, n)", [ALG_COUNT_EQ, ALG_LEQ_C], True),
+            ("count_leq(x, 2, n)", [ALG_COUNT_EQ, ALG_LEQ_C], False),
             # both
-            ("count_geq(x, y, n)", [ALG_EQ_REIF] * 3 + [ALG_SUM_EQ, ALG_LEQ_C]),
+            ("count_geq(x, y, n)", [ALG_EQ_REIF] * 3 + [ALG_SUM_EQ, ALG_LEQ_C], True),
         ],
     )
-    def test_build_model_count_with_a_variable(self, constraint: str, algorithms: list[int]) -> None:
+    def test_build_model_count_with_a_variable(
+        self, constraint: str, algorithms: list[int], count_first: bool | None
+    ) -> None:
         model = build_model(
             parse(f"var 1..3: y;\nvar 0..3: n;\narray [1..3] of var 1..3: x;\nconstraint {constraint};\nsolve satisfy;")
         )
-        assert [prop[1] for prop in model.problem.propagators] == algorithms
+        propagators = model.problem.propagators
+        assert [prop[1] for prop in propagators] == algorithms
+        if count_first is not None:
+            # the count is the last variable of the propagator before the comparison
+            count, n = propagators[-2][0][-1], model.vars["n"]
+            assert propagators[-1][0] == ([count, n] if count_first else [n, count])
 
     def test_build_model_count_eq_constant_count_uses_count_eq_c(self) -> None:
         # a constant count routes to the specialized count_eq_c propagator, no auxiliary counter variable
