@@ -43,8 +43,15 @@ jobs:
           mkdir -p "$HOME/minizinc"
           tar -xzf /tmp/minizinc.tgz -C "$HOME/minizinc" --strip-components=1
           echo "$HOME/minizinc/bin" >> "$GITHUB_PATH"
+          # the fzn-gecode of the bundle links to Qt, which needs libEGL: without it, Gecode does not start, and the
+          # differential test skips each seed
+          sudo apt-get install -y --no-install-recommends libegl1
+      # the differential test needs Gecode or Chuffed as a reference: fail here, not by a skip of each seed
       - name: Verify MiniZinc
-        run: minizinc --version
+        run: |
+          minizinc --version
+          echo "var 1..3: x; solve satisfy;" > /tmp/check.mzn
+          for solver in org.gecode.gecode org.chuffed.chuffed; do minizinc --solver "$solver" /tmp/check.mzn; done
       # Check only, never fix: a fix made on the runner is thrown away, and the step would pass on code that is not clean.
       - name: Ruff check
         run: ruff check nucs tests scripts
