@@ -46,8 +46,8 @@ python scripts/differential_sweep.py --seeds 0:2000 --offset-index-sets --jobs 8
 ```
 
 The script gives the outcome of each seed: `passed`, `skipped` (the references give no answer to trust), `failed`
-(NuCS does not agree; the report gives the model) or `error` (a reference solver stopped with an error or did not
-complete its search, or a timeout). It runs all the seeds, and at the end it exits with status 1 when a seed failed
+(NuCS does not agree; the report gives the model) or `error` (an exception: a reference solver stopped with an error
+or did not complete its search, a timeout, or an exception of NuCS such as `FznUnsupportedError`; read the message). It runs all the seeds, and at the end it exits with status 1 when a seed failed
 or had an error. With 8 processes, 2,000 seeds take 4 to 6 minutes.
 
 - Do not change the sources of NuCS during a sweep: each process imports them when it starts. To check that a sweep

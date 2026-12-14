@@ -338,6 +338,30 @@ def _seq_precede_chain(x: tuple[int, ...]) -> bool:
         ("array[1..3] of var 0..1: x; constraint count(x, 1) >= 2;", 4),
         ("array[1..3] of var 0..1: x; constraint at_most(1, x, 1);", 4),
         ("array[1..3] of var 0..1: x; constraint at_least(2, x, 1);", 4),
+        # a variable count, a variable value, or both; n in 0..2 gives 12 solutions for <= and 19 for >=, so a
+        # reversed comparison fails
+        (
+            "array[1..3] of var 0..1: x; var 0..2: n; constraint count(x, 1) <= n;",
+            sum(1 for x in itertools.product(range(2), repeat=3) for n in range(3) if x.count(1) <= n),
+        ),
+        (
+            "array[1..3] of var 0..1: x; var 0..2: n; constraint count(x, 1) >= n;",
+            sum(1 for x in itertools.product(range(2), repeat=3) for n in range(3) if x.count(1) >= n),
+        ),
+        (
+            "array[1..3] of var 0..1: x; var 0..1: v; constraint count(x, v) = 2;",
+            sum(1 for x in itertools.product(range(2), repeat=3) for v in range(2) if x.count(v) == 2),
+        ),
+        (
+            "array[1..3] of var 0..1: x; var -1..2: v; var -2..5: n; constraint count(x ++ [v, 1], v) >= n;",
+            sum(
+                1
+                for x in itertools.product(range(2), repeat=3)
+                for v in range(-1, 3)
+                for n in range(-2, 6)
+                if (*x, v, 1).count(v) >= n
+            ),
+        ),
         # a fixed count outside 0..n: no solution
         ("array[1..3] of var 0..3: x; constraint count(x, 2) = -1;", 0),
         ("array[1..3] of var 0..3: x; constraint count(x, 2) = 4;", 0),

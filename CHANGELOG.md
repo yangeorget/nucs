@@ -41,6 +41,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `.fzn` file again**: a FlatZinc that an earlier NuCS compiled from `at_most` or `at_least` now has the opposite
   meaning. Found when the fixes above were tested; the generator of the differential test now also makes these
   forms.
+- **A MiniZinc model with `count` on a variable count or a variable value stopped with `=====ERROR=====`.** For
+  example `count(x, 1) <= n` with a variable `n`, or `count(x, v) = 2` with a variable `v`. The globals library of
+  NuCS keeps `count_eq`, `count_leq` and `count_geq` native for each kind of argument, but the FlatZinc builtins
+  accepted only a constant value, and also a constant count for `count_leq` and `count_geq`. Now a variable count
+  gets a new count variable (`count_eq`) and a comparison (`ALG_LEQ_C`), and a variable value gets one reified
+  equality for each `x_i` (`ALG_EQ_REIF`) and their sum (`ALG_SUM_EQ`). The constant forms keep their propagators.
 - **`scripts/fzn_benchmark.py` kept a FlatZinc that the globals library of NuCS made out of date.** It compiled a
   model again only when the model or its data was newer. Now a newer file in `nucs/fzn/share/minizinc/nucs` also
   makes it compile again: after the fix above, the cached `count_shifts.fzn` still had the old names of `at_most`
