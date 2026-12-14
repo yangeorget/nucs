@@ -35,7 +35,9 @@ commits. Thus the two commits solve the same models with the same settings. A ru
 FlatZinc runner also uses its internals: when a commit does not have them, give --own-runners, and each commit uses
 its own runners. Then check that the two runners make the same model. The two commits always solve the .mzn files
 of the current checkout, and the first commit that runs a model flattens it one time, so a change to
-nucs/fzn/share is not measured.
+nucs/fzn/share is not measured. When the builtins of the two commits read a FlatZinc name in different ways, the two
+commits solve different models: across 44ab1ba9, fzn_count_leq and fzn_count_geq change meaning, so do not compare
+count_shifts, or a model with at_most, at_least, or count(...) <= k or >= k.
 """
 
 import argparse

@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import time
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ from rich.table import Table
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "datasets" / "fzn"
+NUCS_SOLVER_ID = "org.nucs.nucs"
 MINIZINC = os.environ.get("MINIZINC") or shutil.which("minizinc")
 
 
@@ -86,7 +88,8 @@ def target_of(mzn: Path) -> str | None:
 
 def compile_model(mzn: Path, rebuild: bool = False) -> Path:
     """
-    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source.
+    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source. The cached
+    FlatZinc is out of date when the model, its data or a file of the library is newer.
 
     :param mzn: the model to compile
     :type mzn: Path
@@ -100,8 +103,11 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
         raise RuntimeError("minizinc is not on PATH; set MINIZINC or install it")
     fzn = mzn.with_suffix(".fzn")
     dzn = mzn.with_suffix(".dzn")
-    fresh = not rebuild and fzn.exists() and fzn.stat().st_mtime >= mzn.stat().st_mtime
-    if fresh and (not dzn.exists() or fzn.stat().st_mtime >= dzn.stat().st_mtime):
+    # a change to the globals library changes the FlatZinc of a model, as a change to the model does; the time of the
+    # directory changes when a file is added or removed
+    library = library_dir()
+    sources = [mzn, *([dzn] if dzn.exists() else []), library, *library.glob("*.mzn")]
+    if not rebuild and fzn.exists() and fzn.stat().st_mtime >= max(source.stat().st_mtime for source in sources):
         return fzn
     command = [MINIZINC, "-c", "--solver", "nucs", str(mzn)]
     if dzn.exists():
@@ -109,6 +115,23 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
     command += ["--output-fzn-to-file", str(fzn)]
     subprocess.run(command, check=True, capture_output=True, text=True)
     return fzn
+
+
+@cache
+def library_dir() -> Path:
+    """
+    Returns the globals library that ``minizinc --solver nucs`` reads: the mznlib of the registered NuCS, which can be
+    the library of another checkout than this one.
+
+    :return: the directory of the library
+    :rtype: Path
+    """
+    assert MINIZINC is not None
+    result = subprocess.run([MINIZINC, "--solvers-json"], check=True, capture_output=True, text=True)
+    for solver in json.loads(result.stdout):
+        if solver["id"] == NUCS_SOLVER_ID:
+            return Path(solver["mznlib"])
+    raise RuntimeError("minizinc does not list NuCS; run fzn-nucs --register")
 
 
 def solve(fzn: Path, all_solutions: bool = False) -> dict[str, Any]:

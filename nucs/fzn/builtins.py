@@ -839,25 +839,25 @@ def _count_eq(model: "FznModel", args: list[Term]) -> None:
 
 def _count_geq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_geq(x, y, c)`` as the number of x_i equal to y is at least c, supported only when y and c
-    are constants.
+    Handles ``count_geq(x, y, c)`` as c is at least the number of x_i equal to y, as MiniZinc defines it, supported
+    only when y and c are constants. MiniZinc posts ``count(x, y) <= c`` as ``count_geq(x, y, c)``.
     """
     if not _is_const(model, args[1]) or not _is_const(model, args[2]):
         raise FznUnsupportedError("count_geq with a variable value or count is not supported")
     model.problem.add_propagator(
-        ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
+        ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
     )
 
 
 def _count_leq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_leq(x, y, c)`` as the number of x_i equal to y is at most c, supported only when y and c
-    are constants.
+    Handles ``count_leq(x, y, c)`` as c is at most the number of x_i equal to y, as MiniZinc defines it, supported
+    only when y and c are constants. MiniZinc posts ``count(x, y) >= c`` as ``count_leq(x, y, c)``.
     """
     if not _is_const(model, args[1]) or not _is_const(model, args[2]):
         raise FznUnsupportedError("count_leq with a variable value or count is not supported")
     model.problem.add_propagator(
-        ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
+        ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
     )
 
 

@@ -18,6 +18,34 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   the new test `test_solve_random_model_on_offset_index_sets` does. Set `MZN_SOLVER_PATH` when `minizinc` does not
   list Chuffed.
 
+### Fixed
+
+- **`bin_packing_load` accepted an item on a value that is not a bin.** With `array[1..2] of var 0..5: load` and
+  `array[1..3] of var 0..3: bin`, NuCS also gave the solutions where an item is in bin 0 or 3, and counted that item
+  in no load: 64 solutions instead of 8. MiniZinc requires `bin[i] in index_set(load)`. The propagator
+  now limits each item to the bins at its first call, and the explanation of `LcgSolver` gives no row for a bound
+  that only puts an item in the bins. The offset sweep of `scripts/differential_sweep.py` found it (74 of 2,000
+  seeds, with the generator of #275).
+- **`count_eq_c`, `count_leq_c` and `count_geq_c` accepted a constant count outside `0..n`.** With fewer than 16
+  variables, `count(x, 2) = -1` gave the solutions of `count(x, 2) = 0`, and `count(x, 2) = 4` on 3 variables gave
+  those of `count(x, 2) = 3`; `count_leq_c` with `c < 0` and `count_geq_c` with `c > n` were the same. Only the path
+  with a live set (16 variables or more) tested the counts before its scan. The path with no live set now makes
+  the same test. MiniZinc posts a negative count when the compilation fixes it, as it did for a
+  `global_cardinality` of the offset sweep of #275.
+- **`count(x, v) <= k` and `count(x, v) >= k` gave wrong solutions in MiniZinc models.** MiniZinc defines
+  `count_leq(x, y, c)` as `c <= count(x, y)`, and posts `count(x, v) <= k` as `fzn_count_geq(x, v, k)`. The
+  FlatZinc builtins read the two names the other way round: `count(x, 1) <= 1` on 3 variables in `0..1` gave the 7
+  assignments with at least one 1, instead of the 4 with at most one. The NuCS files of `at_most` and `at_least` used
+  the same reversed names, so these two globals were correct. Now `count_leq` posts `ALG_COUNT_GEQ_C`, `count_geq`
+  posts `ALG_COUNT_LEQ_C`, and the files of `at_most` and `at_least` call the other name. **Compile each stored
+  `.fzn` file again**: a FlatZinc that an earlier NuCS compiled from `at_most` or `at_least` now has the opposite
+  meaning. Found when the fixes above were tested; the generator of the differential test now also makes these
+  forms.
+- **`scripts/fzn_benchmark.py` kept a FlatZinc that the globals library of NuCS made out of date.** It compiled a
+  model again only when the model or its data was newer. Now a newer file in `nucs/fzn/share/minizinc/nucs` also
+  makes it compile again: after the fix above, the cached `count_shifts.fzn` still had the old names of `at_most`
+  and `at_least`.
+
 ## 20.0.0
 
 ### Added

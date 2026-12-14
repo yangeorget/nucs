@@ -64,6 +64,10 @@ the end; `--keep` keeps them.
 - The runners are the scripts of the current checkout. When an old commit does not have an API that they use, the
   script tells you to give `--own-runners`. Each commit then uses its own runner scripts: check that the two
   runners make the same model.
+- The two commits solve the FlatZinc that the library of the registered NuCS makes. When the builtins of the two
+  commits read a FlatZinc name in different ways, they solve different models: across 44ab1ba9, `fzn_count_leq` and
+  `fzn_count_geq` changed meaning, so do not compare `count_shifts`, or a model with `at_most`, `at_least`, or
+  `count(...) <= k` or `>= k`, across that commit.
 
 ## 4. Read the table
 

@@ -111,6 +111,12 @@ def _compute_domains_count_geq_c_plain(domains: NDArray, parameters: NDArray, pr
     c = int(parameters[1])
     count_max = len(domains)
     count_min = 0
+    # the test that the live path makes before its scan: the scan tests a count only when a domain moves it, so a c
+    # outside 0..n reached no test
+    if count_max < c:
+        return PROP_INCONSISTENCY
+    if count_min >= c:
+        return PROP_ENTAILMENT
     for domain in domains:
         domain_min = domain[DOMAIN_MIN]
         domain_max = domain[DOMAIN_MAX]

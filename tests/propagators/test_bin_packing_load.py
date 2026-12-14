@@ -73,6 +73,22 @@ class TestBinPackingLoad(PropagatorTest):
             ([(4, 4), (0, 100), (1, 2), (1, 2)], [1, 5, 5], PROP_INCONSISTENCY, None),
             # item fixed to bin 1 forces load 5 but that load is capped at 3 -> inconsistency
             ([(0, 3), (0, 100), (1, 1)], [1, 5], PROP_INCONSISTENCY, None),
+            # an item on values that are not bins gets the bins (it was in no load)
+            (
+                [(0, 100), (0, 100), (0, 3)],
+                [1, 2],
+                PROP_CONSISTENCY,
+                [[0, 2], [0, 2], [1, 2]],
+            ),
+            # bins 0..1 (offset 0): the item gets bin 0, so the load of bin 0 is its weight
+            (
+                [(0, 100), (0, 100), (-1, 0)],
+                [0, 2],
+                PROP_CONSISTENCY,
+                [[2, 2], [0, 0], [0, 0]],
+            ),
+            # an item with no bin in its domain -> inconsistency
+            ([(0, 100), (3, 4)], [1, 2], PROP_INCONSISTENCY, None),
             # already tight and consistent -> no change
             (
                 [(8, 8), (2, 2), (1, 1), (2, 2), (1, 1)],
@@ -98,7 +114,7 @@ class TestBinPackingLoad(PropagatorTest):
         [
             # two bins, three items: exclusion, forcing, the load bounds and the total weight
             ([(0, 3), (0, 3), (1, 2), (1, 2), (1, 2)], [1, 1, 2, 2]),
-            # two bins, two items whose values go out of the bins: no total weight
+            # two bins, two items whose values go out of the bins: the first call puts them in the bins
             ([(0, 2), (0, 2), (0, 3), (0, 3)], [1, 2, 1]),
             # three bins: a bin reads the items that an earlier bin fixed
             ([(0, 2), (0, 2), (0, 2), (1, 3), (1, 3)], [1, 1, 2]),
@@ -110,8 +126,9 @@ class TestBinPackingLoad(PropagatorTest):
         def is_solution(point: tuple[int, ...]) -> bool:
             loads = [0] * bin_nb
             for i, b in enumerate(point[bin_nb:]):
-                if parameters[0] <= b < parameters[0] + bin_nb:
-                    loads[b - parameters[0]] += parameters[1 + i]
+                if not parameters[0] <= b < parameters[0] + bin_nb:
+                    return False  # each item is in a bin
+                loads[b - parameters[0]] += parameters[1 + i]
             return list(point[:bin_nb]) == loads
 
         self.assert_explanations_against_brute_force(compute_domains_bin_packing_load, root, parameters, is_solution)
@@ -191,13 +208,9 @@ class TestBinPackingLoad(PropagatorTest):
     @pytest.mark.parametrize(
         "domains,parameters,literal,expected_rows",
         [
-            # bin 1 holds at most 4, thus the item of weight 5 is not in it; the bound of the item stays
-            (
-                [(0, 4), (0, 100), (1, 2), (1, 2)],
-                [1, 5, 5],
-                (2, DOMAIN_MIN, 2),
-                [(0, DOMAIN_MAX, 4), (2, DOMAIN_MIN, 1)],
-            ),
+            # bin 1 holds at most 4, thus the item of weight 5 is not in it; [bin_0 >= 1] is not a row, since each item
+            # is in a bin
+            ([(0, 4), (0, 100), (1, 2), (1, 2)], [1, 5, 5], (2, DOMAIN_MIN, 2), [(0, DOMAIN_MAX, 4)]),
             # bin 1 needs at least 4 and the other item weighs 3: the item of weight 5 is in bin 1
             ([(4, 100), (0, 100), (1, 2), (1, 2)], [1, 5, 3], (2, DOMAIN_MAX, 1), [(0, DOMAIN_MIN, 4)]),
             # the subsets of {3, 3} reach 0, 3, 6, thus a load of at least 1 is at least 3
@@ -211,14 +224,10 @@ class TestBinPackingLoad(PropagatorTest):
             ),
             # bin 1 fails: it needs the item of weight 5 and cannot hold it; [bin_0 >= 2] takes the exclusion from
             # bin 1, because forcing into bin 1 would give bin_0 = 1
-            ([(4, 4), (0, 8), (1, 2), (1, 1)], [1, 5, 3], (2, DOMAIN_MIN, 2), [(0, DOMAIN_MAX, 4), (2, DOMAIN_MIN, 1)]),
-            # the total weight 7: load 2 is at least 5, thus load 1 is at most 2
-            (
-                [(0, 10), (5, 10), (1, 2), (1, 2)],
-                [1, 3, 4],
-                (0, DOMAIN_MAX, 2),
-                [(1, DOMAIN_MIN, 5), (2, DOMAIN_MIN, 1), (2, DOMAIN_MAX, 2), (3, DOMAIN_MIN, 1), (3, DOMAIN_MAX, 2)],
-            ),
+            ([(4, 4), (0, 8), (1, 2), (1, 1)], [1, 5, 3], (2, DOMAIN_MIN, 2), [(0, DOMAIN_MAX, 4)]),
+            # the total weight 7: load 2 is at least 5, thus load 1 is at most 2; each item is in a bin, so their
+            # bounds are not rows
+            ([(0, 10), (5, 10), (1, 2), (1, 2)], [1, 3, 4], (0, DOMAIN_MAX, 2), [(1, DOMAIN_MIN, 5)]),
         ],
     )
     def test_explain(
@@ -240,7 +249,8 @@ class TestBinPackingLoad(PropagatorTest):
             weights = [rng.randint(1, 4) for _ in range(item_nb)]
             total = sum(weights)
             load_doms = [_pair(rng.randint(0, total), rng.randint(0, total)) for _ in range(bin_nb)]
-            bin_doms = [_pair(rng.randint(1, bin_nb), rng.randint(1, bin_nb)) for _ in range(item_nb)]
+            # the values 0 and bin_nb + 1 are not bins: an item on them was in no load
+            bin_doms = [_pair(rng.randint(0, bin_nb + 1), rng.randint(0, bin_nb + 1)) for _ in range(item_nb)]
             solutions = _brute_solutions(weights, load_doms, bin_doms)
             arr = np.array(list(load_doms) + list(bin_doms), dtype=np.int32)
             parameters = [1, *weights]
@@ -272,10 +282,10 @@ def _pair(a: int, b: int) -> tuple[int, int]:
 def _brute_solutions(
     weights: list[int], load_doms: list[tuple[int, int]], bin_doms: list[tuple[int, int]]
 ) -> list[list[int]]:
-    """Enumerates every assignment of the bins (offset 1) whose resulting loads fit the load domains."""
+    """Enumerates every assignment of the items to the bins (offset 1) whose resulting loads fit the load domains."""
     bin_nb = len(load_doms)
     solutions = []
-    for assignment in itertools.product(*[range(lo, hi + 1) for lo, hi in bin_doms]):
+    for assignment in itertools.product(*[range(max(lo, 1), min(hi, bin_nb) + 1) for lo, hi in bin_doms]):
         loads = [0] * bin_nb
         for i, b in enumerate(assignment):
             loads[b - 1] += weights[i]

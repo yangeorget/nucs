@@ -419,10 +419,16 @@ def _count(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]
     array = ", ".join(rng.sample(xs, 3))
     a, b = rng.sample(xs, 2)
     v, w = rng.sample(range(lo, hi + 1), 2)
+    k = rng.randint(0, 3)
     return [
         rng.choice(
             [
                 f"constraint count([{array}], {v}) = {a};",
+                # a constant count: MiniZinc posts count_geq for <= and count_leq for >=
+                f"constraint count([{array}], {v}) <= {k};",
+                f"constraint count([{array}], {v}) >= {k};",
+                f"constraint at_most({k}, [{array}], {v});",
+                f"constraint at_least({k}, [{array}], {v});",
                 f"constraint among({a}, [{array}], {{{v}, {w}}});",
                 f"constraint global_cardinality([{array}], [{v}, {w}], [{a}, {b}]);",
                 f"constraint nvalue({a}, [{array}]);",
