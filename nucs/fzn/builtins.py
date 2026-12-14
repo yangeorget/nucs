@@ -795,9 +795,11 @@ def _int_div(model: "FznModel", args: list[Term]) -> None:
 
 def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
     """
-    Posts x div y = q for a variable divisor y: x = q * y + r, with abs(r) < abs(y) and r * x >= 0. The remainder r
-    is smaller than the divisor, so q is the quotient, and r has the sign of x, so the quotient rounds toward zero.
-    abs(r) < abs(y) also forbids y = 0.
+    Posts x div y = q for a variable divisor y: x = p + r with p = q * y, abs(x) = abs(p) + abs(r), and
+    abs(r) < abs(y). With x = p + r, abs(x) = abs(p) + abs(r) holds when p and r have the sign of x or are 0: the
+    remainder r has the sign of x, so the quotient rounds toward zero. The remainder is smaller than the divisor, so q
+    is the quotient, and abs(y) >= 1 forbids y = 0. Each new domain is in the bounds of x or y: no product of bounds,
+    which can go past int32.
 
     :param model: the model
     :type model: FznModel
@@ -813,18 +815,23 @@ def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
     x_abs = max(abs(x_min), abs(x_max))
     y_abs = max(abs(y_min), abs(y_max))
     r_abs = min(x_abs, max(y_abs - 1, 0))
-    r = model.problem.add_variable((-r_abs, r_abs))
-    p = model.problem.add_variable((x_min - r_abs, x_max + r_abs))
+    q_min, q_max = (int(bound) for bound in model.problem.domains[q])
+    # r and p have the sign of x, and abs(p) <= abs(x)
+    r = model.problem.add_variable((max(-r_abs, min(x_min, 0)), min(r_abs, max(x_max, 0))))
+    p = model.problem.add_variable((min(x_min, 0), max(x_max, 0)))
     model.problem.add_propagator(ALG_MUL_EQ, [q, y, p])
     model.problem.add_propagator(ALG_SUM_EQ, [p, r, x])
-    abs_y = model.problem.add_variable((1, max(y_abs, 1)))
+    abs_x = model.problem.add_variable((0, x_abs))
+    abs_p = model.problem.add_variable((0, x_abs))
     abs_r = model.problem.add_variable((0, r_abs))
-    model.problem.add_propagator(ALG_ABS_EQ, [y, abs_y])
-    model.problem.add_propagator(ALG_ABS_EQ, [r, abs_r])
+    abs_y = model.problem.add_variable((1, max(y_abs, 1)))
+    abs_q = model.problem.add_variable((0, max(abs(q_min), abs(q_max))))
+    for variable, absolute in ((x, abs_x), (p, abs_p), (r, abs_r), (y, abs_y), (q, abs_q)):
+        model.problem.add_propagator(ALG_ABS_EQ, [variable, absolute])
+    model.problem.add_propagator(ALG_SUM_EQ, [abs_p, abs_r, abs_x])
     model.problem.add_propagator(ALG_LEQ_C, [abs_r, abs_y], [-1])
-    # r * x >= 0: r is 0 or has the sign of x
-    t = model.problem.add_variable((0, r_abs * x_abs))
-    model.problem.add_propagator(ALG_MUL_EQ, [r, x, t])
+    # redundant: on non-negative bounds, mul_eq bounds abs(q) also when y can be 0 or change sign
+    model.problem.add_propagator(ALG_MUL_EQ, [abs_q, abs_y, abs_p])
 
 
 def _int_max(model: "FznModel", args: list[Term]) -> None:

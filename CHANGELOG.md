@@ -12,10 +12,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 - **A MiniZinc model with `x div y` on a variable divisor `y` stopped with `=====ERROR=====`.** `int_div` is a
   FlatZinc builtin, so MiniZinc never decomposes it, and NuCS supported only a constant divisor. Now a variable
-  divisor gets a decomposition: `x = q * y + r` with `abs(r) <= abs(y) - 1` and `r * x >= 0` (`ALG_MUL_EQ`,
-  `ALG_SUM_EQ`, `ALG_ABS_EQ`, `ALG_LEQ_C`). The remainder is smaller than the divisor, so `q` is the quotient; it has
-  the sign of `x`, so the quotient rounds toward zero; and `abs(y) >= 1` forbids `y = 0`. A constant divisor keeps
-  `ALG_DIV_C_EQ`. The generator of the differential test now also makes `div` and `mod` on a variable divisor.
+  divisor gets a decomposition: `x = p + r` with `p = q * y`, `abs(x) = abs(p) + abs(r)` (so `r` has the sign of `x`
+  and the quotient rounds toward zero), `abs(r) <= abs(y) - 1` (so `q` is the quotient, and `y = 0` is forbidden),
+  and the redundant `abs(p) = abs(q) * abs(y)`, which bounds `q` also when `y` can change sign. Each new domain is
+  inside the bounds of `x` or `y`, so no product of bounds can go past int32. On the models of the pull request, the
+  tree has about the size of the tree of Gecode's native propagator. A constant divisor keeps `ALG_DIV_C_EQ`. The
+  generator of the differential test now also makes `div` and `mod` on a variable divisor.
 
 ## 20.1.0
 
