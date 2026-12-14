@@ -8,6 +8,16 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **`scripts/differential_sweep.py` runs the differential test of NuCS on many seeds.** The test
+  (`tests/fzn/test_differential.py`) solves small random MiniZinc models with Gecode and Chuffed, and with NuCS with
+  and without `--lcg`, and compares the answers. The suite runs 60 seeds; the script runs a range of seeds in
+  parallel (2,000 seeds in 4 to 6 minutes with 8 processes) and gives the model of each seed where NuCS does not
+  agree. With `--offset-index-sets`, the models put their globals on arrays whose index sets start at -1, 0 or 2, as
+  the new test `test_solve_random_model_on_offset_index_sets` does. Set `MZN_SOLVER_PATH` when `minizinc` does not
+  list Chuffed.
+
 ## 20.0.0
 
 ### Added
