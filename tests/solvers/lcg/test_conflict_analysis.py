@@ -44,7 +44,7 @@ from nucs.solvers.lcg.conflict_analysis import (
     explain_and_mark,
     first_row,
 )
-from nucs.solvers.lcg.explanations import explain_propagator
+from nucs.solvers.lcg.explanations import explain_propagator, explanation_literals
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_PREV,
     ITRAIL_VALUE,
@@ -134,18 +134,27 @@ def clause_row(variable: int, side: int, value: int, choicepoint: int, clause: i
 
 @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="inspects the compiled code, which only exists under the JIT")
 class TestConflictAnalysisCompilation:
-    @pytest.mark.parametrize("function", [analyze_conflict, explain_and_mark, explain_propagator])
+    @pytest.mark.parametrize("function", [analyze_conflict, explain_and_mark, explain_propagator, explanation_literals])
     def test_is_compiled_without_the_reference_counting_runtime(self, function: Callable) -> None:
         """
-        Pins the private _nrt option on the analysis and on the two functions that it calls without inlining them.
+        Pins the private _nrt option on the analysis and on the functions that it reaches without inlining them.
         """
         assert function.targetoptions["_nrt"] is False  # type: ignore[attr-defined]
 
-    def test_compiled_body_has_no_refcount_calls(self) -> None:
+    @pytest.mark.parametrize(
+        "function,name",
+        [
+            (analyze_conflict, "analyze_conflict"),
+            # a function with the runtime that is not inlined brings its refcount calls into these two
+            (explain_and_mark, "explain_and_mark"),
+            (explain_propagator, "explain_propagator"),
+        ],
+    )
+    def test_compiled_body_has_no_refcount_calls(self, function: Callable, name: str) -> None:
         """
-        Checks that the compiled analysis holds no refcount call. No SIGN_* gives its signature, so a direct call
-        compiles it first and gives the signature: a solve does not, since the search loop that it loads from the cache
-        holds its own copy of the analysis.
+        Checks that a function of the analysis holds no refcount call once compiled. No SIGN_* gives its signature, so a
+        direct call of the analysis compiles it first and gives the signature: a solve does not, since the search loop
+        that it loads from the cache holds its own copy of the analysis.
         """
         problem, (w, v, x, u, y) = worked_example_problem()
         rows = [
@@ -156,8 +165,8 @@ class TestConflictAnalysisCompilation:
             ((u << 1) | DOMAIN_MIN, 3, 2, REASON_PROPAGATOR, 2, 4, 2),
         ]
         analyze(problem, rows, 3)  # the worked example of test_analyze_conflict_worked_example
-        signature = analyze_conflict.signatures[0]  # type: ignore[attr-defined]
-        assert_compiled_without_refcounts(analyze_conflict, "analyze_conflict", signature)
+        signature = function.signatures[0]  # type: ignore[attr-defined]
+        assert_compiled_without_refcounts(function, name, signature)
 
 
 class TestConflictAnalysis:

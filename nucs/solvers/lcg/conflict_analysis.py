@@ -496,10 +496,12 @@ def mark_decisions(
 # compiled without Numba's reference-counting runtime, as lcg_algorithm is. With the runtime, each inline helper
 # that takes an array (first_row, mark_literal, clear_marks, ...) counts a reference to it on entry and on exit:
 # these calls took 27% of the time of community-detection -f, and the analysis is 1.79 times faster without them.
-# Thus nothing in the analysis may allocate or touch a typed list, and each jitted function that it calls is
-# inline="always" or also compiled without the runtime (explain_and_mark, explain_propagator). The explain
-# functions keep the runtime: explain_propagator calls them through their compiled addresses, as lcg_algorithm
-# calls the propagators. tests/solvers/lcg/test_conflict_analysis.py checks this.
+# Thus nothing in the analysis may allocate or touch a typed list, and each jitted function that it reaches is
+# inline="always" or also compiled without the runtime: explain_and_mark, and the two functions that
+# explain_and_mark calls, explain_propagator and explanation_literals. A function with the runtime that is not
+# inlined would bring its refcount calls into the analysis when LLVM inlines it. The explain functions keep the
+# runtime: explain_propagator calls them through their compiled addresses, as lcg_algorithm calls the
+# propagators. tests/solvers/lcg/test_conflict_analysis.py checks this.
 @njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def analyze_conflict(
     lcg_statistics: NDArray,
