@@ -12,7 +12,6 @@
 ###############################################################################
 from collections.abc import Sequence
 
-import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -51,7 +50,8 @@ STATE_LIVE = 3
 
 def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: a live-tuple sparse set and the change report.
+    Returns the size of this propagator's state block: a live-tuple sparse set, the change report and a scratch copy of
+    the bounds.
 
     A tuple that no longer fits inside the domains can never fit again, because domains only narrow, so the
     set of tuples still worth testing shrinks monotonically down a branch. Keeping it means the scan costs
@@ -67,6 +67,10 @@ def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     to skip a multiply-add costs more than the multiply-add -- skipping a tuple here skips a loop over the
     columns, so the indirection is amortised over the width of the table.
 
+    After the permutation, two hint cells for each variable hold the bounds of the valid tuples during a call. Each call
+    writes them before it reads them, so their content between two calls is of no importance. A new array at each call
+    cost 8% of the solve time of spot5, where relation makes 86% of the calls.
+
     :param n: the number of variables
     :type n: int
     :param parameters: the allowed tuples, flattened
@@ -76,7 +80,7 @@ def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :rtype: tuple[int, int]
     """
     tuple_nb = len(parameters) // n if n else 0
-    return 1, 2 + tuple_nb
+    return 1, 2 + tuple_nb + 2 * n
 
 
 @njit(cache=True)
@@ -128,9 +132,11 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
     live_nb = tuple_nb - prop_state[STATE_DEAD_NB]
     # One pass over the tuples still alive. A tuple is valid when every value lies within the current domain
     # bounds; one that is not is swapped out of the live prefix, since narrowing can never bring it back.
-    # We accumulate, per column, the min and max over the valid tuples in a small scratch array (we cannot
-    # write the result into domains yet, since the bounds are still needed to test validity).
-    bounds = np.empty((n, 2), dtype=domains.dtype)
+    # We accumulate, per column, the min and max over the valid tuples in the hint cells after the permutation (we
+    # cannot write the result into domains yet, since the bounds are still needed to test validity). The cells are
+    # indexed flat: a (n, 2) view made by reshape gave back almost all the cost of the allocation that it replaces
+    # (1.01 times faster on spot5, against 1.09 times with flat indexing).
+    bounds = prop_state[STATE_LIVE + tuple_nb : STATE_LIVE + tuple_nb + 2 * n]
     valid_nb = 0
     position = 0
     while position < live_nb:
@@ -150,13 +156,13 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
         if valid_nb == 0:
             for col in range(n):
                 value = parameters[offset + col]
-                bounds[col, DOMAIN_MIN] = value
-                bounds[col, DOMAIN_MAX] = value
+                bounds[2 * col + DOMAIN_MIN] = value
+                bounds[2 * col + DOMAIN_MAX] = value
         else:
             for col in range(n):
                 value = parameters[offset + col]
-                bounds[col, DOMAIN_MIN] = min(bounds[col, DOMAIN_MIN], value)
-                bounds[col, DOMAIN_MAX] = max(bounds[col, DOMAIN_MAX], value)
+                bounds[2 * col + DOMAIN_MIN] = min(bounds[2 * col + DOMAIN_MIN], value)
+                bounds[2 * col + DOMAIN_MAX] = max(bounds[2 * col + DOMAIN_MAX], value)
         valid_nb += 1
         position += 1
     prop_state[STATE_DEAD_NB] = tuple_nb - live_nb
@@ -164,9 +170,12 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
         return PROP_INCONSISTENCY
     changed = False
     for col in range(n):
-        if bounds[col, DOMAIN_MIN] != domains[col, DOMAIN_MIN] or bounds[col, DOMAIN_MAX] != domains[col, DOMAIN_MAX]:
-            domains[col, DOMAIN_MIN] = bounds[col, DOMAIN_MIN]
-            domains[col, DOMAIN_MAX] = bounds[col, DOMAIN_MAX]
+        if (
+            bounds[2 * col + DOMAIN_MIN] != domains[col, DOMAIN_MIN]
+            or bounds[2 * col + DOMAIN_MAX] != domains[col, DOMAIN_MAX]
+        ):
+            domains[col, DOMAIN_MIN] = bounds[2 * col + DOMAIN_MIN]
+            domains[col, DOMAIN_MAX] = bounds[2 * col + DOMAIN_MAX]
             changed = True
     if valid_nb == 1:
         return PROP_ENTAILMENT

@@ -13,10 +13,11 @@
 
 import random
 
+import numpy as np
 import pytest
 
 from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
-from nucs.propagators.relation_propagator import compute_domains_relation
+from nucs.propagators.relation_propagator import STATE_LIVE, compute_domains_relation, get_state_relation
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
 
@@ -100,3 +101,17 @@ class TestRelation(PropagatorTest):
             self.assert_sound_against_brute_force(
                 compute_domains_relation, random_bounds(rng, n, 0, 3), parameters, is_solution
             )
+
+    @pytest.mark.parametrize("content", [0, 1_000_000, -1_000_000])
+    def test_compute_domains_writes_the_scratch_bounds_before_it_reads_them(self, content: int) -> None:
+        # the hint cells after the live permutation hold the bounds of the valid tuples during a call only: whatever
+        # they hold before the call, the result is the same. A call that read them first would keep 0 as a bound
+        parameters = [0, 7, 1, 4, 2, -7, 3, 3]
+        n, tuple_nb = 2, 4
+        trailed_nb, hint_nb = get_state_relation(n, parameters)
+        assert trailed_nb + hint_nb == STATE_LIVE + tuple_nb + 2 * n
+        prop_state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
+        prop_state[STATE_LIVE + tuple_nb :] = content
+        domains = np.array([[-5, 5], [-5, 5]], dtype=np.int32)
+        assert compute_domains_relation(domains, np.array(parameters, dtype=np.int32), prop_state) == PROP_CONSISTENCY
+        assert domains.tolist() == [[1, 3], [3, 4]]
