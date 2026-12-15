@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.1.2
+
 ### Changed
 
 - **The conflict analysis of `LcgSolver` is compiled without the reference-counting runtime of Numba, as the
