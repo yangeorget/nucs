@@ -15,9 +15,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   them, and NuCS had no handler for them: `fzn-nucs` said "constraint 'int_pow' is not supported". The NuCS
   library (`redefinitions.mzn`) now defines both with constraints that NuCS supports. `array_bool_xor` is the sum of
   the Booleans equal to `2 * k + 1`. `int_pow` is an `element` over the values of `y`, whose entry for each value is
-  the power with that constant exponent (`1 div x^-y` for a negative one), as in the library of Gecode: the array
-  has one entry for each value between the bounds of `y`, so `y` needs a small domain. A constant exponent did not
-  change: MiniZinc writes it as a product. The two builtins were found by a comparison of `flatzinc_builtins.mzn`
+  the power with that constant exponent, as in the library of Gecode, with three changes: it excludes `x = 0` with
+  `y < 0` itself (a direct call of `int_pow(0, -1, z)` gave a solution in Gecode); no entry makes a product larger
+  than the bounds of `z` (with Gecode, `x` in `0..2` and `y` in `0..40` give a product out of int32); and an entry
+  that `y` can not take has a value that `z` can not take, so no Boolean stays free and an enumeration finds each
+  solution once. The array has one entry for each value between the bounds of `y`, so `y` needs a small domain. A
+  `pow(x, y)` whose powers can pass int32 still stops: MiniZinc's `pow` gives its result the bounds of the powers
+  before it calls `int_pow`. A constant exponent did not change: MiniZinc writes it as a product. The two builtins were found by a comparison of `flatzinc_builtins.mzn`
   with the builtins of NuCS. The generator of the differential test now also makes `pow` and `xorall`.
 
 ## 20.1.2

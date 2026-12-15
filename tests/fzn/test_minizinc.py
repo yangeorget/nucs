@@ -447,6 +447,30 @@ def _pow(x: int, y: int) -> int | None:
             ),
             sum(1 for x in range(-2, 3) for y in range(-2, 4) for z in range(-10, 11) if _pow(x, y) != z),
         ),
+        # a direct call: 1 div 0 has no value, so no z goes with x = 0 and y = -1 (it gave z = -10)
+        ("var 0..0: x; var -1..-1: y; var -10..10: z; constraint int_pow(x, y, z);", 0),
+        # a direct call with no bounds on z: a value of the entries of no exponent made the parser stop
+        (
+            "var 0..2: x; var -2..2: y; var int: z; constraint int_pow(x, y, z);",
+            sum(1 for x in range(3) for y in range(-2, 3) if _pow(x, y) is not None),
+        ),
+        # 2^40 is out of int32, also when y is never 40: the entries make no product larger than the bounds of z
+        (
+            "var 0..2: x; var 0..40: y; var 0..100: z; constraint z = pow(x, y);",
+            sum(1 for x in range(3) for y in range(41) if 0 <= x**y <= 100),
+        ),
+        # with no bounds on z, the powers up to the largest int32 (and (-4)^15 is less than -2^30)
+        (
+            "var -4..-1: x; var 2..16: y; var int: z; constraint int_pow(x, y, z);",
+            sum(1 for x in range(-4, 0) for y in range(2, 17) if abs(x**y) < 2**31 - 1),
+        ),
+        # all the solutions, each one time: a free half-reified Boolean for each exponent gave each one 2^26 times
+        (
+            "var 0..4: x; var -5..28: y; var -185..171: z; constraint int_pow(x, y, z);",
+            sum(
+                1 for x in range(5) for y in range(-5, 29) if (power := _pow(x, y)) is not None and -185 <= power <= 171
+            ),
+        ),
     ],
 )
 def test_int_pow_with_a_variable_exponent_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
