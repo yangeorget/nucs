@@ -23,6 +23,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   to 27,033 on rect-euler (1.23 times) and from 18,521 to 19,791 on kitchen (1.07 times); with `-f --no-lcg`, the
   choices per second go from 56,287 to 79,279 on rect-euler (1.41 times) and from 23,990 to 27,069 on saeling (1.13
   times). The other medium instances that post it do not change.
+- **`relation` keeps the bounds of its valid tuples in its state block.** It made a new array at each call. On spot5,
+  where `relation` makes 86% of the calls, the choices per second with `-f --no-lcg` (30 s, the median of 3 runs)
+  go from 22,372 to 24,334 (1.09 times), with the same solutions in the same order. With `-f`, the conflicts per
+  second go from 11,371 to 12,319 (1.08 times).
 
 ## 20.1.1
 
