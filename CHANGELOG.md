@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.1.1
+
 ### Fixed
 
 - **A MiniZinc model with `x div y` on a variable divisor `y` stopped with `=====ERROR=====`.** `int_div` is a
