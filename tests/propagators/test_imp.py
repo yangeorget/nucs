@@ -11,19 +11,38 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import itertools
+import random
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import (
+    DOMAIN_MAX,
+    DOMAIN_MIN,
+    EVENT_MASK_MAX,
+    EVENT_MASK_MIN,
+    PROP_CONSISTENCY,
+    PROP_ENTAILMENT,
+    PROP_INCONSISTENCY,
+)
+from nucs.heuristics.heuristics import (
+    DOM_HEURISTIC_MAX_VALUE,
+    DOM_HEURISTIC_MIN_VALUE,
+    DOM_HEURISTIC_SPLIT_HIGH,
+    DOM_HEURISTIC_SPLIT_LOW,
+)
+from nucs.problems.problem import Problem
 from nucs.propagators.eq_c_imp_propagator import compute_domains_eq_c_imp
 from nucs.propagators.eq_imp_propagator import compute_domains_eq_imp
-from nucs.propagators.leq_c_imp_propagator import compute_domains_leq_c_imp
+from nucs.propagators.leq_c_imp_propagator import compute_domains_leq_c_imp, get_triggers_leq_c_imp
 from nucs.propagators.member_imp_propagator import compute_domains_member_imp
 from nucs.propagators.neq_c_imp_propagator import compute_domains_neq_c_imp
 from nucs.propagators.neq_imp_propagator import compute_domains_neq_imp
+from nucs.propagators.propagators import ALG_LEQ_C_IMP
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.searches import Search
 from tests.propagators.propagator_test import PropagatorTest
 
 INT32_MAX = np.iinfo(np.int32).max
@@ -196,3 +215,43 @@ class TestImp(PropagatorTest):
             params,
             lambda point: pred(point[0], list(point[1:]), params),
         )
+
+    @pytest.mark.parametrize(
+        "dom_heuristic",
+        [DOM_HEURISTIC_MIN_VALUE, DOM_HEURISTIC_MAX_VALUE, DOM_HEURISTIC_SPLIT_LOW, DOM_HEURISTIC_SPLIT_HIGH],
+    )
+    def test_find_all_leq_c_imp_soundness_against_brute_force(self, dom_heuristic: int) -> None:
+        # leq_c_imp wakes only on the rise of b and x and the fall of y: a missing wake can let an assignment that
+        # violates it through as a solution. 75 small problems for each domain heuristic, so that both bounds move:
+        # with x woken on its upper bound and y on its lower bound, the 4 fail. A missing wake on the fall of y only
+        # delays a pruning that the wake of b or an empty domain does later, so test_get_triggers_leq_c_imp pins it
+        rng = random.Random(20261215 + dom_heuristic)
+        for _ in range(75):
+            bounds = [(0, 1), (0, 1), (0, 3), (0, 3), (0, 3)]
+            constraints = []
+            problem = Problem(bounds)
+            for _ in range(3):
+                b = rng.randrange(2)
+                x, y = rng.sample(range(2, 5), 2)
+                c = rng.randint(-2, 1)
+                problem.add_propagator(ALG_LEQ_C_IMP, [b, x, y], [c])
+                constraints.append((b, x, y, c))
+            expected = sorted(
+                point
+                for point in itertools.product(*[range(lo, hi + 1) for lo, hi in bounds])
+                if all(point[b] == 0 or point[x] <= point[y] + c for b, x, y, c in constraints)
+            )
+            solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=dom_heuristic)])
+            found = sorted(tuple(solution.tolist()) for solution in solver.find_all())
+            assert found == expected, f"{constraints}"
+
+    @pytest.mark.parametrize(
+        "variable,events",
+        [
+            (0, EVENT_MASK_MIN),  # b: when it becomes true
+            (1, EVENT_MASK_MIN),  # x: a fall of its upper bound can only entail
+            (2, EVENT_MASK_MAX),  # y: a rise of its lower bound can only entail
+        ],
+    )
+    def test_get_triggers_leq_c_imp(self, variable: int, events: int) -> None:
+        assert get_triggers_leq_c_imp(3, variable, np.array([0], dtype=np.int32)) == events

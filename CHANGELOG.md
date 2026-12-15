@@ -16,6 +16,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   median of 3 runs), the conflicts per second go from 6,253 to 11,166 on community-detection (1.79 times), from
   11,009 to 14,584 on gbac (1.32 times) and from 33,324 to 36,267 on tdtsp (1.09 times); multiple-constant-
   multiplication does not change. The search does not change.
+- **`leq_c_imp` (`b -> x <= y + c`) wakes on the rise of `x` and the fall of `y` only.** It woke on both bounds of
+  `x` and `y`, but its rules read only the lower bound of `x` and the upper bound of `y`: the other two events could
+  only entail it. The pruning does not change. FlatZinc posts it for `int_lin_le_imp` and for the half-reified
+  orders (`int_le_imp`, `int_lt_imp`, `int_ge_imp`, `int_gt_imp` and their `bool_` forms). With `fzn-nucs -f` (30 s, the median of 3 runs), the conflicts per second go from 22,057
+  to 27,033 on rect-euler (1.23 times) and from 18,521 to 19,791 on kitchen (1.07 times); with `-f --no-lcg`, the
+  choices per second go from 56,287 to 79,279 on rect-euler (1.41 times) and from 23,990 to 27,069 on saeling (1.13
+  times). The other medium instances that post it do not change.
 
 ## 20.1.1
 
