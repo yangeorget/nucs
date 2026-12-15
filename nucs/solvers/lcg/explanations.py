@@ -125,7 +125,9 @@ def prop_variable_range(offsets: NDArray, prop_idx: int) -> tuple[int, int]:
     return prop_var_start, int(np.int64(offsets[prop_idx + 1, OFFSETS_VARIABLE])) - prop_var_start
 
 
-@njit(cache=True)
+# compiled without the reference-counting runtime, since analyze_conflict calls it through explain_and_mark (see
+# analyze_conflict)
+@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def explain_propagator(
     explain_addrs: NDArray,
     propagator_infos: NDArray,
