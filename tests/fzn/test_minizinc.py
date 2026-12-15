@@ -406,6 +406,94 @@ def test_int_div_by_a_variable_counts_solutions(model, count, tmp_path) -> None:
     assert _count_solutions(model, tmp_path) == count
 
 
+def _pow(x: int, y: int) -> int | None:
+    """The power of MiniZinc's int_pow: 1 div x^-y when y < 0, and no value for x = 0 with y < 0."""
+    if y >= 0:
+        return x**y
+    return None if x == 0 else _truncated_div(1, x**-y)
+
+
+@pytest.mark.parametrize(
+    "model, count",
+    [
+        # x with 0 and both signs, and negative exponents: 1 div x^-y is 0 for |x| >= 2 and +-1 for x = +-1
+        (
+            "var -3..3: x; var -3..3: y; var -30..30: z; constraint z = pow(x, y);",
+            sum(
+                1
+                for x in range(-3, 4)
+                for y in range(-3, 4)
+                if (power := _pow(x, y)) is not None and -30 <= power <= 30
+            ),
+        ),
+        # an exponent domain with holes: the entries of the values out of the domain are never chosen
+        (
+            "var -3..3: x; var {-2, 0, 3}: y; var -30..30: z; constraint z = pow(x, y);",
+            sum(1 for x in range(-3, 4) for y in (-2, 0, 3) if _pow(x, y) is not None),
+        ),
+        # a reified comparison holds only where the power has a value that equals z
+        (
+            (
+                "var -2..2: x; var -2..3: y; var -10..10: z; var bool: r;\n"
+                "constraint r <-> (pow(x, y) = z); constraint r;"
+            ),
+            sum(1 for x in range(-2, 3) for y in range(-2, 4) for z in range(-10, 11) if _pow(x, y) == z),
+        ),
+        # and it is false everywhere else, also where the power has no value (x = 0 with y < 0)
+        (
+            (
+                "var -2..2: x; var -2..3: y; var -10..10: z; var bool: r;\n"
+                "constraint r <-> (pow(x, y) = z); constraint not r;"
+            ),
+            sum(1 for x in range(-2, 3) for y in range(-2, 4) for z in range(-10, 11) if _pow(x, y) != z),
+        ),
+        # a direct call: 1 div 0 has no value, so no z goes with x = 0 and y = -1 (it gave z = -10)
+        ("var 0..0: x; var -1..-1: y; var -10..10: z; constraint int_pow(x, y, z);", 0),
+        # a direct call with no bounds on z: a value of the entries of no exponent made the parser stop
+        (
+            "var 0..2: x; var -2..2: y; var int: z; constraint int_pow(x, y, z);",
+            sum(1 for x in range(3) for y in range(-2, 3) if _pow(x, y) is not None),
+        ),
+        # 2^40 is out of int32, also when y is never 40: the entries make no product larger than the bounds of z
+        (
+            "var 0..2: x; var 0..40: y; var 0..100: z; constraint z = pow(x, y);",
+            sum(1 for x in range(3) for y in range(41) if 0 <= x**y <= 100),
+        ),
+        # with no bounds on z, the powers up to the largest int32 (and (-4)^15 is less than -2^30)
+        (
+            "var -4..-1: x; var 2..16: y; var int: z; constraint int_pow(x, y, z);",
+            sum(1 for x in range(-4, 0) for y in range(2, 17) if abs(x**y) < 2**31 - 1),
+        ),
+        # all the solutions, each one time: a free half-reified Boolean for each exponent gave each one 2^26 times
+        (
+            "var 0..4: x; var -5..28: y; var -185..171: z; constraint int_pow(x, y, z);",
+            sum(
+                1 for x in range(5) for y in range(-5, 29) if (power := _pow(x, y)) is not None and -185 <= power <= 171
+            ),
+        ),
+    ],
+)
+def test_int_pow_with_a_variable_exponent_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """int_pow is an element over the powers of the values of the exponent: it keeps exactly the solutions of pow."""
+    assert _count_solutions(model, tmp_path) == count
+
+
+@pytest.mark.parametrize(
+    "model, count",
+    [
+        # an odd number of 4 Booleans: half of the 16 assignments
+        ("array[1..4] of var bool: b; constraint xorall(b);", 8),
+        # under an implication: the 8 assignments of b with r false, and the 4 odd ones with r true
+        ("var bool: r; array[1..3] of var bool: b; constraint r -> xorall(b);", 12),
+        # the xor of no Boolean is false, so r must be true
+        ("array[1..0] of var bool: b; var bool: r; constraint xorall(b) \\/ r;", 1),
+    ],
+)
+def test_array_bool_xor_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """array_bool_xor is a sum of the Booleans equal to 2 * k + 1: it keeps exactly the assignments with an odd sum."""
+    assert _count_solutions(model, tmp_path) == count
+
+
 @pytest.mark.parametrize("name", sorted(KEPT_GLOBALS))
 def test_global_stays_native(name, tmp_path) -> None:  # type: ignore[no-untyped-def]
     """The NuCS globals library keeps each kept global native instead of decomposing it."""

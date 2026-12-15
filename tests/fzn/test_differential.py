@@ -379,6 +379,8 @@ def _logic(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]
                 f"constraint ({a} != {v}) -> ({b} < {c});",
                 f"constraint ({a} = {b}) <-> ({c} >= {v});",
                 f"constraint bool2int({a} > {v}) + bool2int({b} = {c}) + bool2int({c} <= {v}) >= 2;",
+                # an odd number of true comparisons: array_bool_xor is a sum equal to 2 * k + 1
+                f"constraint xorall([{a} > {v}, {b} = {c}, {c} <= {v}]);",
             ]
         )
     ]
@@ -399,6 +401,8 @@ def _arithmetic(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list
                 # a variable divisor: Chuffed rejects it when the signs are not fixed, so Gecode is the reference
                 f"constraint {a} div {b} = {c};",
                 f"constraint {a} mod {b} = {c};",
+                # a variable exponent, also negative: int_pow is an element over the powers of the values of b
+                f"constraint pow({a}, {b}) = {c};",
                 f"constraint {a} - {b} = {c};",
             ]
         )
