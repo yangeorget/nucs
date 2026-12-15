@@ -112,7 +112,8 @@ array must grow, so one descent can take many calls.
 - **The conflict analysis** (`conflict_analysis.py`) is the first unique implication point (1UIP): from the nogood of
   the failure, it replaces the literals of the level of the conflict with their explanations, down the trail, until
   one is left. The learned clause asserts its negation at the assertion level, the highest level of the other
-  literals. The activities of the variables of the conflict go up (`VAR_HEURISTIC_ACTIVITY`).
+  literals. The activities of the variables of the conflict go up (`VAR_HEURISTIC_ACTIVITY`). It is compiled
+  without the reference-counting runtime, as `lcg_algorithm` is.
 - **Learn and backjump** (`learn_and_backjump`, in `lcg_solver.py`). The clause goes into the store, the search jumps
   back to the assertion level, and the clause sets its literal there. No alternative is parked on a choice point: the
   learned clause gives the next branch. After a solution, the nogood of the solution is a conflict too: the bound of
@@ -607,6 +608,18 @@ Two rules come with it, and both are enforced:
   loop depend on the history of the cache. `tests/solvers/backtrack/test_bc_algorithm.py` forces the bad case (it
   compiles the queue helpers in a reference-counted context first) and fails if the compiled loop holds any refcount
   call.
+
+*(2026-12-15)* The conflict analysis of `LcgSolver` (`analyze_conflict`) follows the same rules: it allocates
+nothing, and the functions that it reaches without inlining them are also compiled without the runtime:
+`explain_and_mark`, and the two functions that `explain_and_mark` calls, `explain_propagator` and
+`explanation_literals`. Its inline helpers (`first_row`, `mark_literal`, `clear_marks`) take arrays,
+and the analysis calls them for each literal of each explanation: on community-detection `-f`, whose learned
+clauses have about 1,450 literals, the refcount calls took 27% of the samples, 86% of them in the analysis.
+Removing them gave 1.79 times more conflicts per second there, 1.32 on gbac and 1.09 on tdtsp. As for the
+propagation loop, the gain is about twice the share of the calls in the profile: each call is also a barrier
+to the optimizations of LLVM. The explain functions keep the runtime: `explain_propagator` calls them through
+their compiled addresses, as the loop calls the propagators. `tests/solvers/lcg/test_conflict_analysis.py` checks
+the options, and the compiled bodies of the analysis, of `explain_and_mark` and of `explain_propagator`.
 
 `_nrt` is a private option of Numba. Numba is pinned to an exact version, and the same test pins the option on the
 decorator, so an upgrade that drops or ignores it fails a test, not a benchmark. The propagators keep the runtime:

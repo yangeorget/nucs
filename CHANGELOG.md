@@ -8,6 +8,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Changed
+
+- **The conflict analysis of `LcgSolver` is compiled without the reference-counting runtime of Numba, as the
+  propagation loops are.** Its inline helpers counted a reference to each array that they took, at each literal
+  of each explanation: on `community-detection` `-f`, these calls took 27% of the time. With `fzn-nucs -f` (30 s, the
+  median of 3 runs), the conflicts per second go from 6,253 to 11,166 on community-detection (1.79 times), from
+  11,009 to 14,584 on gbac (1.32 times) and from 33,324 to 36,267 on tdtsp (1.09 times); multiple-constant-
+  multiplication does not change. The search does not change.
+
 ## 20.1.1
 
 ### Fixed

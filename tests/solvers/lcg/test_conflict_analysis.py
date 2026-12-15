@@ -28,6 +28,7 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_SPLIT_LOW,
     VAR_HEURISTIC_DOM_WDEG,
 )
+from nucs.numba_helper import NUMBA_DISABLE_JIT
 from nucs.problems.problem import Problem
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX
 from nucs.propagators.propagators import ALG_LEQ_C, ALG_LEQ_C_IMP, ALG_LINEAR_LEQ_C, register_propagator
@@ -40,8 +41,10 @@ from nucs.solvers.lcg.conflict_analysis import (
     MARK_NONE,
     MARK_ROW,
     analyze_conflict,
+    explain_and_mark,
     first_row,
 )
+from nucs.solvers.lcg.explanations import explain_propagator, explanation_literals
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_PREV,
     ITRAIL_VALUE,
@@ -58,7 +61,7 @@ from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
 from nucs.solvers.weights import WEIGHTS_GROWTH, WEIGHTS_INCREMENT
 from tests.marks import SLOW_WITHOUT_JIT
-from tests.solvers.backtrack.test_bc_algorithm import random_problem_with_copies
+from tests.solvers.backtrack.test_bc_algorithm import assert_compiled_without_refcounts, random_problem_with_copies
 from tests.solvers.lcg.test_implication_trail import random_trails
 
 # A row of a hand-built implication trail: (var_side, value, choicepoint, reason_kind, reason_data, reason_pos,
@@ -127,6 +130,43 @@ def ge_clause(variable: int, value: int) -> tuple[int, int]:
 
 def clause_row(variable: int, side: int, value: int, choicepoint: int, clause: int) -> Row:
     return (variable << 1) | side, value, choicepoint, REASON_CLAUSE, clause, -1, -1
+
+
+@pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="inspects the compiled code, which only exists under the JIT")
+class TestConflictAnalysisCompilation:
+    @pytest.mark.parametrize("function", [analyze_conflict, explain_and_mark, explain_propagator, explanation_literals])
+    def test_is_compiled_without_the_reference_counting_runtime(self, function: Callable) -> None:
+        """
+        Pins the private _nrt option on the analysis and on the functions that it reaches without inlining them.
+        """
+        assert function.targetoptions["_nrt"] is False  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "function,name",
+        [
+            (analyze_conflict, "analyze_conflict"),
+            # a function with the runtime that is not inlined brings its refcount calls into these two
+            (explain_and_mark, "explain_and_mark"),
+            (explain_propagator, "explain_propagator"),
+        ],
+    )
+    def test_compiled_body_has_no_refcount_calls(self, function: Callable, name: str) -> None:
+        """
+        Checks that a function of the analysis holds no refcount call once compiled. No SIGN_* gives its signature, so a
+        direct call of the analysis compiles it first and gives the signature: a solve does not, since the search loop
+        that it loads from the cache holds its own copy of the analysis.
+        """
+        problem, (w, v, x, u, y) = worked_example_problem()
+        rows = [
+            decision(y, DOMAIN_MAX, 4, 1),
+            decision(w, DOMAIN_MIN, 1, 2),
+            ((v << 1) | DOMAIN_MIN, 1, 2, REASON_PROPAGATOR, 0, 2, 1),
+            ((x << 1) | DOMAIN_MIN, 2, 2, REASON_PROPAGATOR, 1, 3, 2),
+            ((u << 1) | DOMAIN_MIN, 3, 2, REASON_PROPAGATOR, 2, 4, 2),
+        ]
+        analyze(problem, rows, 3)  # the worked example of test_analyze_conflict_worked_example
+        signature = function.signatures[0]  # type: ignore[attr-defined]
+        assert_compiled_without_refcounts(function, name, signature)
 
 
 class TestConflictAnalysis:
