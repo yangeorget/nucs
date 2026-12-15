@@ -8,6 +8,18 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Fixed
+
+- **A MiniZinc model with `pow(x, y)` on a variable exponent `y`, or with `xorall`, stopped with `=====ERROR=====`.**
+  `int_pow` and `array_bool_xor` are FlatZinc builtins (`flatzinc_builtins.mzn`), so MiniZinc never decomposes
+  them, and NuCS had no handler for them: `fzn-nucs` said "constraint 'int_pow' is not supported". The NuCS
+  library (`redefinitions.mzn`) now defines both with constraints that NuCS supports. `array_bool_xor` is the sum of
+  the Booleans equal to `2 * k + 1`. `int_pow` is an `element` over the values of `y`, whose entry for each value is
+  the power with that constant exponent (`1 div x^-y` for a negative one), as in the library of Gecode: the array
+  has one entry for each value between the bounds of `y`, so `y` needs a small domain. A constant exponent did not
+  change: MiniZinc writes it as a product. The two builtins were found by a comparison of `flatzinc_builtins.mzn`
+  with the builtins of NuCS. The generator of the differential test now also makes `pow` and `xorall`.
+
 ## 20.1.2
 
 ### Changed

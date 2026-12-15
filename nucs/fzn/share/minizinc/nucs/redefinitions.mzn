@@ -54,3 +54,24 @@ predicate set_in_imp(var int: x, set of int: S, var bool: r);
 % The standard member_int.mzn only includes fzn_member_int_reif.mzn, and MiniZinc half-reifies a call only when
 % its _imp predicate is visible, so the half-reified membership has to be included here.
 include "fzn_member_int_imp.mzn";
+
+% array_bool_xor and int_pow are FlatZinc builtins (flatzinc_builtins.mzn) with no propagator in NuCS: without the two
+% definitions below, a model that uses xorall or pow with a variable exponent stops with "constraint ... is not
+% supported". Each is written with constraints that NuCS supports.
+%
+% An odd number of the Booleans is true when their sum is 2 * k + 1. When all the Booleans but one are fixed, the
+% bounds of this sum fix the last one. With no Boolean, the sum is 0 and the constraint is false, as xor of nothing.
+predicate array_bool_xor(array [int] of var bool: as) =
+    let { var 0..(length(as) - 1) div 2: k } in sum(a in as)(bool2int(a)) = 2 * k + 1;
+
+% z = x^y, and z = 1 div x^-y when y < 0 (the doc comment of int_pow in flatzinc_builtins.mzn). This is an element
+% over the values of y, whose entry for each value is the power with that constant exponent: MiniZinc writes it with
+% int_pow_fixed, a product of x for a positive value and 1 div that product for a negative one. An entry that is not
+% defined (x = 0 with a negative value) takes lb(z): MiniZinc posts the condition x != 0 \/ y >= 0 itself. As in the
+% library of Gecode, the array has one entry for each value between the bounds of y, so y needs a small domain.
+predicate int_pow(var int: x, var int: y, var int: z) =
+    let {
+        array [lb(y)..ub(y)] of var int: powers = [
+            i: if i in dom(y) then pow(x, i) default lb(z) else lb(z) endif | i in lb(y)..ub(y)
+        ];
+    } in z = powers[y];
