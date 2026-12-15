@@ -18,7 +18,9 @@ first-milestone gate and are meant to be run on a machine with MiniZinc installe
 """
 
 import itertools
+import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -288,6 +290,33 @@ def _count_solutions(model: str, tmp_path) -> int:  # type: ignore[no-untyped-de
     )
     assert result.returncode == 0, result.stderr
     return result.stdout.count("----------")
+
+
+def _stdlib_dir() -> str:
+    """The directory of the standard library of the installed minizinc."""
+    assert MINIZINC is not None
+    out = subprocess.run([MINIZINC, "--config-dirs"], capture_output=True, text=True, check=True).stdout
+    return str(json.loads(out)["mznStdlibDir"])
+
+
+def _predicates(path: str) -> list[tuple[str, str, bool]]:
+    """
+    Returns the name, the parameters and whether there is a body, for each predicate of a MiniZinc file.
+
+    The parameters end at the parenthesis that closes the first one, and annotations can come before the ";" of a
+    declaration or the "=" of a body.
+    """
+    with open(path) as file:
+        text = re.sub(r"%[^\n]*", "", file.read())
+    predicates = []
+    for match in re.finditer(r"\bpredicate\s+(\w+)\s*\(", text):
+        depth, end = 1, match.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+        tail = re.match(r"\s*(?:::\s*\w+(?:\([^)]*\))?\s*)*([;=])", text[end:])
+        predicates.append((match.group(1), text[match.end() : end - 1], tail is not None and tail.group(1) == "="))
+    return predicates
 
 
 def _seq_precede_chain(x: tuple[int, ...]) -> bool:
@@ -564,6 +593,56 @@ def test_every_redefinition_file_is_covered() -> None:
     on_disk = {f for f in os.listdir(GLOBALS_LIB) if f.startswith("fzn_") and f.endswith(".mzn")}
     covered = {entry[2] for entry in KEPT_GLOBALS.values()}
     assert on_disk == covered, f"uncovered: {sorted(on_disk - covered)}; stale: {sorted(covered - on_disk)}"
+
+
+@pytest.mark.skipif(MINIZINC is None, reason="needs the standard library of an installed minizinc")
+def test_every_int_and_bool_builtin_of_minizinc_is_supported() -> None:
+    """
+    Fails when MiniZinc can emit an integer or Boolean FlatZinc builtin that NuCS can not solve.
+
+    The builtins are the predicates that std/flatzinc_builtins.mzn declares with no body: MiniZinc never decomposes them.
+    NuCS supports one when BUILTINS has a handler for it, or when the NuCS library or a redefinition file of MiniZinc
+    that the NuCS library does not hide defines it with a body. Without the definitions of int_pow and array_bool_xor,
+    this test names them: both stopped fzn-nucs with =====ERROR=====. A handler can still refuse some forms of its
+    builtin, as int_div did with a variable divisor: the count tests of the builtins cover that.
+    """
+    std = os.path.join(_stdlib_dir(), "std")
+    builtins = sorted(
+        name
+        for name, parameters, has_body in _predicates(os.path.join(std, "flatzinc_builtins.mzn"))
+        # NuCS has no float variables, and nosets.mzn rewrites the set variables
+        if not has_body and not re.search(r"\bfloat\b|\bset\b|float_|set_", f"{name} {parameters}")
+    )
+    defined = {
+        name
+        for directory, files in (
+            (GLOBALS_LIB, os.listdir(GLOBALS_LIB)),
+            # a redefinition file of the NuCS library hides the file of MiniZinc with the same name
+            (std, [f for f in os.listdir(std) if f.startswith("redefinitions") and f not in os.listdir(GLOBALS_LIB)]),
+        )
+        for file in files
+        if file.endswith(".mzn")
+        for name, _, has_body in _predicates(os.path.join(directory, file))
+        if has_body
+    }
+    # a parse that finds nothing would pass the last assertion: three builtins that NuCS supports must be there
+    assert {"int_div", "int_pow", "array_bool_xor"} <= set(builtins)
+    assert [name for name in builtins if name not in BUILTINS and name not in defined] == []
+
+
+def test_every_native_predicate_of_the_library_has_a_handler() -> None:
+    """
+    Each predicate that the NuCS library declares with no body, so that MiniZinc keeps it in the FlatZinc, has a
+    handler in BUILTINS: the kept globals of the fzn_*.mzn files, and the half-reified builtins of redefinitions.mzn.
+    """
+    declared = {
+        name
+        for file in os.listdir(GLOBALS_LIB)
+        if file.endswith(".mzn")
+        for name, _, has_body in _predicates(os.path.join(GLOBALS_LIB, file))
+        if not has_body
+    }
+    assert sorted(declared - set(BUILTINS)) == []
 
 
 @pytest.mark.parametrize("name", sorted(KEPT_GLOBALS))
