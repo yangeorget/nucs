@@ -19,6 +19,7 @@ from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.propagators.propagators import (
+    ALG_ABS_EQ,
     ALG_ADD_C_EQ,
     ALG_ALLDIFFERENT,
     ALG_CIRCUIT_CHAINS,
@@ -26,6 +27,7 @@ from nucs.propagators.propagators import (
     ALG_COUNT_EQ_C,
     ALG_COUNT_GEQ_C,
     ALG_COUNT_LEQ_C,
+    ALG_DIV_C_EQ,
     ALG_ELEMENT_EQ,
     ALG_ELEMENT_L_EQ,
     ALG_ELEMENT_L_EQ_C,
@@ -45,6 +47,7 @@ from nucs.propagators.propagators import (
     ALG_MEMBER_REIF,
     ALG_MOD_C_EQ,
     ALG_MOD_EQ,
+    ALG_MUL_EQ,
     ALG_NEQ_C_IMP,
     ALG_NEQ_C_REIF,
     ALG_NVALUE,
@@ -898,6 +901,30 @@ class TestBuiltins:
             "solve satisfy;"
         )
         assert "n = 2;" in out
+
+    @pytest.mark.parametrize(
+        "constraint,algorithms",
+        [
+            # a constant divisor: the bound-consistent propagator
+            ("int_div(x, 3, q)", [ALG_DIV_C_EQ]),
+            # a variable divisor: x = p + r, p = q * y, abs(x) = abs(p) + abs(r), abs(r) <= abs(y) - 1, and the
+            # redundant abs(p) = abs(q) * abs(y)
+            ("int_div(x, y, q)", [ALG_MUL_EQ, ALG_SUM_EQ] + [ALG_ABS_EQ] * 5 + [ALG_SUM_EQ, ALG_LEQ_C, ALG_MUL_EQ]),
+        ],
+    )
+    def test_build_model_int_div(self, constraint: str, algorithms: list[int]) -> None:
+        model = build_model(
+            parse(f"var -9..9: x;\nvar -3..3: y;\nvar -9..9: q;\nconstraint {constraint};\nsolve satisfy;")
+        )
+        assert [prop[1] for prop in model.problem.propagators] == algorithms
+
+    def test_solve_fzn_int_div_by_a_variable_on_wide_domains(self) -> None:
+        # var int has the bounds -2^27..2^27: a new domain from a product of bounds went past int32
+        out = solve_fzn(
+            "var int: x :: output_var;\nvar int: y :: output_var;\nvar int: q :: output_var;\n"
+            "constraint int_eq(x, -7);\nconstraint int_eq(y, 2);\nconstraint int_div(x, y, q);\nsolve satisfy;"
+        )
+        assert "q = -3;" in out
 
     @pytest.mark.parametrize(
         "constraint,algorithms,count_first",

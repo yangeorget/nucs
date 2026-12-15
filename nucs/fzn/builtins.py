@@ -781,16 +781,57 @@ def _int_mod(model: "FznModel", args: list[Term]) -> None:
 
 def _int_div(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_div(x, y, z)`` as x div y = z (truncated division, the quotient rounds toward zero), using
-    the bound-consistent constant-divisor propagator when the divisor y is a constant. Division by a variable
-    is not supported.
+    Handles ``int_div(x, y, q)`` as x div y = q (truncated division, the quotient rounds toward zero), using
+    the bound-consistent constant-divisor propagator when the divisor y is a constant, and a decomposition otherwise
+    (see _int_div_variable).
     """
     if _is_const(model, args[1]):
         model.problem.add_propagator(
             ALG_DIV_C_EQ, [model.var_index_of(args[0]), model.var_index_of(args[2])], [model.const_of(args[1])]
         )
     else:
-        raise FznUnsupportedError("int_div with a variable divisor is not supported")
+        _int_div_variable(model, model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2]))
+
+
+def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
+    """
+    Posts x div y = q for a variable divisor y: x = p + r with p = q * y, abs(x) = abs(p) + abs(r), and
+    abs(r) < abs(y). With x = p + r, abs(x) = abs(p) + abs(r) holds when p and r have the sign of x or are 0: the
+    remainder r has the sign of x, so the quotient rounds toward zero. The remainder is smaller than the divisor, so q
+    is the quotient, and abs(y) >= 1 forbids y = 0. Each new domain is in the bounds of x or y: no product of bounds,
+    which can go past int32.
+
+    :param model: the model
+    :type model: FznModel
+    :param x: the index of the dividend
+    :type x: int
+    :param y: the index of the divisor
+    :type y: int
+    :param q: the index of the quotient
+    :type q: int
+    """
+    x_min, x_max = (int(bound) for bound in model.problem.domains[x])
+    y_min, y_max = (int(bound) for bound in model.problem.domains[y])
+    x_abs = max(abs(x_min), abs(x_max))
+    y_abs = max(abs(y_min), abs(y_max))
+    r_abs = min(x_abs, max(y_abs - 1, 0))
+    q_min, q_max = (int(bound) for bound in model.problem.domains[q])
+    # r and p have the sign of x, and abs(p) <= abs(x)
+    r = model.problem.add_variable((max(-r_abs, min(x_min, 0)), min(r_abs, max(x_max, 0))))
+    p = model.problem.add_variable((min(x_min, 0), max(x_max, 0)))
+    model.problem.add_propagator(ALG_MUL_EQ, [q, y, p])
+    model.problem.add_propagator(ALG_SUM_EQ, [p, r, x])
+    abs_x = model.problem.add_variable((0, x_abs))
+    abs_p = model.problem.add_variable((0, x_abs))
+    abs_r = model.problem.add_variable((0, r_abs))
+    abs_y = model.problem.add_variable((1, max(y_abs, 1)))
+    abs_q = model.problem.add_variable((0, max(abs(q_min), abs(q_max))))
+    for variable, absolute in ((x, abs_x), (p, abs_p), (r, abs_r), (y, abs_y), (q, abs_q)):
+        model.problem.add_propagator(ALG_ABS_EQ, [variable, absolute])
+    model.problem.add_propagator(ALG_SUM_EQ, [abs_p, abs_r, abs_x])
+    model.problem.add_propagator(ALG_LEQ_C, [abs_r, abs_y], [-1])
+    # redundant: on non-negative bounds, mul_eq bounds abs(q) also when y can be 0 or change sign
+    model.problem.add_propagator(ALG_MUL_EQ, [abs_q, abs_y, abs_p])
 
 
 def _int_max(model: "FznModel", args: list[Term]) -> None:

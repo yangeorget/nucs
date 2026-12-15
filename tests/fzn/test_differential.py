@@ -396,6 +396,9 @@ def _arithmetic(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list
                 f"constraint max({a}, {b}) = {c};",
                 f"constraint {a} div {d} = {b};",
                 f"constraint {a} mod {d} = {b};",
+                # a variable divisor: Chuffed rejects it when the signs are not fixed, so Gecode is the reference
+                f"constraint {a} div {b} = {c};",
+                f"constraint {a} mod {b} = {c};",
                 f"constraint {a} - {b} = {c};",
             ]
         )

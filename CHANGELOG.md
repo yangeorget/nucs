@@ -8,6 +8,17 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Fixed
+
+- **A MiniZinc model with `x div y` on a variable divisor `y` stopped with `=====ERROR=====`.** `int_div` is a
+  FlatZinc builtin, so MiniZinc never decomposes it, and NuCS supported only a constant divisor. Now a variable
+  divisor gets a decomposition: `x = p + r` with `p = q * y`, `abs(x) = abs(p) + abs(r)` (so `r` has the sign of `x`
+  and the quotient rounds toward zero), `abs(r) <= abs(y) - 1` (so `q` is the quotient, and `y = 0` is forbidden),
+  and the redundant `abs(p) = abs(q) * abs(y)`, which bounds `q` also when `y` can change sign. Each new domain is
+  inside the bounds of `x` or `y`, so no product of bounds can go past int32. On the models of the pull request, the
+  tree has about the size of the tree of Gecode's native propagator. A constant divisor keeps `ALG_DIV_C_EQ`. The
+  generator of the differential test now also makes `div` and `mod` on a variable divisor.
+
 ## 20.1.0
 
 ### Added
