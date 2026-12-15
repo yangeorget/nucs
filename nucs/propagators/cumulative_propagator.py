@@ -186,6 +186,14 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
     rights = np.sort(rights)
     new_est = est.copy()
     new_lst = lst.copy()
+    # A task i moves on an interval only when h[i] * (intersection - work_i) > the slack of the interval (the two tests
+    # below, with avail = slack + h[i] * work_i). The intersection is at most p[i] and work_i is at least 0, so no task
+    # moves on an interval whose slack is at least the largest h * p: the loop over the tasks is skipped there. On
+    # nside, where energetic reasoning takes half of the time and never prunes, most intervals are of this kind.
+    max_hp = 0
+    for i in range(n):
+        if p[i] > 0 and h[i] > 0:
+            max_hp = max(max_hp, h[i] * p[i])
     for li in range(3 * n):
         if li > 0 and lefts[li] == lefts[li - 1]:
             continue
@@ -212,6 +220,8 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
                         energy += h[j] * work
             if energy > cap_energy:
                 return False  # overload
+            if cap_energy - energy >= max_hp:
+                continue  # no task can move on this interval
             for i in range(n):
                 if h[i] == 0 or p[i] == 0:
                     continue

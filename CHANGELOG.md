@@ -27,6 +27,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   where `relation` makes 86% of the calls, the choices per second with `-f --no-lcg` (30 s, the median of 3 runs)
   go from 22,372 to 24,334 (1.09 times), with the same solutions in the same order. With `-f`, the conflicts per
   second go from 11,371 to 12,319 (1.08 times).
+- **The energetic reasoning of `cumulative` and `cumulative_var` skips the intervals where no task can move.** A task
+  moves on an interval only when its energy there is more than the slack of the interval, and that energy is at most
+  `h * p`: the loop over the tasks is skipped on each interval whose slack is at least the largest `h * p`. The
+  pruning does not change. `diffn_packing` solves in 167 ms against 180 ms (0.925 times, the same tree). On nside,
+  where energetic reasoning takes half of the time and never prunes (30 s, the median of 3 runs), the choices per
+  second with `-f --no-lcg` go from 1,273 to 1,351 (1.06 times), and the conflicts per second with `-f` from 187 to
+  399 (2.13 times), with the same solutions in the same order.
 
 ## 20.1.1
 

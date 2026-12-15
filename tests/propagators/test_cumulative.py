@@ -19,6 +19,7 @@ import pytest
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
 from nucs.propagators.cumulative_propagator import (
+    _filter_energetic,
     compute_domains_cumulative,
     is_vacuous_cumulative,
     is_vacuous_cumulative_var,
@@ -171,6 +172,66 @@ class TestCumulative(PropagatorTest):
         assert sorted(tuple(s) for s in BacktrackSolver(dropped, log_level="ERROR").find_all()) == sorted(
             tuple(s) for s in BacktrackSolver(posted, log_level="ERROR").find_all()
         )
+
+    def test_filter_energetic_against_the_rule_without_the_skip(self) -> None:
+        # _filter_energetic skips each interval whose slack is at least the largest h * p, since no task can move there:
+        # on 2,000 small instances it must give exactly the result of the rule without the skip. A skip from a slack of
+        # max h * p - 1 on, one too early, loses a pruning on some of them
+        rng = random.Random(20261215)
+        for _ in range(2000):
+            n = rng.randint(1, 5)
+            p = np.array([rng.randint(0, 4) for _ in range(n)], dtype=np.int64)
+            h = np.array([rng.randint(0, 3) for _ in range(n)], dtype=np.int64)
+            est = np.array([rng.randint(0, 6) for _ in range(n)], dtype=np.int64)
+            lst = np.array([e + rng.randint(0, 4) for e in est], dtype=np.int64)
+            capacity = rng.randint(1, 4)
+            expected_est, expected_lst = est.copy(), lst.copy()
+            expected = _energetic_without_the_skip(expected_est, expected_lst, p, h, n, capacity)
+            actual_est, actual_lst = est.copy(), lst.copy()
+            actual = _filter_energetic(actual_est, actual_lst, p, h, n, capacity)
+            instance = f"{est.tolist()} {lst.tolist()} {p.tolist()} {h.tolist()} {capacity}"
+            assert actual == expected, instance
+            if expected:
+                assert actual_est.tolist() == expected_est.tolist(), instance
+                assert actual_lst.tolist() == expected_lst.tolist(), instance
+
+
+def _energetic_without_the_skip(
+    est: np.ndarray, lst: np.ndarray, p: np.ndarray, h: np.ndarray, n: int, capacity: int
+) -> bool:
+    """
+    Applies the energetic reasoning of _filter_energetic as written before the skip of the loose intervals: the
+    reference of test_filter_energetic_against_the_rule_without_the_skip.
+    """
+    lefts = sorted({t for i in range(n) for t in (est[i], lst[i], est[i] + p[i])})
+    rights = sorted({t for i in range(n) for t in (est[i] + p[i], lst[i] + p[i], lst[i])})
+    new_est, new_lst = est.copy(), lst.copy()
+    for t1 in lefts:
+        for t2 in rights:
+            if t2 <= t1:
+                continue
+            length = t2 - t1
+            cap_energy = capacity * length
+            works = [max(0, min(length, p[j], est[j] + p[j] - t1, t2 - lst[j])) for j in range(n)]
+            energy = sum(int(h[j]) * works[j] for j in range(n) if p[j] > 0 and h[j] > 0)
+            if energy > cap_energy:
+                return False
+            for i in range(n):
+                if h[i] == 0 or p[i] == 0:
+                    continue
+                avail = cap_energy - (energy - h[i] * works[i])
+                if avail < 0:
+                    continue
+                slack = avail // h[i]
+                left_intersection = min(est[i] + p[i], t2) - max(est[i], t1)
+                if left_intersection > 0 and h[i] * left_intersection > avail:
+                    new_est[i] = max(new_est[i], t2 - slack)
+                right_intersection = min(lst[i] + p[i], t2) - max(lst[i], t1)
+                if right_intersection > 0 and h[i] * right_intersection > avail:
+                    new_lst[i] = min(new_lst[i], t1 + slack - p[i])
+    est[:] = new_est
+    lst[:] = new_lst
+    return True
 
 
 def _feasible_starts(
