@@ -8,6 +8,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Fixed
+
+- **Each `minizinc --solver nucs` compile that included `globals.mzn` printed a warning about `strictly_decreasing`:**
+  "overloads of `strictly_decreasing` that differ only in var/par or optionality disagree on parameter name(s)".
+  The overload of the NuCS library (`redefinitions.mzn`) named its parameter `x`, and those of MiniZinc name it
+  `xs`. It now names it `xs`. The constraint still reaches the native `strictly_increasing` propagator.
+
 ## 20.2.0
 
 ### Added

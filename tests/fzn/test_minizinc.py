@@ -240,6 +240,14 @@ KEPT_GLOBALS = {
 
 def _compile_to_fzn(model: str, tmp_path) -> str:  # type: ignore[no-untyped-def]
     """Compiles a MiniZinc model to FlatZinc with the NuCS solver, returning the FlatZinc text."""
+    return _compile(model, tmp_path).stdout
+
+
+def _compile(model: str, tmp_path) -> subprocess.CompletedProcess[str]:  # type: ignore[no-untyped-def]
+    """
+    Compiles a MiniZinc model to FlatZinc with the NuCS solver of this checkout (MZN_SOLVER_PATH: the CI does not
+    register it), and returns the process, with the FlatZinc on stdout and the messages of MiniZinc on stderr.
+    """
     assert MINIZINC is not None
     model_path = tmp_path / "model.mzn"
     model_path.write_text(f'include "globals.mzn";\n{model}\nsolve satisfy;\n')
@@ -253,7 +261,7 @@ def _compile_to_fzn(model: str, tmp_path) -> str:  # type: ignore[no-untyped-def
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    return result.stdout
+    return result
 
 
 def _solve(model: str, tmp_path) -> str:  # type: ignore[no-untyped-def]
@@ -650,6 +658,16 @@ def test_native_predicate_is_dispatched(name) -> None:  # type: ignore[no-untype
     """Each native predicate the globals library emits has a handler in the BUILTINS dispatch table."""
     _, predicate, _ = KEPT_GLOBALS[name]
     assert predicate in BUILTINS
+
+
+def test_compiling_with_the_globals_prints_no_warning(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """
+    The NuCS library loads with no warning. Its overload of strictly_decreasing named its parameter x, and those of
+    MiniZinc name it xs: each compile that included globals.mzn printed a warning about the names.
+    """
+    result = _compile("array[1..4] of var 1..9: x; constraint strictly_decreasing(x);", tmp_path)
+    assert "Warning" not in result.stderr, result.stderr
+    assert "constraint fzn_strictly_increasing_int(" in result.stdout
 
 
 def test_strictly_decreasing_reaches_native_strictly_increasing(tmp_path) -> None:  # type: ignore[no-untyped-def]
