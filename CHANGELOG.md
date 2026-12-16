@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.1.3
+
 ### Fixed
 
 - **A MiniZinc model with `pow(x, y)` on a variable exponent `y`, or with `xorall`, stopped with `=====ERROR=====`.**
