@@ -8,6 +8,21 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **`fzn-nucs -s` prints the statistics that the FlatZinc specification names, before its own counters.** The
+  tools of MiniZinc (the IDE, minizinc-python, benchmark scripts) read `solutions`, `nodes`, `failures`,
+  `restarts`, `peakDepth`, `propagations`, `variables`, `propagators`, `initTime` and `solveTime` for each solver,
+  and NuCS printed none of them. `nodes` are the choices, `failures` are the conflicts of `LcgSolver` or the failed
+  propagator calls of `BacktrackSolver`, and the times are in seconds. The counters of NuCS follow with their names.
+- **`fzn-nucs -r SEED` sets the seed of `indomain_random`.** `-r` was accepted and ignored, and the solver
+  configuration did not declare it, so MiniZinc did not pass it. `seed_random`
+  (`nucs.heuristics.domain.random_value_dom_heuristic`) seeds the generator of the jitted code, which `random.seed`
+  in Python does not. `run` (`nucs.fzn.runner`) takes `random_seed` and `start_time` (for `initTime`).
+- **The solver configuration has the tag `lcg`**, as those of Chuffed and OR-Tools CP-SAT: `minizinc --solvers`
+  lists NuCS as `(org.nucs.nucs, cp, lcg, int)`. Run `fzn-nucs --register` again to update a registered
+  configuration.
+
 ## 20.1.3
 
 ### Fixed

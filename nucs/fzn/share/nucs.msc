@@ -5,8 +5,8 @@
   "version": "14.1.0",
   "mznlib": "./minizinc/nucs",
   "executable": "fzn-nucs",
-  "tags": ["cp", "int"],
-  "stdFlags": ["-a", "-f", "-i", "-n", "-s", "-t"],
+  "tags": ["cp", "lcg", "int"],
+  "stdFlags": ["-a", "-f", "-i", "-n", "-r", "-s", "-t"],
   "extraFlags": [
     ["--last-conflict", "branch first on the variable of the last refuted decision (default with -f)", "bool", "false"],
     ["--no-last-conflict", "do not use last-conflict, even with -f", "bool", "false"],

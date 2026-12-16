@@ -19,6 +19,7 @@ import logging
 import signal
 import socket
 import threading
+import time
 from typing import TextIO
 
 from numpy.typing import NDArray
@@ -28,11 +29,22 @@ from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
 from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options
+from nucs.heuristics.domain.random_value_dom_heuristic import seed_random
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.restart_policies import RestartPolicy
 from nucs.solvers.solver import OPTIM_PRUNE
 from nucs.solvers.tree_search_solver import TreeSearchSolver
+from nucs.statistics import (
+    STATS_LBL_PROPAGATOR_FILTER_NB,
+    STATS_LBL_PROPAGATOR_INCONSISTENCY_NB,
+    STATS_LBL_SOLUTION_NB,
+    STATS_LBL_SOLVER_CHOICE_DEPTH,
+    STATS_LBL_SOLVER_CHOICE_NB,
+    STATS_LBL_SOLVER_ELAPSED_TIME,
+    STATS_LBL_SOLVER_RESTART_NB,
+    STATS_LCG_LBL_CONFLICT_NB,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +64,8 @@ def run(
     free_search: bool = False,
     restart: RestartPolicy | None = None,
     lcg: bool | None = None,
+    random_seed: int | None = None,
+    start_time: float | None = None,
 ) -> None:
     """
     Solves the model and writes the FlatZinc solution stream.
@@ -93,7 +107,14 @@ def run(
         BacktrackSolver, or None for the mode's default: LcgSolver with free_search, BacktrackSolver otherwise (see
         search_options)
     :type lcg: Optional[bool]
+    :param random_seed: the seed of the random choices of the search (indomain_random), or None to leave it as it is
+    :type random_seed: Optional[int]
+    :param start_time: the value of time.perf_counter() when the run started to read the model, for the initTime
+        statistic, or None to count from the call of this function
+    :type start_time: Optional[float]
     """
+    if start_time is None:
+        start_time = time.perf_counter()
     # Resolve the objective before constructing the solver, since the solver snapshots the domains on init.
     objective_var = None
     if model.solve.kind in ("minimize", "maximize"):
@@ -110,7 +131,10 @@ def run(
     )
     if stop_on_sigterm:
         _interrupt_on_sigterm(solver)
+    if random_seed is not None:
+        seed_random(random_seed)
     timeout = None if time_limit_ms is None else time_limit_ms / 1000
+    init_time = time.perf_counter() - start_time
     if model.solve.kind == "satisfy":
         _run_satisfy(model, solver, out, all_solutions, num_solutions, output_mode, timeout)
     else:
@@ -126,7 +150,7 @@ def run(
             timeout,
         )
     if statistics:
-        _print_statistics(solver, out)
+        _print_statistics(solver, out, init_time)
 
 
 def _interrupt_on_sigterm(solver: TreeSearchSolver) -> None:
@@ -308,7 +332,7 @@ def _run_satisfy(
     out.flush()
 
 
-def _print_statistics(solver: TreeSearchSolver, out: TextIO) -> None:
+def _print_statistics(solver: TreeSearchSolver, out: TextIO, init_time: float) -> None:
     """
     Prints solver statistics as MiniZinc-style comment lines on the solution stream.
 
@@ -316,11 +340,30 @@ def _print_statistics(solver: TreeSearchSolver, out: TextIO) -> None:
     else, ``minizinc -s --solver nucs`` never sees them. This single block comes after the search, which the
     specification allows as concluding output.
 
+    The block starts with the statistics that the FlatZinc specification names, which the tools of MiniZinc read for
+    each solver: nodes are the choices, and failures are the conflicts of LcgSolver or the failed propagator calls of
+    BacktrackSolver; the times are in seconds. The counters of NuCS follow, with their own names.
+
     :param solver: the solver
     :type solver: TreeSearchSolver
     :param out: the solution output stream
     :type out: TextIO
+    :param init_time: the seconds from the start of the run to the start of the search
+    :type init_time: float
     """
-    out.writelines(f"%%%mzn-stat: {key}={value}\n" for key, value in solver.get_statistics_as_dictionary().items())
+    statistics = solver.get_statistics_as_dictionary()
+    standard = {
+        "solutions": statistics[STATS_LBL_SOLUTION_NB],
+        "nodes": statistics[STATS_LBL_SOLVER_CHOICE_NB],
+        "failures": statistics.get(STATS_LCG_LBL_CONFLICT_NB, statistics[STATS_LBL_PROPAGATOR_INCONSISTENCY_NB]),
+        "restarts": statistics[STATS_LBL_SOLVER_RESTART_NB],
+        "peakDepth": statistics[STATS_LBL_SOLVER_CHOICE_DEPTH],
+        "propagations": statistics[STATS_LBL_PROPAGATOR_FILTER_NB],
+        "variables": solver.problem.domain_nb,
+        "propagators": solver.problem.propagator_nb,
+        "initTime": round(init_time, 3),
+        "solveTime": statistics[STATS_LBL_SOLVER_ELAPSED_TIME] / 1000,
+    }
+    out.writelines(f"%%%mzn-stat: {key}={value}\n" for key, value in (standard | statistics).items())
     out.write("%%%mzn-stat-end\n")
     out.flush()

@@ -44,3 +44,18 @@ def random_value_dom_heuristic(
     :rtype: Tuple[int, int]
     """
     return DECISION_EQ, random.randint(domains[variable, DOMAIN_MIN], domains[variable, DOMAIN_MAX])
+
+
+@njit(cache=True)
+def seed_random(seed: int) -> None:
+    """
+    Sets the seed of the random generator that random_value_dom_heuristic uses.
+
+    Numba gives jitted code its own generator, which random.seed in plain Python does not set: only a call in jitted
+    code does. With NUMBA_DISABLE_JIT=1, this function is plain Python and sets the generator of Python, which the
+    heuristic then uses.
+
+    :param seed: the seed
+    :type seed: int
+    """
+    random.seed(seed)

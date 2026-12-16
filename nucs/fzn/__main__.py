@@ -17,6 +17,7 @@ streams the solutions on stdout.
 
 import argparse
 import sys
+import time
 
 from nucs.fzn.errors import FznError
 from nucs.fzn.model import build_model
@@ -102,9 +103,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="learn a clause from each failure (lazy clause generation) and backjump (default: on with -f, off "
         "otherwise)",
     )
-    # Accepted and ignored for compatibility with the FlatZinc solver interface.
+    parser.add_argument(
+        "-r",
+        "--random-seed",
+        type=int,
+        default=None,
+        help="the seed of the random choices of the search (indomain_random)",
+    )
+    # Accepted and ignored for compatibility with the FlatZinc solver interface: NuCS searches with one thread.
     parser.add_argument("-p", "--parallel", type=int, default=None, help=argparse.SUPPRESS)
-    parser.add_argument("-r", "--random-seed", type=int, default=None, help=argparse.SUPPRESS)
     return parser
 
 
@@ -146,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.fzn is None:
         parser.error("a FlatZinc file is required (or use --register)")
+    start_time = time.perf_counter()
     try:
         with open(args.fzn, "r") as f:
             text = f.read()
@@ -165,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
             free_search=args.free_search,
             restart=args.restart,
             lcg=args.lcg,
+            random_seed=args.random_seed,
+            start_time=start_time,
         )
     except FznError as e:
         sys.stderr.write(f"fzn-nucs: {e}\n")
