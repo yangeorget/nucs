@@ -28,7 +28,7 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
-from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options
+from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options, warm_start_values
 from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX, seed_random
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.lcg_solver import LcgSolver
@@ -122,6 +122,8 @@ def run(
         if model.solve.objective is None:
             raise FznUnsupportedError("an optimization objective is required")
         objective_var = model.var_index_of(model.solve.objective)
+    # before the solver, like the objective: a literal constant of a warm start adds a variable to the problem
+    warm_values = warm_start_values(model)
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     solver = (LcgSolver if lcg else BacktrackSolver)(
         model.problem,
@@ -130,6 +132,8 @@ def run(
         restart_policy=restart_policy,
         last_conflict=last_conflict,
     )
+    for variable, value in warm_values.items():
+        solver.saved_values[variable] = value  # the warm start: DOM_HEURISTIC_SAVED_VALUE tries it first
     if stop_on_sigterm:
         _interrupt_on_sigterm(solver)
     if random_seed is not None:

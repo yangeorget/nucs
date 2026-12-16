@@ -10,18 +10,21 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+import io
 import logging
 
 import pytest
 
 from nucs.fzn.model import build_model
 from nucs.fzn.parser import Id, parse
+from nucs.fzn.runner import run
 from nucs.fzn.search_annotations import (
     RESTART_POLICY_FREE_SEARCH,
     free_search_heuristics,
     restart_policy_of,
     search_heuristics,
     search_options,
+    warm_start_values,
 )
 from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MAX_VALUE,
@@ -161,6 +164,103 @@ class TestSearchAnnotations:
         assert [list(s.decision_variables or []) for s in searches] == [[y, x], [z]]
         assert all(s.var_heuristic == VAR_HEURISTIC_ACTIVITY for s in searches)
         assert all(s.dom_heuristic == DOM_HEURISTIC_SAVED_VALUE for s in searches)
+
+    def test_warm_start_values(self) -> None:
+        # on the solve item, in a seq_search and in a warm_start_array; a Boolean is 0 or 1, and the first value of a
+        # variable stays
+        model = build_model(
+            parse(
+                "var 0..9: a;\nvar 0..9: b;\nvar 0..9: c;\nvar bool: d;\n"
+                "solve :: warm_start([a], [4]) :: seq_search([warm_start([b, a], [5, 6]),"
+                " int_search([c], input_order, indomain_min, complete)])"
+                " :: warm_start_array([warm_start([d], [true]), warm_start([c], [7])]) satisfy;"
+            )
+        )
+        a, b, c, d = (model.var_index_of(Id(name)) for name in "abcd")
+        assert warm_start_values(model) == {a: 4, b: 5, d: 1, c: 7}
+
+    def test_build_model_search_heuristics_warm_start_on_the_solve_item_keeps_the_search_annotation(self) -> None:
+        # on the solve item, a warm start is a hint: the int_search keeps b with its selectors, and the warm phase takes
+        # only d, which no search annotation lists, before the catch-all (e)
+        model = build_model(
+            parse(
+                "var 0..3: a;\nvar 0..3: b;\nvar 0..3: c;\nvar 0..3: d;\nvar 0..3: e;\n"
+                "solve :: warm_start([b, d], [2, 1]) :: int_search([a, b, c], first_fail, indomain_max, complete) satisfy;"
+            )
+        )
+        a, b, c, d, e = (model.var_index_of(Id(name)) for name in "abcde")
+        searches = search_heuristics(model)
+        assert [list(s.decision_variables or []) for s in searches] == [[a, b, c], [d], [e]]
+        assert [s.var_heuristic for s in searches[:2]] == [
+            VAR_HEURISTIC_SMALLEST_DOMAIN,
+            VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
+        ]
+        assert [s.dom_heuristic for s in searches[:2]] == [DOM_HEURISTIC_MAX_VALUE, DOM_HEURISTIC_SAVED_VALUE]
+
+    def test_build_model_search_heuristics_warm_start_in_a_seq_search_keeps_its_place(self) -> None:
+        model = build_model(
+            parse(
+                "var 0..3: a;\nvar 0..3: b;\nvar 0..3: c;\n"
+                "solve :: seq_search([int_search([a], input_order, indomain_max, complete), warm_start([b], [2]),"
+                " int_search([c], input_order, indomain_min, complete)]) satisfy;"
+            )
+        )
+        a, b, c = (model.var_index_of(Id(name)) for name in "abc")
+        searches = search_heuristics(model)
+        assert [list(s.decision_variables or []) for s in searches] == [[a], [b], [c]]
+        assert [s.dom_heuristic for s in searches] == [
+            DOM_HEURISTIC_MAX_VALUE,
+            DOM_HEURISTIC_SAVED_VALUE,
+            DOM_HEURISTIC_MIN_VALUE,
+        ]
+
+    def test_free_search_heuristics_warm_start(self) -> None:
+        # dom/wdeg takes the smallest value, so BacktrackSolver gets a first search that tries the saved values;
+        # LcgSolver tries them through its own value heuristic, so its searches do not change
+        model = build_model(
+            parse(
+                "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
+                "solve :: warm_start([z, x], [1, 2]) :: int_search([y, x], input_order, indomain_min, complete) satisfy;"
+            )
+        )
+        x, y, z = (model.var_index_of(Id(name)) for name in "xyz")
+        searches = free_search_heuristics(model)
+        assert [list(s.decision_variables or []) for s in searches] == [[z, x], [y]]
+        assert searches[0].dom_heuristic == DOM_HEURISTIC_SAVED_VALUE
+        assert searches[1].var_heuristic == VAR_HEURISTIC_DOM_WDEG
+        lcg_searches = free_search_heuristics(model, lcg=True)
+        assert [list(s.decision_variables or []) for s in lcg_searches] == [[y, x], [z]]
+
+    @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, True), (True, False)])
+    def test_solve_fzn_warm_start_gives_the_first_solution(self, free_search: bool, lcg: bool) -> None:
+        # without the warm start, each mode starts from another solution
+        model = (
+            "array [1..5] of var 0..9: x :: output_array([1..5]);\n"
+            "constraint all_different_int(x);\nconstraint int_lin_eq([1, 1, 1, 1, 1], x, 25);\n"
+            "solve{} satisfy;\n"
+        )
+        warm = " :: warm_start(x, [9, 7, 5, 3, 1])"
+
+        def first_solution(annotation: str) -> str:
+            out = io.StringIO()
+            run(build_model(parse(model.format(annotation))), out, free_search=free_search, lcg=lcg)
+            return out.getvalue().split("\n")[0]
+
+        assert first_solution(warm) == "x = array1d(1..5, [9, 7, 5, 3, 1]);"
+        assert first_solution("") != first_solution(warm)
+
+    @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, True), (True, False)])
+    def test_solve_fzn_warm_start_with_a_constant(self, free_search: bool, lcg: bool) -> None:
+        # a literal constant in a warm start adds a variable to the problem: read before the solver, it gets a saved
+        # value too (with -f and LcgSolver, the solver was built first and the saved values were too short)
+        out = io.StringIO()
+        run(
+            build_model(parse("var 0..9: a :: output_var;\nsolve :: warm_start([a, 7], [4, 7]) satisfy;")),
+            out,
+            free_search=free_search,
+            lcg=lcg,
+        )
+        assert out.getvalue().startswith("a = 4;")
 
     def test_free_search_heuristics_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nvar 0..3: y;\nsolve satisfy;"))

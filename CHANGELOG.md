@@ -21,6 +21,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   in Python does not. The seed is from 0 to `RANDOM_SEED_MAX` (2^32 - 1): the generator of Numba takes a larger or
   a negative one modulo 2^32, so `fzn-nucs` refuses it with a usage error. `run` (`nucs.fzn.runner`) takes
   `random_seed` and `start_time` (for `initTime`).
+- **`fzn-nucs` follows the `warm_start` annotations.** They were ignored. Their values, on the solve item and inside
+  `seq_search` and `warm_start_array`, become the first saved values of the solver (`warm_start_values` in
+  `nucs.fzn.search_annotations`). With `-f`, `LcgSolver` tries them through `DOM_HEURISTIC_SAVED_VALUE`. In a fixed
+  search and with `-f --no-lcg`, a `warm_start` is a search over its variables with that heuristic. Inside a
+  `seq_search` it keeps its place. On the solve item it is a hint: the search annotation keeps its variables and its
+  selectors, and the warm start takes the variables that no search annotation lists. In each mode the first
+  solution of `solve :: warm_start(x, [9, 7, 5, 3, 1]) satisfy` with `x` all different and summing to 25 is the warm
+  assignment. The search stays complete: the differential test now adds a random warm start to a third of its models.
 - **The solver configuration has the tag `lcg`**, as those of Chuffed and OR-Tools CP-SAT: `minizinc --solvers`
   lists NuCS as `(org.nucs.nucs, cp, lcg, int)`. Run `fzn-nucs --register` again to update a registered
   configuration.
