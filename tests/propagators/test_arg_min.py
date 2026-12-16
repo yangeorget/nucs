@@ -14,7 +14,7 @@ import random
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
 from nucs.propagators.arg_min_propagator import compute_domains_arg_min
 from nucs.propagators.propagators import ALG_ARG_MIN
@@ -64,6 +64,37 @@ class TestArgMin(PropagatorTest):
             bounds = random_bounds(rng, n, 0, 4) + random_bounds(rng, 1, offset - 1, offset + n)
             self.assert_sound_against_brute_force(compute_domains_arg_min, bounds, [offset], is_solution)
             self.assert_bounds_consistent_against_brute_force(compute_domains_arg_min, bounds, [offset], is_solution)
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # positions before the index: x_first and the bound of each position
+            ([(4, 6), (1, 2), (0, 4), (0, 2)], [0], (3, DOMAIN_MIN, 1), [(1, DOMAIN_MAX, 3), (0, DOMAIN_MIN, 4)]),
+            # a failure: the bound of the index, and the only position left
+            (
+                [(0, 5), (5, 5), (1, 1)],
+                [0],
+                (-1, DOMAIN_MIN, 0),
+                [(2, DOMAIN_MIN, 1), (0, DOMAIN_MAX, 5), (1, DOMAIN_MIN, 5)],
+            ),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_arg_min, domains, parameters, literal, expected_rows)
+
+    @pytest.mark.parametrize(
+        "root,offset", [([(0, 2), (0, 2), (0, 2), (0, 2)], 0), ([(1, 3), (0, 2), (1, 3), (-1, 1)], -1)]
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], offset: int) -> None:
+        self.assert_explanations_against_brute_force(
+            compute_domains_arg_min, root, [offset], lambda p: p[-1] == offset + p[:-1].index(min(p[:-1]))
+        )
 
     @pytest.mark.parametrize("index,solution_nb", [((0, 2), 27), ((1, 1), 8)])
     def test_solve_all(self, index: tuple[int, int], solution_nb: int) -> None:

@@ -14,7 +14,7 @@ import random
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
 from nucs.propagators.arg_max_propagator import compute_domains_arg_max
 from nucs.propagators.propagators import ALG_ARG_MAX
@@ -70,6 +70,64 @@ class TestArgMax(PropagatorTest):
             bounds = random_bounds(rng, n, 0, 4) + random_bounds(rng, 1, offset - 1, offset + n)
             self.assert_sound_against_brute_force(compute_domains_arg_max, bounds, [offset], is_solution)
             self.assert_bounds_consistent_against_brute_force(compute_domains_arg_max, bounds, [offset], is_solution)
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # positions before the index: x_first and the bound of each position
+            ([(0, 2), (3, 4), (1, 5), (0, 2)], [0], (3, DOMAIN_MIN, 1), [(1, DOMAIN_MIN, 3), (0, DOMAIN_MAX, 2)]),
+            # the same, with an index set that starts at 1
+            ([(0, 2), (3, 4), (1, 5), (1, 3)], [1], (3, DOMAIN_MIN, 2), [(1, DOMAIN_MIN, 3), (0, DOMAIN_MAX, 2)]),
+            # a position after x_first must be above it
+            ([(3, 3), (0, 9), (0, 3), (0, 2)], [0], (3, DOMAIN_MAX, 1), [(0, DOMAIN_MIN, 3), (2, DOMAIN_MAX, 3)]),
+            # a cap: the bound of the index, and x_1, x_2 at most the cap + 1 since x_0 comes before them
+            (
+                [(0, 9), (0, 4), (0, 6), (1, 2)],
+                [0],
+                (0, DOMAIN_MAX, 5),
+                [(3, DOMAIN_MIN, 1), (1, DOMAIN_MAX, 6), (2, DOMAIN_MAX, 6)],
+            ),
+            # a weaker cap than the call set gives weaker literals
+            (
+                [(0, 9), (0, 4), (0, 6), (1, 2)],
+                [0],
+                (0, DOMAIN_MAX, 7),
+                [(3, DOMAIN_MIN, 1), (1, DOMAIN_MAX, 8), (2, DOMAIN_MAX, 8)],
+            ),
+            # a fixed index after x_first: the index, and x_first one below the literal
+            (
+                [(2, 4), (0, 6), (0, 3), (1, 1)],
+                [0],
+                (1, DOMAIN_MIN, 3),
+                [(3, DOMAIN_MIN, 1), (3, DOMAIN_MAX, 1), (0, DOMAIN_MIN, 2)],
+            ),
+            # a failure: the bound of the index, and the only position left
+            (
+                [(5, 5), (0, 5), (1, 1)],
+                [0],
+                (-1, DOMAIN_MIN, 0),
+                [(2, DOMAIN_MIN, 1), (0, DOMAIN_MIN, 5), (1, DOMAIN_MAX, 5)],
+            ),
+            # the index set alone gives the literal
+            ([(0, 9), (0, 9), (-3, 5)], [0], (2, DOMAIN_MIN, 0), []),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_arg_max, domains, parameters, literal, expected_rows)
+
+    @pytest.mark.parametrize(
+        "root,offset", [([(0, 2), (0, 2), (0, 2), (0, 2)], 0), ([(0, 2), (1, 3), (0, 2), (1, 3)], 1)]
+    )
+    def test_explanations_against_brute_force(self, root: list[tuple[int, int]], offset: int) -> None:
+        self.assert_explanations_against_brute_force(
+            compute_domains_arg_max, root, [offset], lambda p: p[-1] == offset + p[:-1].index(max(p[:-1]))
+        )
 
     @pytest.mark.parametrize("index,solution_nb", [((0, 2), 27), ((1, 1), 8)])
     def test_solve_all(self, index: tuple[int, int], solution_nb: int) -> None:

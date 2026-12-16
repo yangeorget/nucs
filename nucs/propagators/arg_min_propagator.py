@@ -14,7 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import EVENT_MASK_MIN_MAX
-from nucs.propagators.arg_max_propagator import compute_domains_arg_extremum
+from nucs.propagators.arg_max_propagator import compute_domains_arg_extremum, explain_arg_extremum
 
 
 def get_complexity_arg_min(n: int, parameters: NDArray) -> int:
@@ -67,3 +67,27 @@ def compute_domains_arg_min(domains: NDArray, parameters: NDArray, prop_state: N
     :rtype: int
     """
     return compute_domains_arg_extremum(domains, parameters, False)
+
+
+@njit(cache=True)
+def explain_arg_min(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    """
+    Explains a literal, or a failure, of arg_min, as arg_max through the negation of all the values.
+
+    :param domains: the bounds that the call read: the x_i, then the index
+    :type domains: NDArray
+    :param parameters: the parameters: the index of x_0
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation
+    :type out: NDArray
+
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return explain_arg_extremum(domains, parameters, False, var_idx, side, value, out)
