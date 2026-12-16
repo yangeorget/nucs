@@ -51,6 +51,13 @@ class TestMain:
         with pytest.raises(SystemExit):  # a wrong policy is a usage error
             build_arg_parser().parse_args(["--restart", "fibonacci", "model.fzn"])
 
+    @pytest.mark.parametrize("seed", ["-1", "4294967296", "9223372036854775808", "abc"])
+    def test_main_a_seed_out_of_32_bits_is_a_usage_error(self, seed: str) -> None:
+        # the generator of Numba takes the seed modulo 2^32: -r 7 and -r 4294967303 gave the same search
+        assert build_arg_parser().parse_args(["-r", "4294967295", "model.fzn"]).random_seed == 4294967295
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(["-r", seed, "model.fzn"])
+
     def test_main_last_conflict_flag(self) -> None:
         assert build_arg_parser().parse_args(["--last-conflict", "model.fzn"]).last_conflict is True
         assert build_arg_parser().parse_args(["--no-last-conflict", "model.fzn"]).last_conflict is False

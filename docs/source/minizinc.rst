@@ -102,8 +102,8 @@ conflicts of :code:`LcgSolver`, or the failed propagator calls of :code:`Backtra
 :code:`peakDepth`, :code:`propagations`, :code:`variables`, :code:`propagators`, :code:`initTime` and
 :code:`solveTime` (in seconds). Its own counters follow (see :doc:`statistics`).
 
-**Random seed.** :code:`-r` sets the seed of the random choices of the search (:code:`indomain_random`), so that
-two runs with the same seed explore the same tree:
+**Random seed.** :code:`-r` sets the seed of the random choices of the search (:code:`indomain_random`), from 0 to
+:math:`2^{32} - 1`, so that two runs with the same seed explore the same tree:
 
 .. code-block:: bash
 

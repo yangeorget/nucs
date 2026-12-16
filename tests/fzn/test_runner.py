@@ -229,6 +229,12 @@ class TestRunner:
         assert solve(7) == solve(7)
         assert solve(7) != solve(8)
 
+    @pytest.mark.parametrize("seed", [-1, 1 << 32])
+    def test_solve_fzn_a_seed_out_of_32_bits_is_refused(self, seed: int) -> None:
+        # the generator of Numba would take it modulo 2^32, so that two seeds would give the same search
+        with pytest.raises(ValueError, match="random seed"):
+            run(build_model(parse("var 0..2: x :: output_var;\nsolve satisfy;")), io.StringIO(), random_seed=seed)
+
     @pytest.mark.parametrize(
         "free_search,lcg,expected_lcg",
         [

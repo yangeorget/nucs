@@ -24,6 +24,7 @@ from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.register import register
 from nucs.fzn.runner import run
+from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX
 from nucs.solvers.restart_policies import RestartPolicy, parse_restart
 
 
@@ -106,13 +107,33 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-r",
         "--random-seed",
-        type=int,
+        type=_seed_arg,
         default=None,
-        help="the seed of the random choices of the search (indomain_random)",
+        help=f"the seed of the random choices of the search (indomain_random), from 0 to {RANDOM_SEED_MAX}",
     )
     # Accepted and ignored for compatibility with the FlatZinc solver interface: NuCS searches with one thread.
     parser.add_argument("-p", "--parallel", type=int, default=None, help=argparse.SUPPRESS)
     return parser
+
+
+def _seed_arg(text: str) -> int:
+    """
+    Converts the -r argument, so that a seed out of 0..RANDOM_SEED_MAX is reported as a usage error: the generator of
+    Numba would take it modulo 2^32, and two seeds would give the same search.
+
+    :param text: the argument
+    :type text: str
+
+    :return: the seed
+    :rtype: int
+    """
+    try:
+        seed = int(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"invalid seed {text!r}") from e
+    if not 0 <= seed <= RANDOM_SEED_MAX:
+        raise argparse.ArgumentTypeError(f"the seed {seed} is not between 0 and {RANDOM_SEED_MAX}")
+    return seed
 
 
 def _restart_arg(text: str) -> RestartPolicy:

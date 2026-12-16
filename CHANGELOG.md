@@ -18,7 +18,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **`fzn-nucs -r SEED` sets the seed of `indomain_random`.** `-r` was accepted and ignored, and the solver
   configuration did not declare it, so MiniZinc did not pass it. `seed_random`
   (`nucs.heuristics.domain.random_value_dom_heuristic`) seeds the generator of the jitted code, which `random.seed`
-  in Python does not. `run` (`nucs.fzn.runner`) takes `random_seed` and `start_time` (for `initTime`).
+  in Python does not. The seed is from 0 to `RANDOM_SEED_MAX` (2^32 - 1): the generator of Numba takes a larger or
+  a negative one modulo 2^32, so `fzn-nucs` refuses it with a usage error. `run` (`nucs.fzn.runner`) takes
+  `random_seed` and `start_time` (for `initTime`).
 - **The solver configuration has the tag `lcg`**, as those of Chuffed and OR-Tools CP-SAT: `minizinc --solvers`
   lists NuCS as `(org.nucs.nucs, cp, lcg, int)`. Run `fzn-nucs --register` again to update a registered
   configuration.

@@ -29,7 +29,7 @@ from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
 from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options
-from nucs.heuristics.domain.random_value_dom_heuristic import seed_random
+from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX, seed_random
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.restart_policies import RestartPolicy
@@ -107,7 +107,8 @@ def run(
         BacktrackSolver, or None for the mode's default: LcgSolver with free_search, BacktrackSolver otherwise (see
         search_options)
     :type lcg: Optional[bool]
-    :param random_seed: the seed of the random choices of the search (indomain_random), or None to leave it as it is
+    :param random_seed: the seed of the random choices of the search (indomain_random), from 0 to RANDOM_SEED_MAX, or
+        None to leave it as it is
     :type random_seed: Optional[int]
     :param start_time: the value of time.perf_counter() when the run started to read the model, for the initTime
         statistic, or None to count from the call of this function
@@ -132,6 +133,9 @@ def run(
     if stop_on_sigterm:
         _interrupt_on_sigterm(solver)
     if random_seed is not None:
+        if not 0 <= random_seed <= RANDOM_SEED_MAX:
+            # the generator of Numba would take it modulo 2^32: two seeds would give the same search
+            raise ValueError(f"the random seed {random_seed} is not between 0 and {RANDOM_SEED_MAX}")
         seed_random(random_seed)
     timeout = None if time_limit_ms is None else time_limit_ms / 1000
     init_time = time.perf_counter() - start_time
