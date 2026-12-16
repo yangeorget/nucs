@@ -179,6 +179,62 @@ class TestRunner:
         assert "%%%mzn-stat: LCG_CONFLICT_NB=" in out.getvalue()
         assert "%%%mzn-stat: LCG_CONFLICT_NB=0\n" not in out.getvalue()
 
+    @pytest.mark.parametrize("lcg,failures", [(False, "PROPAGATOR_INCONSISTENCY_NB"), (True, "LCG_CONFLICT_NB")])
+    def test_solve_fzn_statistics_start_with_the_names_of_the_specification(self, lcg: bool, failures: str) -> None:
+        # the tools of MiniZinc read nodes, failures, solveTime, ... for each solver; the counters of NuCS follow
+        text = (
+            "array [1..4] of var 0..2: x;\n"
+            + "".join(f"constraint int_ne(x[{i}], x[{j}]);\n" for i in range(1, 5) for j in range(i + 1, 5))
+            + "solve satisfy;\n"
+        )
+        out = io.StringIO()
+        run(build_model(parse(text)), out, statistics=True, lcg=lcg)
+        lines = [
+            line[len("%%%mzn-stat: ") :] for line in out.getvalue().splitlines() if line.startswith("%%%mzn-stat: ")
+        ]
+        statistics = dict(line.split("=", 1) for line in lines)
+        assert [line.split("=")[0] for line in lines[:10]] == [
+            "solutions",
+            "nodes",
+            "failures",
+            "restarts",
+            "peakDepth",
+            "propagations",
+            "variables",
+            "propagators",
+            "initTime",
+            "solveTime",
+        ]
+        assert statistics["solutions"] == statistics["SOLUTION_NB"] == "0"
+        assert statistics["nodes"] == statistics["SOLVER_CHOICE_NB"]
+        assert statistics["failures"] == statistics[failures] != "0"
+        assert statistics["propagations"] == statistics["PROPAGATOR_FILTER_NB"]
+        assert (statistics["variables"], statistics["propagators"]) == ("4", "6")
+        assert float(statistics["solveTime"]) == int(statistics["SOLVER_ELAPSED_TIME_MS"]) / 1000
+        assert float(statistics["initTime"]) >= 0
+
+    def test_solve_fzn_a_seed_fixes_the_random_choices(self) -> None:
+        # indomain_random draws with the generator of the jitted code: the seed of -r must reach it
+        text = (
+            "array [1..6] of var 1..50: x :: output_array([1..6]);\n"
+            + "constraint all_different_int(x);\n"
+            + "solve :: int_search(x, input_order, indomain_random, complete) satisfy;\n"
+        )
+
+        def solve(seed: int) -> str:
+            out = io.StringIO()
+            run(build_model(parse(text)), out, random_seed=seed)
+            return out.getvalue()
+
+        assert solve(7) == solve(7)
+        assert solve(7) != solve(8)
+
+    @pytest.mark.parametrize("seed", [-1, 1 << 32])
+    def test_solve_fzn_a_seed_out_of_32_bits_is_refused(self, seed: int) -> None:
+        # the generator of Numba would take it modulo 2^32, so that two seeds would give the same search
+        with pytest.raises(ValueError, match="random seed"):
+            run(build_model(parse("var 0..2: x :: output_var;\nsolve satisfy;")), io.StringIO(), random_seed=seed)
+
     @pytest.mark.parametrize(
         "free_search,lcg,expected_lcg",
         [

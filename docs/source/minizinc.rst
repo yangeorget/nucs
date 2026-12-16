@@ -30,7 +30,7 @@ Check that NuCS is registered:
 
    minizinc --solvers
 
-NuCS should appear in the list as :code:`NuCS <version> (org.nucs.nucs, cp, int)`.
+NuCS should appear in the list as :code:`NuCS <version> (org.nucs.nucs, cp, lcg, int)`.
 
 .. note::
    Re-run :code:`fzn-nucs --register` after upgrading NuCS or recreating the virtual environment,
@@ -95,6 +95,19 @@ change.
 .. code-block:: bash
 
    minizinc --solver nucs --lcg model.mzn
+
+**Statistics.** With :code:`-s`, NuCS first prints the statistics that the FlatZinc specification names, which
+the tools of MiniZinc read for each solver: :code:`solutions`, :code:`nodes` (the choices), :code:`failures` (the
+conflicts of :code:`LcgSolver`, or the failed propagator calls of :code:`BacktrackSolver`), :code:`restarts`,
+:code:`peakDepth`, :code:`propagations`, :code:`variables`, :code:`propagators`, :code:`initTime` and
+:code:`solveTime` (in seconds). Its own counters follow (see :doc:`statistics`).
+
+**Random seed.** :code:`-r` sets the seed of the random choices of the search (:code:`indomain_random`), from 0 to
+:math:`2^{32} - 1`, so that two runs with the same seed explore the same tree:
+
+.. code-block:: bash
+
+   minizinc --solver nucs -r 42 model.mzn
 
 A model that uses a builtin the adapter does not yet support exits with a clear
 :code:`constraint '<name>' is not supported` message.

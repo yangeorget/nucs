@@ -37,3 +37,5 @@ class TestRegister:
             "--no-lcg",
         ]
         assert "-f" in config["stdFlags"]  # MiniZinc passes -f only to a solver that declares it
+        assert "-r" in config["stdFlags"]  # and -r, the seed of indomain_random
+        assert "lcg" in config["tags"]  # NuCS learns clauses, as Chuffed and OR-Tools CP-SAT do
