@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 20.2.0
+
 ### Added
 
 - **`fzn-nucs -s` prints the statistics that the FlatZinc specification names, before its own counters.** The

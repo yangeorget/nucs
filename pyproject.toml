@@ -1,6 +1,6 @@
 [project]
 name = "NuCS"
-version = "20.1.3"
+version = "20.2.0"
 authors = [
     { name = "Yan Georget", email = "yan.georget@gmail.com" },
 ]
