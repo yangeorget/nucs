@@ -35,6 +35,16 @@ from nucs.propagators.alldifferent_propagator import (
     get_triggers_alldifferent,
 )
 from nucs.propagators.and_eq_propagator import compute_domains_and_eq, get_complexity_and_eq, get_triggers_and_eq
+from nucs.propagators.arg_max_propagator import (
+    compute_domains_arg_max,
+    get_complexity_arg_max,
+    get_triggers_arg_max,
+)
+from nucs.propagators.arg_min_propagator import (
+    compute_domains_arg_min,
+    get_complexity_arg_min,
+    get_triggers_arg_min,
+)
 from nucs.propagators.bin_packing_load_propagator import (
     compute_domains_bin_packing_load,
     explain_bin_packing_load,
@@ -636,6 +646,8 @@ def register_propagator(
 ALG_ABS_EQ = register_propagator(get_triggers_abs_eq, get_complexity_abs_eq, compute_domains_abs_eq)
 ALG_ADD_C_EQ = register_propagator(get_triggers_add_c_eq, get_complexity_add_c_eq, compute_domains_add_c_eq)
 ALG_AND_EQ = register_propagator(get_triggers_and_eq, get_complexity_and_eq, compute_domains_and_eq)
+ALG_ARG_MAX = register_propagator(get_triggers_arg_max, get_complexity_arg_max, compute_domains_arg_max)
+ALG_ARG_MIN = register_propagator(get_triggers_arg_min, get_complexity_arg_min, compute_domains_arg_min)
 ALG_BIN_PACKING_LOAD = register_propagator(
     get_triggers_bin_packing_load,
     get_complexity_bin_packing_load,
