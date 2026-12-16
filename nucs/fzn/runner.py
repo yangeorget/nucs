@@ -122,6 +122,8 @@ def run(
         if model.solve.objective is None:
             raise FznUnsupportedError("an optimization objective is required")
         objective_var = model.var_index_of(model.solve.objective)
+    # before the solver, like the objective: a literal constant of a warm start adds a variable to the problem
+    warm_values = warm_start_values(model)
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     solver = (LcgSolver if lcg else BacktrackSolver)(
         model.problem,
@@ -130,7 +132,7 @@ def run(
         restart_policy=restart_policy,
         last_conflict=last_conflict,
     )
-    for variable, value in warm_start_values(model).items():
+    for variable, value in warm_values.items():
         solver.saved_values[variable] = value  # the warm start: DOM_HEURISTIC_SAVED_VALUE tries it first
     if stop_on_sigterm:
         _interrupt_on_sigterm(solver)

@@ -169,8 +169,9 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     ``bool_search`` becomes a one-element list. Each variable is assigned to the first search that lists it,
     and a trailing catch-all search over the remaining variables (NuCS defaults) makes the search ground the
     whole problem. A ``warm_start`` is a search over its variables, in their order, that tries their saved values
-    first (see warm_start_values): inside a ``seq_search`` it keeps its place, and on the solve item it comes
-    first. Unknown variable/value selectors fall back to the NuCS defaults, and each one is
+    first (see warm_start_values). Inside a ``seq_search`` it keeps its place, so it has precedence over the searches
+    that follow it. On the solve item it is a hint: the search annotation keeps its variables and its selectors, and
+    the warm start takes the variables that no search annotation lists, before the catch-all. Unknown variable/value selectors fall back to the NuCS defaults, and each one is
     logged as a warning.
 
     :param model: the built model
@@ -183,11 +184,12 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     search: list[tuple[list[int], int, int]] = []
     for annotation in model.solve.annotations:
         if annotation.name in WARM_START_ANNOTATIONS:
-            # on the solve item, a warm start says where the search starts: its phase comes before the search
             warm_phases.extend(_flatten_searches(model, annotation))
         elif not search:
             search = _flatten_searches(model, annotation)
-    nested = warm_phases + search
+    # on the solve item, a warm start is a hint: the search annotation keeps its variables and its selectors, and the
+    # warm phase takes only the variables that no search annotation lists, before the catch-all
+    nested = search + warm_phases
     if nested:
         searches: list[Search] = []
         seen: set = set()

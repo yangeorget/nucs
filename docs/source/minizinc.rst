@@ -112,9 +112,10 @@ conflicts of :code:`LcgSolver`, or the failed propagator calls of :code:`Backtra
 **Warm start.** The :code:`warm_start` annotations of the solve item, also inside :code:`seq_search` and
 :code:`warm_start_array`, give the values that the search tries first. With :code:`-f`, :code:`LcgSolver` tries
 them through its saved values. In a fixed search and with :code:`-f --no-lcg`, a :code:`warm_start` is a search
-over its variables that tries these values first: on the solve item it comes before the search annotation, and
-inside a :code:`seq_search` it keeps its place. The search stays complete, and after the first solution the
-saved values are those of the last solution.
+over its variables that tries these values first. Inside a :code:`seq_search` it keeps its place, so it has
+precedence over the searches that follow it. On the solve item it is a hint: the search annotation keeps its
+variables and its selectors, and the warm start takes the variables that no search annotation lists. The search
+stays complete, and after the first solution the saved values are those of the last solution.
 
 .. code-block:: none
 
