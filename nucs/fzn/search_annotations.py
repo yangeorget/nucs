@@ -119,6 +119,8 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
 # The free search (-f) defaults, measured on 41 challenge instances in 60 s against the models' own searches:
 # last-conflict won 9 and lost 0 against the same free search without it; Luby restarts at scale 500 won 10 and
 # lost 3 (proofs that got slower) against the free search without restarts.
+# The annotations that give warm start values (stdlib_ann.mzn): warm_start(x, v), and warm_start_array of them.
+WARM_START_ANNOTATIONS = ("warm_start", "warm_start_array")
 FREE_SEARCH_LAST_CONFLICT = True
 RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
 # LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
@@ -166,7 +168,9 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     MiniZinc nests a ``seq_search`` when decomposing e.g. ``set_search``); a single ``int_search`` /
     ``bool_search`` becomes a one-element list. Each variable is assigned to the first search that lists it,
     and a trailing catch-all search over the remaining variables (NuCS defaults) makes the search ground the
-    whole problem. Unknown variable/value selectors fall back to the NuCS defaults, and each one is
+    whole problem. A ``warm_start`` is a search over its variables, in their order, that tries their saved values
+    first (see warm_start_values): inside a ``seq_search`` it keeps its place, and on the solve item it comes
+    first. Unknown variable/value selectors fall back to the NuCS defaults, and each one is
     logged as a warning.
 
     :param model: the built model
@@ -175,20 +179,27 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     :return: the ordered searches, or SEARCHES_DEFAULT when there is no supported search annotation
     :rtype: Sequence[Search]
     """
+    warm_phases: list[tuple[list[int], int, int]] = []
+    search: list[tuple[list[int], int, int]] = []
     for annotation in model.solve.annotations:
-        nested = _flatten_searches(model, annotation)
-        if nested:
-            searches: list[Search] = []
-            seen: set = set()
-            for variables, var_heuristic, dom_heuristic in nested:
-                group = [v for v in variables if v not in seen]  # a variable belongs to the first search listing it
-                seen.update(group)
-                if group:
-                    searches.append(Search(group, var_heuristic, [[]], dom_heuristic, [[]]))
-            remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
-            if remaining:  # ground every remaining variable with the defaults
-                searches.append(Search(remaining))
-            return searches or SEARCHES_DEFAULT
+        if annotation.name in WARM_START_ANNOTATIONS:
+            # on the solve item, a warm start says where the search starts: its phase comes before the search
+            warm_phases.extend(_flatten_searches(model, annotation))
+        elif not search:
+            search = _flatten_searches(model, annotation)
+    nested = warm_phases + search
+    if nested:
+        searches: list[Search] = []
+        seen: set = set()
+        for variables, var_heuristic, dom_heuristic in nested:
+            group = [v for v in variables if v not in seen]  # a variable belongs to the first search listing it
+            seen.update(group)
+            if group:
+                searches.append(Search(group, var_heuristic, [[]], dom_heuristic, [[]]))
+        remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
+        if remaining:  # ground every remaining variable with the defaults
+            searches.append(Search(remaining))
+        return searches or SEARCHES_DEFAULT
     return SEARCHES_DEFAULT
 
 
@@ -201,6 +212,10 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
 
     Each search uses dom/wdeg and the smallest value, or, for an LcgSolver, the activities and the saved values
     (design/proposals/lcg.md, 6.3).
+
+    The values of the ``warm_start`` annotations are the first saved values (see warm_start_values). An LcgSolver
+    tries them through its value heuristic. For a BacktrackSolver, a first search over the warm start variables, in
+    their order, tries them, since dom/wdeg takes the smallest value.
 
     :param model: the built model
     :type model: FznModel
@@ -218,6 +233,16 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
                 seen.add(variable)
                 annotated.append(variable)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
+    if not lcg:
+        # dom/wdeg takes the smallest value: the warm start needs a search of its own that tries the saved values
+        warm = list(warm_start_values(model))
+        if warm:
+            warm_set = set(warm)
+            annotated = [v for v in annotated if v not in warm_set]
+            remaining = [v for v in remaining if v not in warm_set]
+            return [Search(warm, VAR_HEURISTIC_FIRST_NOT_INSTANTIATED, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)] + [
+                Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables
+            ]
     if lcg:
         return [
             Search(variables, VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)
@@ -225,6 +250,51 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
             if variables
         ]
     return [Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables]
+
+
+def warm_start_values(model: FznModel) -> dict[int, int]:
+    """
+    Returns the values of the ``warm_start`` annotations of the solve item, also inside ``seq_search`` and
+    ``warm_start_array``: they become the first saved values of the solver, which DOM_HEURISTIC_SAVED_VALUE tries
+    first. A Boolean value is 0 or 1. When an annotation gives a variable a value a second time, the first value
+    stays, as the standard library allows ("only one of the values is taken").
+
+    :param model: the built model
+    :type model: FznModel
+
+    :return: the warm start value of each variable that has one, in the order of the annotations
+    :rtype: Dict[int, int]
+    """
+    values: dict[int, int] = {}
+    for annotation in model.solve.annotations:
+        for variables, warm in _warm_starts(model, annotation):
+            for variable, value in zip(variables, warm):
+                values.setdefault(variable, value)
+    return values
+
+
+def _warm_starts(model: FznModel, annotation: Ann) -> list[tuple[list[int], list[int]]]:
+    """
+    Returns the (variables, values) pairs of the ``warm_start`` annotations in an annotation, recursing into
+    ``seq_search`` and ``warm_start_array``.
+
+    :param model: the built model
+    :type model: FznModel
+    :param annotation: the annotation
+    :type annotation: Ann
+
+    :return: the pairs, in order
+    :rtype: List[Tuple[List[int], List[int]]]
+    """
+    if (
+        annotation.name in ("seq_search", "warm_start_array")
+        and annotation.args
+        and isinstance(annotation.args[0], list)
+    ):
+        return [pair for item in annotation.args[0] if isinstance(item, Ann) for pair in _warm_starts(model, item)]
+    if annotation.name == "warm_start" and len(annotation.args) == 2:
+        return [(model.var_list_of(annotation.args[0]), model.int_list_of(annotation.args[1]))]
+    return []
 
 
 def _annotated_variables(model: FznModel, annotation: Ann) -> list[int]:
@@ -260,12 +330,20 @@ def _flatten_searches(model: FznModel, annotation: Ann) -> list[tuple[list[int],
     :return: the flattened list of search triples (empty when nothing is supported)
     :rtype: List[Tuple[List[int], int, int]]
     """
-    if annotation.name == "seq_search" and annotation.args and isinstance(annotation.args[0], list):
+    if (
+        annotation.name in ("seq_search", "warm_start_array")
+        and annotation.args
+        and isinstance(annotation.args[0], list)
+    ):
         flattened: list[tuple[list[int], int, int]] = []
         for item in annotation.args[0]:
             if isinstance(item, Ann):
                 flattened.extend(_flatten_searches(model, item))
         return flattened
+    if annotation.name == "warm_start" and len(annotation.args) == 2:
+        return [
+            (model.var_list_of(annotation.args[0]), VAR_HEURISTIC_FIRST_NOT_INSTANTIATED, DOM_HEURISTIC_SAVED_VALUE)
+        ]
     single = _single_search(model, annotation)
     return [single] if single is not None else []
 

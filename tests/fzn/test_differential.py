@@ -355,6 +355,10 @@ def _random_model(seed: int, offset_index_sets: bool) -> tuple[str, dict[str, in
         lines += maker(rng, xs, lo, hi, fresh)
     annotation = rng.choice(SEARCH_ANNOTATIONS).replace("XS", f"[{', '.join(xs + fresh)}]")
     if rng.randrange(3) == 0:
+        # a warm start orders the search and must not change the answers; a value can be out of the domain
+        values = ", ".join(str(rng.randint(lo - 1, hi + 1)) for _ in xs)
+        annotation = f" :: warm_start([{', '.join(xs)}], [{values}])" + annotation
+    if rng.randrange(3) == 0:
         objective = {x: rng.choice([-3, -2, -1, 1, 2, 3]) for x in xs}
         terms = " + ".join(f"{coefficient} * {x}" for x, coefficient in objective.items())
         lines.append(f"solve{annotation} minimize {terms};")
