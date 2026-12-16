@@ -652,6 +652,26 @@ def test_native_predicate_is_dispatched(name) -> None:  # type: ignore[no-untype
     assert predicate in BUILTINS
 
 
+def test_compiling_with_the_globals_prints_no_warning(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """
+    The NuCS library loads with no warning. Its overload of strictly_decreasing named its parameter x, and those of
+    MiniZinc name it xs: each compile that included globals.mzn printed a warning about the names.
+    """
+    assert MINIZINC is not None
+    model_path = tmp_path / "model.mzn"
+    model_path.write_text(
+        'include "globals.mzn";\narray[1..4] of var 1..9: x;\nconstraint strictly_decreasing(x);\nsolve satisfy;\n'
+    )
+    result = subprocess.run(
+        [MINIZINC, "-c", "--solver", "nucs", str(model_path), "--output-fzn-to-stdout"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Warning" not in result.stderr, result.stderr
+    assert "constraint fzn_strictly_increasing_int(" in result.stdout
+
+
 def test_strictly_decreasing_reaches_native_strictly_increasing(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """The redefinitions.mzn non-optional overload routes strictly_decreasing to NuCS's native
     strictly_increasing propagator (over the reversed array) instead of an int_lin_le decomposition chain."""

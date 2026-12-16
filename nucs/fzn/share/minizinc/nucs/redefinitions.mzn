@@ -20,7 +20,7 @@ include "fzn_strictly_increasing_int.mzn";
 % single-threaded bounds solver.
 include "nosets.mzn";
 
-predicate strictly_decreasing(array [$X] of var int: x) = fzn_strictly_increasing_int(reverse(array1d(x)));
+predicate strictly_decreasing(array [$X] of var int: xs) = fzn_strictly_increasing_int(reverse(array1d(xs)));
 
 % Declaring the half-reified (implied) builtins as natively supported lets MiniZinc emit `r -> C`
 % (implication) instead of the fully-reified `r <-> C` wherever the reified boolean is used monotonically.
