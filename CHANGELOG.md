@@ -24,6 +24,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   goes from 0.45 s to 0.19 s, 0.51 s to 0.40 s, 5.95 s to 1.71 s and 5.99 s to 1.44 s (median of 5 runs). The propagator
   and its explanation both contribute: with the naive explanation, the same 4 instances take 0.43 s, 0.47 s, 1.91 s and
   2.86 s.
+- **`scripts/fzn_benchmark.py --lcg` and `scripts/ab_benchmark.py --lcg` solve the FlatZinc models with `LcgSolver`.**
+  The two scripts used only `BacktrackSolver`, so they could not measure a change to an explain function, to the
+  learned clauses or to the conflict analysis. With `--lcg`, the solver has the settings of `fzn-nucs --lcg` (the
+  search of the model, last-conflict and the restart policy of `search_options`), and gives the same counters as
+  `fzn-nucs --lcg` on the same FlatZinc. The Python models of `ab_benchmark.py`, the default control included, ignore
+  `--lcg`.
 
 ### Fixed
 

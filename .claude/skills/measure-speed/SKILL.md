@@ -60,6 +60,9 @@ commit, checks that each commit imports NuCS from its worktree, and discards one
 order of the two commits and gives each run an environment variable of random length. It removes the worktrees at
 the end; `--keep` keeps them.
 
+- For a change to `LcgSolver` (an explain function, the learned clauses, the conflict analysis), give `--lcg`: the
+  FlatZinc models then run with `LcgSolver`, as `fzn-nucs --lcg`. Without it, they run with `BacktrackSolver`, which
+  never calls this code, and the A/B shows the same tree. The Python models, the control included, ignore `--lcg`.
 - Do not run another heavy job, for example the test suite, at the same time. It moves the times of one side.
 - The runners are the scripts of the current checkout. When an old commit does not have an API that they use, the
   script tells you to give `--own-runners`. Each commit then uses its own runner scripts: check that the two

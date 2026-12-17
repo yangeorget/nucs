@@ -8,9 +8,9 @@ rule below comes from a measurement that gave a wrong number at least once.
 | script | what it does |
 |---|---|
 | `scripts/benchmark.py` | runs the Python examples and gives a report; `--only <name>` selects some, `--json` writes the results |
-| `scripts/fzn_benchmark.py` | runs the FlatZinc models of `datasets/fzn` and tells which propagators each one uses; `--coverage` |
+| `scripts/fzn_benchmark.py` | runs the FlatZinc models of `datasets/fzn` and tells which propagators each one uses; `--coverage`; `--lcg` solves with `LcgSolver` |
 | `scripts/diagnose_fzn.py` | for one slow MiniZinc model: the flattening time, which globals stay native, the propagator mix |
-| `scripts/ab_benchmark.py` | compares two commits on some models with the protocol below, and tells if the difference is a result |
+| `scripts/ab_benchmark.py` | compares two commits on some models with the protocol below, and tells if the difference is a result; `--lcg` for a change to `LcgSolver` |
 | `scripts/compare_solvers.py` | runs NuCS and other MiniZinc solvers on a list of instances, and compares their results |
 | `scripts/warm_cache.py` | compiles all the jitted code into the Numba cache, so that no compilation occurs in a timed run |
 
