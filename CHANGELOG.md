@@ -37,9 +37,28 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   variable is the number of the propagators that watch it and are not entailed, so it decreases during the search.
   Gecode reads the two selectors in the same way. No model of the MiniZinc Challenge (2008 to 2026) branches with them:
   `opt-cryptanalysis` declares a `most_constrained` search, but its solve item uses another one.
+- **The benchmark runners time no JIT work, and check it.** `scripts/benchmark.py` and `scripts/fzn_benchmark.py`
+  have `--warm-up`: each model is solved once before the timed solve, in the same process, and that solve is
+  discarded. The first solve of a process loads the search loop from the Numba cache, also when the cache is warm
+  (7.0 ms against 2.2 ms on queens 8), and compiles it when the cache is cold (1,277 ms). The new
+  `scripts/jit_activity.py` counts the events of the JIT (loads and compilations) in the timed solve, and the
+  runners give the count with each result; their reports mark a time that includes JIT work with JIT.
+  `scripts/ab_benchmark.py` always uses `--warm-up`, and stops when a timed solve has an event of the JIT.
+  `scripts/compare_solvers.py` notes each run that compiles a function (see "Fixed").
 
 ### Fixed
 
+- **`scripts/warm_cache.py` did not warm `LcgSolver`, so the first `-f` run of a solver comparison included a
+  compilation.** After it, the first `fzn-nucs -f` run compiled 27 functions (the search loop of `LcgSolver`, the
+  clause store, the conflict analysis, the explain functions), and an optimization that restarts compiled
+  `tighten_objective`. `scripts/compare_solvers.py` runs it before the first run, so the first NuCS `-f` instance of
+  a round had seconds of JIT in its wall time. It now compiles all the explain functions, and solves small models
+  in each mode of `fzn-nucs`: a pigeonhole model gives `LcgSolver` 15,000 conflicts, so the reduction of the
+  learned clauses and the growth of the stores also compile. After it, 8 models of `datasets/fzn` in 4 modes
+  compiled nothing. The new `tests/scripts/test_warm_cache.py` fails when an `fzn-nucs` run after it loads a
+  function. `scripts/ab_benchmark.py` also compared the choice-point bytes of `benchmark.py` as a counter of the
+  search (its list of ignored keys had `CHOICE_POINT_BYTES` for `CHOICEPOINT_BYTES`), so a change to the allocation
+  showed "Same tree: no".
 - **Each `minizinc --solver nucs` compile that included `globals.mzn` printed a warning about `strictly_decreasing`:**
   "overloads of `strictly_decreasing` that differ only in var/par or optionality disagree on parameter name(s)".
   The overload of the NuCS library (`redefinitions.mzn`) named its parameter `x`, and those of MiniZinc name it

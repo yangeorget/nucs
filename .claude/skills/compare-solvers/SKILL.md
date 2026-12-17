@@ -54,6 +54,10 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
 - **One run for each instance.** Trust the direction of a difference, not its size.
 - **The wall time includes the flattening and the start of the process.** NuCS starts Python and loads its Numba
   cache, which costs about 0.5 to 1 s. A time difference under a few seconds is not a result.
+- **The wall time must not include a compilation.** The script runs `scripts/warm_cache.py` before the first run.
+  A run that still adds a function to the cache gets the note "compiled N functions": its time includes the JIT,
+  and a second run of the same instance would be faster. Run it again (delete its row from the CSV), and make
+  `warm_cache.py` cover that path: `tests/scripts/test_warm_cache.py` checks the modes of `fzn-nucs`.
 - **The notes**: "wall over the cap" means a sleep or a long flattening; run the instance again. "no statistics"
   means that the solver printed no statistics, so the JSON has nothing to explain the run.
 

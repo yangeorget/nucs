@@ -60,6 +60,18 @@ commit, checks that each commit imports NuCS from its worktree, and discards one
 order of the two commits and gives each run an environment variable of random length. It removes the worktrees at
 the end; `--keep` keeps them.
 
+**No time includes the JIT.** In each run, the runner solves the model two times in the same process and times only
+the second solve (`--warm-up`): the first solve of a process loads the search loop from the Numba cache, also when
+the cache is warm, or compiles it when the cache is cold. The runner counts the events of the JIT in the timed solve
+(`scripts/jit_activity.py`), and the script stops when there is one. When it warns that the runners of a commit do
+not count them (an old commit with `--own-runners`), report that the times can include the JIT.
+
+**Never time a solve yourself in a new process**, for example with `fzn-nucs`, `minizinc -s` or a script of your
+own. Its `solveTime` includes the load of the search loop (7.0 ms against 2.2 ms on queens 8 with a warm cache), and
+the whole compilation on a cold cache (16.3 s against 0.43 s on `tower` with `-f`). When you must measure outside
+`ab_benchmark.py`, use `fzn_benchmark.py --warm-up` or `benchmark.py --warm-up`: their reports mark a time that
+includes JIT work with JIT.
+
 - For a change to `LcgSolver` (an explain function, the learned clauses, the conflict analysis), give `--lcg`: the
   FlatZinc models then run with `LcgSolver`, as `fzn-nucs --lcg`. Without it, they run with `BacktrackSolver`, which
   never calls this code, and the A/B shows the same tree. The Python models, the control included, ignore `--lcg`.
