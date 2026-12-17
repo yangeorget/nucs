@@ -44,6 +44,26 @@ KEPT_GLOBALS = {
         "fzn_all_different_int",
         "fzn_all_different_int.mzn",
     ),
+    "arg_max": (
+        "array[1..4] of var 0..9: x; var 1..4: i; constraint i = arg_max(x);",
+        "nucs_maximum_arg_int",
+        "fzn_arg_max_int.mzn",
+    ),
+    "arg_max_bool": (
+        "array[1..4] of var bool: x; var 1..4: i; constraint i = arg_max(x);",
+        "nucs_maximum_arg_int",
+        "fzn_arg_max_bool.mzn",
+    ),
+    "arg_min": (
+        "array[1..4] of var 0..9: x; var 1..4: i; constraint i = arg_min(x);",
+        "nucs_minimum_arg_int",
+        "fzn_arg_min_int.mzn",
+    ),
+    "arg_min_bool": (
+        "array[1..4] of var bool: x; var 1..4: i; constraint i = arg_min(x);",
+        "nucs_minimum_arg_int",
+        "fzn_arg_min_bool.mzn",
+    ),
     "at_least": (
         "array[1..4] of var 1..4: x; constraint at_least(2, x, 3);",
         "fzn_count_leq",
@@ -716,6 +736,20 @@ def test_bin_packing_load_non_one_based_bins(tmp_path) -> None:  # type: ignore[
     # items 1 and 2 (weights 3 and 2) fill bin 0, item 3 goes to bin 1 and item 4 to bin 2
     assert "load = [0: 5, 1: 2, 2: 1];" in out
     assert "bin = [0, 0, 1, 2];" in out
+
+
+@pytest.mark.parametrize("base", [-1, 0, 2])
+@pytest.mark.parametrize(
+    "function,domain,count", [("arg_max", "0..2", 8), ("arg_min", "0..2", 8), ("arg_max", "bool", 2)]
+)
+def test_arg_extremum_non_one_based_index(base, function, domain, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """
+    arg_max and arg_min over an index set that does not start at 1. Flattening gives the array the index set 1..n,
+    but the index keeps the value of the model, so the library gives the first index to the propagator. The count
+    is that of the arrays whose first extremum is the second element: 8 for 3 values in 0..2, 2 for 3 booleans.
+    """
+    model = f"array[{base}..{base + 2}] of var {domain}: x;\nconstraint {function}(x) = {base + 1};"
+    assert _count_solutions(model, tmp_path) == count
 
 
 def test_cumulative_variable_demands_over_long_horizon(tmp_path) -> None:  # type: ignore[no-untyped-def]

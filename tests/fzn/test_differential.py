@@ -526,6 +526,9 @@ def _offset_element(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: 
 
 def _offset_arg(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
     *array, result = rng.sample(xs, 4)
+    if rng.randrange(2) == 0:
+        # an array of booleans, for the Boolean forms of the library
+        array = [f"({x} {rng.choice(['<', '<=', '='])} {rng.choice(xs)})" for x in array]
     return [f"constraint {rng.choice(['arg_max', 'arg_min'])}({_array1d(_offset_base(rng, False), array)}) = {result};"]
 
 
