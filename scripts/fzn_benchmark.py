@@ -17,6 +17,7 @@ Usage:
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
+    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
 
 The models in ``datasets/fzn`` exist to cover what the Python examples in ``nucs/examples`` do not.
 Most of NuCS's globals are reachable only through FlatZinc -- ``value_precede_chain``, ``bin_packing_load``,
@@ -28,6 +29,10 @@ there a model that calls it, and how hot is it.
 Each model is compiled with ``minizinc --solver nucs`` (so it goes through NuCS's own globals library)
 into a ``.fzn`` cached beside it, and is then solved in a child process, which is what makes the timeout
 enforceable and keeps one model's failure off the rest of the run.
+
+With ``--lcg``, an ``LcgSolver`` solves each model, with the search of the model and the settings of
+``fzn-nucs --lcg``. Without it, a ``BacktrackSolver`` solves each model: a change to an explain function, to the
+learned clauses or to the conflict analysis is measured only with ``--lcg``.
 """
 
 import argparse
@@ -39,10 +44,13 @@ import sys
 import time
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
 from rich.table import Table
+
+if TYPE_CHECKING:
+    from nucs.solvers.tree_search_solver import TreeSearchSolver
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "datasets" / "fzn"
@@ -134,7 +142,7 @@ def library_dir() -> Path:
     raise RuntimeError("minizinc does not list NuCS; run fzn-nucs --register")
 
 
-def solve(fzn: Path, all_solutions: bool = False) -> dict[str, Any]:
+def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False) -> dict[str, Any]:
     """
     Solves one compiled model and returns its statistics, including the per-propagator call counts.
 
@@ -144,6 +152,9 @@ def solve(fzn: Path, all_solutions: bool = False) -> dict[str, Any]:
         model is often solved greedily, which exercises its propagators barely at all; enumerating makes
         the search depth a property of the instance size, and so tunable
     :type all_solutions: bool
+    :param lcg: whether an LcgSolver solves the model, with the settings of ``fzn-nucs --lcg``, instead of a
+        BacktrackSolver
+    :type lcg: bool
 
     :return: the model's statistics, its propagator counts by algorithm name, and its arities
     :rtype: Dict[str, Any]
@@ -158,8 +169,23 @@ def solve(fzn: Path, all_solutions: bool = False) -> dict[str, Any]:
 
     model = build_model(parse(fzn.read_text()))
     problem = model.problem
-    solver = BacktrackSolver(problem, searches=search_heuristics(model), log_level="ERROR")
     objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
+    if lcg:
+        # imported here, and not at the top: the runner of the current checkout also runs older commits for
+        # ab_benchmark.py, and a commit before LcgSolver can still run the models without --lcg
+        from nucs.fzn.search_annotations import search_options
+        from nucs.solvers.lcg.lcg_solver import LcgSolver
+
+        last_conflict, restart_policy, _ = search_options(model, False, None, None, True)
+        solver: TreeSearchSolver = LcgSolver(
+            problem,
+            searches=search_heuristics(model),
+            log_level="ERROR",
+            restart_policy=restart_policy,
+            last_conflict=last_conflict,
+        )
+    else:
+        solver = BacktrackSolver(problem, searches=search_heuristics(model), log_level="ERROR")
     started = time.perf_counter()
     if model.solve.kind == "satisfy":
         if all_solutions:
@@ -200,7 +226,7 @@ def solve(fzn: Path, all_solutions: bool = False) -> dict[str, Any]:
     }
 
 
-def _run_isolated(mzn: Path, timeout: float) -> dict[str, Any]:
+def _run_isolated(mzn: Path, timeout: float, lcg: bool) -> dict[str, Any]:
     """
     Runs one model in a child process, so that a timeout can be enforced and a crash contained.
 
@@ -208,13 +234,15 @@ def _run_isolated(mzn: Path, timeout: float) -> dict[str, Any]:
     :type mzn: Path
     :param timeout: how many seconds to allow
     :type timeout: float
+    :param lcg: whether an LcgSolver solves the model
+    :type lcg: bool
 
     :return: the child's result, or a record saying it timed out or failed
     :rtype: Dict[str, Any]
     """
     try:
         completed = subprocess.run(
-            [sys.executable, os.path.abspath(__file__), "--child", str(mzn)],
+            [sys.executable, os.path.abspath(__file__), "--child", str(mzn), *(["--lcg"] if lcg else [])],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -288,11 +316,12 @@ def main() -> None:
     parser.add_argument("--rebuild", action="store_true", help="recompile the FlatZinc even when it is up to date")
     parser.add_argument("--coverage", action="store_true", help="also report which propagators went uncalled")
     parser.add_argument("--json", help="also write the raw results to this file")
+    parser.add_argument("--lcg", action="store_true", help="solve with LcgSolver, as fzn-nucs --lcg")
     args = parser.parse_args()
     if args.child:
         child = Path(args.child)
         every = annotation_of(child, "solve") == "all"
-        print(json.dumps({**solve(compile_model(child), every), "target": target_of(child)}))
+        print(json.dumps({**solve(compile_model(child), every, args.lcg), "target": target_of(child)}))
         return
     console = Console(width=200)
     models = sorted(MODEL_DIR.glob("*.mzn"))
@@ -301,7 +330,7 @@ def main() -> None:
     results = []
     for mzn in models:
         compile_model(mzn, args.rebuild)
-        results.append((mzn.stem, _run_isolated(mzn, args.timeout)))
+        results.append((mzn.stem, _run_isolated(mzn, args.timeout, args.lcg)))
     _report(console, results)
     if args.coverage:
         _coverage(console, results)

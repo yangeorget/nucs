@@ -16,6 +16,7 @@ Compares the speed of two commits of NuCS with the protocol of design/benchmarki
 Usage:
     python scripts/ab_benchmark.py main --only magic_sequence_200
     python scripts/ab_benchmark.py main HEAD --only count_eq_shifts --only gcc_roster --runs 8 --json logs/ab.json
+    python scripts/ab_benchmark.py main --only gcc_roster --lcg
 
 A model is a key of scripts/benchmark.py (a Python example) or the stem of a model in datasets/fzn (a FlatZinc
 model). The script does these steps of the protocol:
@@ -38,6 +39,10 @@ of the current checkout, and the first commit that runs a model flattens it one 
 nucs/fzn/share is not measured. When the builtins of the two commits read a FlatZinc name in different ways, the two
 commits solve different models: across 44ab1ba9, fzn_count_leq and fzn_count_geq change meaning, so do not compare
 count_shifts, or a model with at_most, at_least, or count(...) <= k or >= k.
+
+With --lcg, an LcgSolver solves the FlatZinc models (fzn_benchmark.py --lcg), so a change to an explain function or
+to the learned clauses is measured. The Python models, the default control included, run as without it: they still
+show the drift of the run order. A commit before LcgSolver cannot run with --lcg.
 """
 
 import argparse
@@ -134,7 +139,7 @@ def git(*arguments: str) -> str:
     return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def runner_command(runner_root: Path, model: str) -> list[str]:
+def runner_command(runner_root: Path, model: str, lcg: bool) -> list[str]:
     """
     Returns the command that runs one model in a child process and prints its statistics as JSON.
 
@@ -142,13 +147,15 @@ def runner_command(runner_root: Path, model: str) -> list[str]:
     :type runner_root: Path
     :param model: a key of scripts/benchmark.py or the stem of a model in datasets/fzn
     :type model: str
+    :param lcg: whether an LcgSolver solves a FlatZinc model; a Python model ignores it
+    :type lcg: bool
 
     :return: the command
     :rtype: list[str]
     """
     mzn = FZN_MODEL_DIR / f"{model}.mzn"  # always the model of the current checkout, so the two commits solve it
     if mzn.exists():
-        return [sys.executable, str(runner_root / FZN_RUNNER), "--child", str(mzn)]
+        return [sys.executable, str(runner_root / FZN_RUNNER), "--child", str(mzn), *(["--lcg"] if lcg else [])]
     return [sys.executable, str(runner_root / PYTHON_RUNNER), "--child", model]
 
 
@@ -169,7 +176,7 @@ def counters_of(result: dict[str, Any]) -> dict[str, int]:
     return counters
 
 
-def run_once(side: Side, model: str, padding_sz: int, timeout: float) -> tuple[float, float, dict[str, int]]:
+def run_once(side: Side, model: str, padding_sz: int, timeout: float, lcg: bool) -> tuple[float, float, dict[str, int]]:
     """
     Runs one model one time for one commit.
 
@@ -181,13 +188,15 @@ def run_once(side: Side, model: str, padding_sz: int, timeout: float) -> tuple[f
     :type padding_sz: int
     :param timeout: the number of seconds before the run is stopped
     :type timeout: float
+    :param lcg: whether an LcgSolver solves a FlatZinc model
+    :type lcg: bool
 
     :return: the solve time in ms, the wall time in ms, and the counters
     :rtype: tuple[float, float, dict[str, int]]
     """
     start = time.perf_counter()
     completed = subprocess.run(
-        runner_command(side.runner_root, model),
+        runner_command(side.runner_root, model, lcg),
         cwd=side.worktree,  # the Python examples read their data from a relative path
         env=side.environment(padding_sz),
         capture_output=True,
@@ -435,6 +444,7 @@ def main() -> None:
         action="store_true",
         help="run each commit with its own runner scripts, for a commit that the current runners cannot run",
     )
+    parser.add_argument("--lcg", action="store_true", help="solve the FlatZinc models with LcgSolver")
     args = parser.parse_args()
     if os.environ.get("NUMBA_DISABLE_JIT", "0") not in ("", "0"):
         sys.exit("NUMBA_DISABLE_JIT is set: a comparison without the JIT measures the interpreter, not the solver")
@@ -467,13 +477,13 @@ def main() -> None:
         console.print("\nWarm-up: one run of each model and commit, discarded")
         for side in sides:
             for model in models:
-                run_once(side, model, 0, args.timeout)
+                run_once(side, model, 0, args.timeout, args.lcg)
         for run in range(args.runs):
             order = run % 2  # 0: A first, 1: B first
             for model in models:
                 for side in sides if order == 0 else sides[::-1]:
                     solve_ms, wall_ms, counters = run_once(
-                        side, model, rng.randrange(0, PADDING_MAX_SZ + 1, PADDING_STEP), args.timeout
+                        side, model, rng.randrange(0, PADDING_MAX_SZ + 1, PADDING_STEP), args.timeout, args.lcg
                     )
                     side.times.setdefault(model, []).append((order, solve_ms, wall_ms))
                     side.counters.setdefault(model, []).append(counters)

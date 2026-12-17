@@ -8,6 +8,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **`scripts/fzn_benchmark.py --lcg` and `scripts/ab_benchmark.py --lcg` solve the FlatZinc models with `LcgSolver`.**
+  The two scripts used only `BacktrackSolver`, so they could not measure a change to an explain function, to the
+  learned clauses or to the conflict analysis. With `--lcg`, the solver has the settings of `fzn-nucs --lcg` (the
+  search of the model, last-conflict and the restart policy of `search_options`), and gives the same counters as
+  `fzn-nucs --lcg` on the same FlatZinc. The Python models of `ab_benchmark.py`, the default control included, ignore
+  `--lcg`.
+
 ### Fixed
 
 - **Each `minizinc --solver nucs` compile that included `globals.mzn` printed a warning about `strictly_decreasing`:**
