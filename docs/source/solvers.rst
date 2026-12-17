@@ -46,6 +46,21 @@ Each :code:`Search` (:mod:`nucs.solvers.searches`) gives:
 
 The stack of choice points and the undo trail start at sizes taken from the problem, and grow when necessary.
 
+:code:`BacktrackSolver` also takes a :code:`neighborhood`, which makes an optimization a Large Neighborhood Search: at
+each restart after the first solution, it fixes each variable of the neighborhood to its value in the best solution
+with a probability, and searches the rest. Only a descent with no fixing proves the optimum.
+
+.. code-block:: python
+   :linenos:
+
+   from nucs.solvers.neighborhoods import RandomNeighborhood
+
+   solver = BacktrackSolver(
+       problem,
+       restart_policy=RestartPolicy(RESTART_LUBY, scale=100),
+       neighborhood=RandomNeighborhood(range(problem.domain_nb), fix_percentage=80),
+   )
+
 
 *******************************
 Lazy clause generation solver
@@ -56,10 +71,10 @@ generation). At each failure, it finds a reason for the failure in terms of the 
 a store of learned clauses, and jumps back to the highest decision that the clause still needs. The learned clauses
 then prune the rest of the search, in the same way as the propagators.
 
-It takes the same searches, restart policy and last-conflict parameter as :code:`BacktrackSolver`, and finds the same
-solutions and optima, with another tree. Its propagation is always bound consistency. It has one more parameter,
-:code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable heuristic that only :code:`LcgSolver` feeds
-(see :doc:`heuristics`).
+It takes the same searches, restart policy and last-conflict parameter as :code:`BacktrackSolver`, but no
+neighborhood, and finds the same solutions and optima, with another tree. Its propagation is always bound
+consistency. It has one more parameter, :code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable
+heuristic that only :code:`LcgSolver` feeds (see :doc:`heuristics`).
 
 .. code-block:: python
    :linenos:

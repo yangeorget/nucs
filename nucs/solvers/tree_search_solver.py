@@ -45,6 +45,7 @@ from nucs.propagators.propagators import (
 from nucs.solvers.buckets import buckets_create, buckets_init
 from nucs.solvers.choicepoints import CHOICEPOINT_WIDTH, choicepoint_init, tighten_objective
 from nucs.solvers.interrupter import INTERRUPTION_EXTERNAL, Interrupter
+from nucs.solvers.neighborhoods import RandomNeighborhood, fix_at_root
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search, flatten_searches
 from nucs.solvers.solver import OPTIM_RESET, Solver, format_timeout
@@ -108,6 +109,7 @@ class TreeSearchSolver(Solver):
         restart_policy: RestartPolicy = RESTART_POLICY_NEVER,
         last_conflict: bool = False,
         activity_decay: float = 1.0,
+        neighborhood: RandomNeighborhood | None = None,
     ):
         """
         Initializes the solver.
@@ -136,6 +138,11 @@ class TreeSearchSolver(Solver):
         :param activity_decay: in (0, 1], how much the activity of a variable keeps of a conflict after each later
                                conflict; only LcgSolver has conflicts that raise the activities, defaults to 1
         :type activity_decay: float
+        :param neighborhood: the neighborhood of a Large Neighborhood Search (nucs.solvers.neighborhoods), which fixes
+                             variables to their values in the best solution at each return to the root of an
+                             optimization, defaults to None, a complete search. It needs restarts, and makes the search
+                             incomplete.
+        :type neighborhood: Optional[RandomNeighborhood]
         """
         super().__init__(problem, log_level)
         # every search keeps its own decision variables, variable and domain heuristics and their parameters
@@ -143,6 +150,14 @@ class TreeSearchSolver(Solver):
         for description in self.flat_searches.searches_as_printable():
             logger.info(f"{type(self).__name__} uses {description}")
         logger.info(f"{type(self).__name__} uses {restart_policy}")
+        if neighborhood is not None:
+            logger.info(f"{type(self).__name__} uses {neighborhood}")
+            if restart_policy == RESTART_POLICY_NEVER:
+                logger.warning("A neighborhood without restarts acts only when a descent exhausts it")
+        # the neighborhood, and the values of its variables in the best solution of the current optimization
+        self.neighborhood = neighborhood
+        self.neighborhood_values = np.zeros(0 if neighborhood is None else len(neighborhood.variables), dtype=np.int64)
+        self.neighborhood_generator = None if neighborhood is None else neighborhood.generator()
         logger.info(f"{type(self).__name__} uses last-conflict: {'yes' if last_conflict else 'no'}")
         logger.info(f"{type(self).__name__} uses a weight decay of {weight_decay}")
         self.triggered_propagators = buckets_create(problem.propagator_nb)
@@ -277,6 +292,9 @@ class TreeSearchSolver(Solver):
             # takes the next one (see _next_solution)
             self.restart_limits = self.restart_policy.limits()
             self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = next(self.restart_limits)
+            # each search draws the same neighborhoods
+            if self.neighborhood is not None:
+                self.neighborhood_generator = self.neighborhood.generator()
             self._start_search()
             # a previous search may have left the root tightened by its objective, or wiped out: start from the
             # initial domains, keeping what the propagator weights learned
@@ -306,19 +324,23 @@ class TreeSearchSolver(Solver):
             if status == SOLVER_RUNNING:
                 if solution is not None:
                     self.saved_values[:] = solution
-                return solution
+                    if self.neighborhood is not None:
+                        self.neighborhood_values[:] = solution[self.neighborhood.variable_array]
+                    return solution
+                if self.neighborhood_fixed_nb == 0:
+                    # the descent searched the whole space under the bound of the objective
+                    return None
+                # the descent exhausted a neighborhood only, which proves nothing
+                if not self._restart():
+                    return None
+                continue
             if status == SOLVER_UTRAIL_FULL:
                 self.utrail_log = double_rows(self.utrail_log)
                 logger.info(f"The undo trail grew to {len(self.utrail_log)} entries")
             elif status == SOLVER_CHOICEPOINTS_FULL:
                 self._grow_choicepoints()
             elif status == SOLVER_RESTART:
-                logger.debug("Restarting")
-                self.statistics[STATS_IDX_SOLVER_RESTART_NB] += 1
-                self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = next(self.restart_limits)
-                self._reset_to_root()
-                if not self._tighten_objective_at_root():
-                    # the root cannot hold a better solution: the best solution so far is proven optimal
+                if not self._restart():
                     return None
             elif status == SOLVER_INTERRUPTED:
                 # a timeout and interrupt() both cut the search: what it found is not proven
@@ -330,6 +352,45 @@ class TreeSearchSolver(Solver):
                 return None
             else:
                 raise AssertionError(f"Unknown solver status {status}")
+
+    def _restart(self) -> bool:
+        """
+        Restarts from the root: draws the failure limit of the next descent, resets to the root, applies the bound of
+        the objective, and fixes the variables of a new neighborhood.
+
+        :return: false when the root cannot hold a better solution, which proves the best solution so far optimal
+        :rtype: bool
+        """
+        logger.debug("Restarting")
+        self.statistics[STATS_IDX_SOLVER_RESTART_NB] += 1
+        self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = next(self.restart_limits)
+        self._reset_to_root()
+        if not self._tighten_objective_at_root():
+            # the root cannot hold a better solution: the best solution so far is proven optimal
+            return False
+        self._fix_neighborhood()
+        return True
+
+    def _fix_neighborhood(self) -> None:
+        """
+        Fixes the variables of a new neighborhood at the root, after _tighten_objective_at_root, when the solver has a
+        neighborhood and the optimization has a best solution.
+        """
+        if self.neighborhood is None or self.bb[BB_VARIABLE] < 0:
+            return
+        assert self.neighborhood_generator is not None
+        positions = self.neighborhood.draw(self.neighborhood_generator)
+        self.neighborhood_fixed_nb = fix_at_root(
+            self.state,
+            self.utrail_log,
+            self.utrail_top,
+            self.utrail_indices,
+            self.neighborhood.variable_array[positions],
+            self.neighborhood_values[positions],
+        )
+        logger.debug(f"The neighborhood fixes {self.neighborhood_fixed_nb} variables")
+        if self.neighborhood_fixed_nb > 0:
+            self._record_root()
 
     def _grow_choicepoints(self) -> None:
         """
@@ -349,6 +410,8 @@ class TreeSearchSolver(Solver):
         self.search_control[SEARCH_CONTROL_FAILURE_NB] = 0
         self.search_control[SEARCH_CONTROL_CONFLICT_VARIABLE] = -1
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
+        # the number of the variables that the neighborhood of the descent fixes at the root
+        self.neighborhood_fixed_nb = 0
         choicepoint_init(
             self.state,
             self.entailed,
@@ -468,11 +531,17 @@ class TreeSearchSolver(Solver):
         if mode == OPTIM_RESET:
             logger.debug("Resetting solver")
             self._reset_to_root()
-            return self._tighten_objective_at_root()
+            if not self._tighten_objective_at_root():
+                return False
+            self._fix_neighborhood()
+            return True
         logger.debug("Pruning choice points")
         # the search resumes on a refutation, and a failure that follows one does not name a conflict variable
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
-        return self._backtrack()
+        if self._backtrack():
+            return True
+        # no choice point is left: a proof when the descent searched the whole space, the end of a neighborhood else
+        return self.neighborhood_fixed_nb > 0 and self._restart()
 
     def get_statistics_as_dictionary(self) -> dict[str, int]:
         """

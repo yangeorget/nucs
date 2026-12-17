@@ -28,7 +28,14 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
-from nucs.fzn.search_annotations import free_search_heuristics, search_heuristics, search_options, warm_start_values
+from nucs.fzn.search_annotations import (
+    RELAX_AND_RECONSTRUCT,
+    free_search_heuristics,
+    neighborhood_of,
+    search_heuristics,
+    search_options,
+    warm_start_values,
+)
 from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX, seed_random
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.lcg.lcg_solver import LcgSolver
@@ -125,13 +132,31 @@ def run(
     # before the solver, like the objective: a literal constant of a warm start adds a variable to the problem
     warm_values = warm_start_values(model)
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
-    solver = (LcgSolver if lcg else BacktrackSolver)(
-        model.problem,
-        searches=free_search_heuristics(model, lcg) if free_search else search_heuristics(model),
-        log_level="ERROR",
-        restart_policy=restart_policy,
-        last_conflict=last_conflict,
-    )
+    searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
+    # the free search ignores the search annotations, relax_and_reconstruct included
+    neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
+    solver: TreeSearchSolver
+    if lcg:
+        if neighborhood is not None:
+            # a fixing of a neighborhood at the root would be a fact of level 0, and a clause learned from it would
+            # remove solutions of the next neighborhoods
+            logger.warning(f"LcgSolver does not support {RELAX_AND_RECONSTRUCT}: searching without it")
+        solver = LcgSolver(
+            model.problem,
+            searches=searches,
+            log_level="ERROR",
+            restart_policy=restart_policy,
+            last_conflict=last_conflict,
+        )
+    else:
+        solver = BacktrackSolver(
+            model.problem,
+            searches=searches,
+            log_level="ERROR",
+            restart_policy=restart_policy,
+            last_conflict=last_conflict,
+            neighborhood=neighborhood,
+        )
     for variable, value in warm_values.items():
         solver.saved_values[variable] = value  # the warm start: DOM_HEURISTIC_SAVED_VALUE tries it first
     if stop_on_sigterm:

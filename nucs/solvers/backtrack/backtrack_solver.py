@@ -36,6 +36,7 @@ from nucs.solvers.backtrack.consistency_algorithms import (
     get_consistency_algorithm_name,
 )
 from nucs.solvers.choicepoints import backtrack, branch
+from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
@@ -64,6 +65,7 @@ class BacktrackSolver(TreeSearchSolver):
         weight_decay: float = 1.0,
         restart_policy: RestartPolicy = RESTART_POLICY_NEVER,
         last_conflict: bool = False,
+        neighborhood: RandomNeighborhood | None = None,
     ):
         """
         Initializes the solver.
@@ -91,8 +93,15 @@ class BacktrackSolver(TreeSearchSolver):
         :param last_conflict: whether the search branches first on the variable of the last refuted decision, as long
                               as it is unbound (last-conflict reasoning), defaults to False
         :type last_conflict: bool
+        :param neighborhood: the neighborhood of a Large Neighborhood Search (nucs.solvers.neighborhoods), which fixes
+                             variables to their values in the best solution at each return to the root of an
+                             optimization, defaults to None, a complete search. It needs restarts, and makes the search
+                             incomplete.
+        :type neighborhood: Optional[RandomNeighborhood]
         """
-        super().__init__(problem, searches, log_level, weight_decay, restart_policy, last_conflict)
+        super().__init__(
+            problem, searches, log_level, weight_decay, restart_policy, last_conflict, neighborhood=neighborhood
+        )
         logger.info(
             f"BacktrackSolver uses consistency algorithm {get_consistency_algorithm_name(consistency_algorithm)}"
         )

@@ -121,6 +121,19 @@ stays complete, and after the first solution the saved values are those of the l
 
    solve :: warm_start(x, [9, 7, 5, 3, 1]) satisfy;
 
+**Large Neighborhood Search.** The annotation :code:`relax_and_reconstruct(x, p)` of the solve item makes the search
+of an optimization an LNS. At each restart after the first solution, each variable of :code:`x` is fixed to its value
+in the best solution with a probability of :code:`p` percent, and the descent searches only the other variables.
+A neighborhood acts only at the restarts: when the model gives no restart annotation, the search restarts as the
+free search does (Luby, scale 500). The search is incomplete: only a descent with no fixing proves the optimum, so
+with many variables and a high :code:`p` the search ends at its time limit. :code:`-r` sets the seed of the draws.
+:code:`BacktrackSolver` only: with :code:`--lcg`, a fixing would be a fact of the root that the learned clauses keep,
+so the annotation is ignored with a warning. :code:`-f` ignores it, as it ignores the other search annotations.
+
+.. code-block:: none
+
+   solve :: int_search(s, first_fail, indomain_min) :: restart_luby(100) :: relax_and_reconstruct(s, 80) minimize cost;
+
 A model that uses a builtin the adapter does not yet support exits with a clear
 :code:`constraint '<name>' is not supported` message.
 
