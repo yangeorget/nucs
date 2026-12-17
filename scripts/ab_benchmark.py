@@ -24,8 +24,14 @@ model). The script does these steps of the protocol:
 - It measures two commits, never the working tree: it tells you when HEAD has changes that are not committed.
 - It puts each commit in its own git worktree, runs it with PYTHONPATH set to that worktree, and stops when
   nucs.__file__ is not in the worktree.
-- It gives each commit a new Numba cache, and makes one run of each model that it discards. Thus no compilation
-  occurs in a timed run, and no stale constant comes from the cache.
+- It gives each commit a new Numba cache, and makes one run of each model that it discards. Thus no stale constant
+  comes from the cache, and the wall times include no compilation.
+- In each run, the runner solves the model two times in the same process (--warm-up), and only the second solve is
+  timed. The first solve of a process loads the search loop from the Numba cache, also when the cache is warm, and a
+  jitted function that only an event calls (a restart, the reduction of the learned clauses) loads when the search
+  first reaches it. The search is deterministic, so the second solve calls only loaded functions. The runner counts
+  the events of the JIT during the timed solve (scripts/jit_activity.py), and the script stops when a timed solve
+  had one.
 - It always runs a control model (--control, queens_12 if you give none), in the same command as the subjects.
 - It changes the order of the two commits at each run, and gives the ratio for each order.
 - It gives each run an environment variable of random length, and gives the median of the runs.
@@ -84,8 +90,18 @@ RESULT_THRESHOLD = 0.05
 # The solve time is a whole number of ms: under this time, 1 ms is more than RESULT_THRESHOLD.
 SHORT_SOLVE_MS = 100
 
-# These values are not counters of the search: a change to the memory or to the clock changes them.
-IGNORED_KEYS = {"name", STATS_LBL_SOLVER_ELAPSED_TIME, "PEAK_RSS_KB", "CHOICE_POINT_BYTES"}
+# These values are not counters of the search: a change to the memory, to the clock or to the JIT changes them.
+JIT_LOCK_KEY = "jit_lock_nb"
+IGNORED_KEYS = {
+    "name",
+    STATS_LBL_SOLVER_ELAPSED_TIME,
+    "PEAK_RSS_KB",
+    "CHOICEPOINT_BYTES",
+    JIT_LOCK_KEY,
+    "jit_compile_nb",
+}
+# The option of the runners that solves the model once before the timed solve (see jit_activity.py).
+WARM_UP_OPTION = "--warm-up"
 
 SIDE_A = "A"
 SIDE_B = "B"
@@ -108,6 +124,8 @@ class Side:
     times: dict[str, list[tuple[int, float, float]]] = field(default_factory=dict)
     # for each model, the counters of each run
     counters: dict[str, list[dict[str, int]]] = field(default_factory=dict)
+    # the models whose runner does not count the events of the JIT (an older runner, with --own-runners)
+    unguarded_models: set[str] = field(default_factory=set)
 
     def environment(self, padding_sz: int) -> dict[str, str]:
         """
@@ -155,8 +173,16 @@ def runner_command(runner_root: Path, model: str, lcg: bool) -> list[str]:
     """
     mzn = FZN_MODEL_DIR / f"{model}.mzn"  # always the model of the current checkout, so the two commits solve it
     if mzn.exists():
-        return [sys.executable, str(runner_root / FZN_RUNNER), "--child", str(mzn), *(["--lcg"] if lcg else [])]
-    return [sys.executable, str(runner_root / PYTHON_RUNNER), "--child", model]
+        runner = runner_root / FZN_RUNNER
+        command = [sys.executable, str(runner), "--child", str(mzn), *(["--lcg"] if lcg else [])]
+    else:
+        runner = runner_root / PYTHON_RUNNER
+        command = [sys.executable, str(runner), "--child", model]
+    # the runners of an older commit (--own-runners) can lack the option: run_once then warns that the time can
+    # include the JIT
+    if WARM_UP_OPTION in runner.read_text():
+        command.append(WARM_UP_OPTION)
+    return command
 
 
 def counters_of(result: dict[str, Any]) -> dict[str, int]:
@@ -215,6 +241,16 @@ def run_once(side: Side, model: str, padding_sz: int, timeout: float, lcg: bool)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError) as error:
         raise RuntimeError(f"{model} on {side.label} ({side.ref}) printed no statistics: {error}") from error
+    # the FlatZinc runner gives the events of the JIT beside its statistics, the Python runner among them
+    jit_lock_nb = result.get(JIT_LOCK_KEY)
+    if jit_lock_nb is None:
+        side.unguarded_models.add(model)
+    elif jit_lock_nb > 0:
+        raise RuntimeError(
+            f"{model} on {side.label} ({side.ref}): the timed solve had {jit_lock_nb} events of the Numba JIT (loads or "
+            "compilations), so its time is not the time of the search. The search of the warm-up solve and of the "
+            "timed solve must be the same: is it random, or does it depend on the clock?"
+        )
     solve_ms = float(result.get("statistics", result)[STATS_LBL_SOLVER_ELAPSED_TIME])
     return solve_ms, wall_ms, counters_of(result)
 
@@ -489,6 +525,12 @@ def main() -> None:
                     side.counters.setdefault(model, []).append(counters)
             console.print(f"  run {run + 1}/{args.runs} done ({'A first' if order == 0 else 'B first'})")
         summaries = report(console, a, b, models, controls)
+        for side in sides:
+            if side.unguarded_models:
+                console.print(
+                    f"[yellow]The runners of {side.label} ({side.ref}) do not count the events of the JIT: the solve "
+                    f"times of {', '.join(sorted(side.unguarded_models))} can include loads or compilations.[/yellow]"
+                )
         if args.json:
             raw = {
                 side.label: {"ref": side.ref, "commit": side.commit, "times": side.times, "counters": side.counters}

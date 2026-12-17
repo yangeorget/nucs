@@ -30,7 +30,8 @@ The script prevents these errors, which each gave wrong results in an earlier co
 - It gives -i to each arm: without it, CP-SAT reports nothing when it reaches the cap.
 - It gets the kind of each instance (sat, min, max) from MiniZinc, not from the text of the model.
 - It stops when the fzn-nucs that MiniZinc runs does not import NuCS from this checkout, and it warms the Numba
-  cache of this checkout before the first run.
+  cache of this checkout before the first run (scripts/warm_cache.py). It notes each run that adds a function to the
+  cache: the wall time of that run includes a compilation, which a warm cache would not have.
 - It ignores the objective of a run that found no solution: Choco prints the bound of the objective variable.
 - It writes each run to the CSV with its arm and its flags, at once, so no result comes from an unlabelled log line.
   The name of the CSV has the NuCS commit and the cap. The same command continues a round after a crash: it skips
@@ -290,6 +291,7 @@ def run_one(
     command += ["--output-mode", "json", "--output-objective", *arm.flags, str(instance.model)]
     if instance.data is not None:
         command.append(str(instance.data))
+    compiled_before = compiled_nb()
     start = time.monotonic()
     notes = []
     # a new session, so that kill_tree never reaches this script
@@ -318,6 +320,11 @@ def run_one(
         status = STATUS_ERROR
     if wall_s > time_limit_s + OVER_CAP_MARGIN_S:
         notes.append("wall over the cap: sleep or long flattening")
+    compiled = compiled_nb() - compiled_before
+    if compiled > 0:
+        notes.append(
+            f"compiled {compiled} functions: the wall time includes the JIT, warm_cache.py does not cover them"
+        )
     if not statistics and status != STATUS_KILLED:
         notes.append("no statistics")
     if status == STATUS_ERROR and errors:  # an UNKNOWN can have warnings of the flattening on stderr
@@ -336,6 +343,17 @@ def run_one(
         "note": "; ".join(notes),
     }
     return row, statistics
+
+
+def compiled_nb() -> int:
+    """
+    Returns the number of the compiled functions in the Numba cache of this checkout: Numba writes one .nbc file for
+    each function and signature that it compiles.
+
+    :return: the number of the compiled functions
+    :rtype: int
+    """
+    return sum(1 for _ in NUMBA_CACHE_DIR.rglob("*.nbc"))
 
 
 def kill_tree(pid: int) -> None:
