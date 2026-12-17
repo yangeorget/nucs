@@ -17,8 +17,10 @@ NUCS provides the following functions for selecting a variable
 .. autofunction:: nucs.heuristics.variable.first_not_instantiated_var_heuristic.first_not_instantiated_var_heuristic
 .. autofunction:: nucs.heuristics.variable.greatest_domain_var_heuristic.greatest_domain_var_heuristic
 .. autofunction:: nucs.heuristics.variable.largest_maximal_value_var_heuristic.largest_maximal_value_var_heuristic
+.. autofunction:: nucs.heuristics.variable.max_degree_var_heuristic.max_degree_var_heuristic
 .. autofunction:: nucs.heuristics.variable.max_regret_var_heuristic.max_regret_var_heuristic
 .. autofunction:: nucs.heuristics.variable.min_earliest_start_var_heuristic.min_earliest_start_var_heuristic
+.. autofunction:: nucs.heuristics.variable.smallest_domain_max_degree_var_heuristic.smallest_domain_max_degree_var_heuristic
 .. autofunction:: nucs.heuristics.variable.smallest_domain_var_heuristic.smallest_domain_var_heuristic
 .. autofunction:: nucs.heuristics.variable.smallest_minimal_value_var_heuristic.smallest_minimal_value_var_heuristic
 

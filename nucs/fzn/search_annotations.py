@@ -33,8 +33,10 @@ from nucs.heuristics.heuristics import (
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_GREATEST_DOMAIN,
     VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
+    VAR_HEURISTIC_MAX_DEGREE,
     VAR_HEURISTIC_MAX_REGRET,
     VAR_HEURISTIC_SMALLEST_DOMAIN,
+    VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
     VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
 )
 from nucs.solvers.restart_policies import (
@@ -50,7 +52,7 @@ from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 logger = logging.getLogger(__name__)
 
 # FlatZinc variable-selection annotations mapped to NuCS variable heuristics; unlisted ones
-# (occurrence, most_constrained, ...) fall back to the default, with a warning -- silently
+# (impact, Gecode's afc_size_max, ...) fall back to the default, with a warning -- silently
 # solving a different search than the model asked for reads as slowness rather than as a missing feature.
 _VAR_HEURISTICS = {
     "input_order": VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
@@ -60,6 +62,8 @@ _VAR_HEURISTICS = {
     "max_regret": VAR_HEURISTIC_MAX_REGRET,
     "smallest": VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
     "largest": VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
+    "occurrence": VAR_HEURISTIC_MAX_DEGREE,
+    "most_constrained": VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
 }
 # FlatZinc value-selection annotations mapped to NuCS domain heuristics; likewise for the unlisted ones
 # (indomain_interval, outdomain_min, ...).

@@ -37,7 +37,9 @@ from nucs.heuristics.heuristics import (
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
+    VAR_HEURISTIC_MAX_DEGREE,
     VAR_HEURISTIC_SMALLEST_DOMAIN,
+    VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
     VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
 )
 from nucs.solvers.restart_policies import (
@@ -80,6 +82,40 @@ class TestSearchAnnotations:
         covered = [v for search in result for v in (search.decision_variables or [])]
         assert sorted(covered) == list(range(model.problem.domain_nb))  # every variable is branched
 
+    @pytest.mark.parametrize(
+        "selector,var_heuristic",
+        [("occurrence", VAR_HEURISTIC_MAX_DEGREE), ("most_constrained", VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE)],
+    )
+    def test_build_model_search_heuristics_maps_degree_selectors(
+        self, selector: str, var_heuristic: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        model = build_model(
+            parse(f"var 0..3: x;\nsolve :: int_search([x], {selector}, indomain_min, complete) satisfy;")
+        )
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            result = search_heuristics(model)
+        assert result[0].var_heuristic == var_heuristic
+        assert caplog.text == ""
+
+    @pytest.mark.parametrize(
+        "selector,solution",
+        [
+            # y is in two constraints, x and z in one: occurrence and most_constrained (a tie on the size) branch on y
+            # first; input_order and first_fail branch on x first
+            ("occurrence", ("x = 0;", "y = 1;", "z = 0;")),
+            ("most_constrained", ("x = 0;", "y = 1;", "z = 0;")),
+            ("input_order", ("x = 1;", "y = 0;", "z = 1;")),
+            ("first_fail", ("x = 1;", "y = 0;", "z = 1;")),
+        ],
+    )
+    def test_solve_fzn_degree_selectors(self, selector: str, solution: tuple[str, ...]) -> None:
+        out = solve_fzn(
+            "var 0..1: x :: output_var;\nvar 0..1: y :: output_var;\nvar 0..1: z :: output_var;\n"
+            "constraint int_ne(y, x);\nconstraint int_ne(y, z);\n"
+            f"solve :: int_search([x, y, z], {selector}, indomain_max, complete) satisfy;"
+        )
+        assert all(line in out for line in solution), out
+
     def test_build_model_search_heuristics_default_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nsolve satisfy;"))
         assert search_heuristics(model) is SEARCHES_DEFAULT
@@ -87,19 +123,19 @@ class TestSearchAnnotations:
     def test_build_model_search_heuristics_unknown_selectors_fall_back(self, caplog: pytest.LogCaptureFixture) -> None:
         """A selector NuCS does not implement is replaced, and says so.
 
-        The substitution is invisible in the solution stream -- a model annotated occurrence solved as
+        The substitution is invisible in the solution stream -- a model annotated afc_size_max solved as
         input_order looks like NuCS being slow rather than NuCS solving a different search -- so the
         warning is the only thing standing between that and a wrong benchmark conclusion.
         """
         model = build_model(
-            parse("var 0..3: x;\nsolve :: int_search([x], occurrence, outdomain_min, complete) satisfy;")
+            parse("var 0..3: x;\nsolve :: int_search([x], afc_size_max, outdomain_min, complete) satisfy;")
         )
         with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
             result = search_heuristics(model)
         assert result
-        assert result[0].var_heuristic == VAR_HEURISTIC_FIRST_NOT_INSTANTIATED  # 'occurrence' has no NuCS equivalent
+        assert result[0].var_heuristic == VAR_HEURISTIC_FIRST_NOT_INSTANTIATED  # Gecode's afc_size_max is not in NuCS
         assert result[0].dom_heuristic == DOM_HEURISTIC_MIN_VALUE
-        assert "occurrence" in caplog.text and "input_order" in caplog.text
+        assert "afc_size_max" in caplog.text and "input_order" in caplog.text
         assert "outdomain_min" in caplog.text and "indomain_min" in caplog.text
 
     @pytest.mark.parametrize(
@@ -136,11 +172,11 @@ class TestSearchAnnotations:
 
     def test_free_search_heuristics(self, caplog: pytest.LogCaptureFixture) -> None:
         # the annotated variables first (y, x), then the rest (z), all with dom/wdeg; the selectors are ignored,
-        # so an unsupported one (occurrence) raises no warning
+        # so an unsupported one (afc_size_max) raises no warning
         model = build_model(
             parse(
                 "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
-                "solve :: seq_search([int_search([y], occurrence, indomain_max, complete),"
+                "solve :: seq_search([int_search([y], afc_size_max, indomain_max, complete),"
                 " int_search([x, y], input_order, indomain_min, complete)]) satisfy;"
             )
         )
