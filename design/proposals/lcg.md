@@ -1040,6 +1040,17 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
   of `i`, and the bounds of `i` come from the elements that cannot equal `z`. The explanation: the bounds of `i`, and
   the bounds of the elements that the inference used. There is no dedicated paper; write the explanation from the
   decomposition of `element` into implications (`i = k -> z = a[k]`), and check it with the brute-force test.
+- **`ARG_MAX` / `ARG_MIN`**, `i` is the first index of the maximum of the `x_j` (`explain_arg_extremum`, in
+  `arg_max_propagator.py`; `ARG_MIN` is `ARG_MAX` through the negation of the values). Let `first` be the first `x_j`
+  with the largest minimum. A position `k` is not a candidate because of `[x_first >= t]` and `[x_k <= t - 1]`, or
+  `[x_k <= t]` when `first` comes before `k`, with the smallest `t` that excludes all the positions of the
+  explanation: the literals on the `x_k` are then as weak as possible. The explanation of `[i >= v]` is the lower
+  bound of `i` that the call read and the positions from it to `v`; `[i <= v]` is symmetric. A cap `[x_j <= w]`, for
+  an `x_j` out of the candidates `lo` to `hi`, is explained by the bounds of `i` (as above) and `[x_k <= w]`, or
+  `[x_k <= w + 1]` when `j` comes before `k`, for each candidate `k`. For a fixed `i`, `[x_i >= w]` is explained by
+  `i` and `[x_first >= w]`, or `[x_first >= w - 1]` when `first` comes before `i`. A failure is always a box with no
+  candidate: a cap never empties a domain. The propagator is one pass, so each rule uses only the bounds that the call
+  read.
 - **`REGULAR`**: the propagator works on a layered graph of the automaton, which is an MDD. The explanation of MDD
   propagators is in [gange-mdd]. The exact explanation follows the paths that the bounds cut. Start with the fallback, and measure nonogram. If the fallback is too
   weak, compare an exact explanation with a decomposition of `regular` into clauses at model build. Step 15 writes

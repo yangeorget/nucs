@@ -8,6 +8,23 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **Native `arg_max` and `arg_min` propagators, `ALG_ARG_MAX` and `ALG_ARG_MIN`, and their FlatZinc builtins.** The
+  variables are the x_i, then the index; the parameter is the index of x_0. The index is the first maximum (or minimum)
+  of the x_i, as in MiniZinc. The propagators are bounds consistent, and give `LcgSolver` explanations of 1.3 to 3.1
+  literals on average on random boxes of up to 6 variables, where the naive explanation has 2 literals for each
+  variable. `fzn-nucs` used the decomposition of the standard library, with a weighted copy of each element and one
+  reified comparison for each element. The library of NuCS now keeps `arg_max` and `arg_min` native, on integers and on
+  booleans (`nucs_maximum_arg_int`, `nucs_minimum_arg_int`), and gives the first index of the index set to the
+  propagator, as for `bin_packing_load`. Gecode, CP-SAT, Choco and Chuffed all have this global. On `tower` (MiniZinc
+  Challenge 2020, 2022 and 2025), the FlatZinc has 40% fewer constraints and 30% fewer variables. On 4 instances, with a
+  warm cache: in 60 s, the search of the model does 2.6 to 3.2 times more nodes per second, and finds a better objective
+  on 3 of them (`tower_050_050_10_050-03`: 45 and optimal in 41 s, before 37). With `-f`, the time to the proved optimum
+  goes from 0.45 s to 0.19 s, 0.51 s to 0.40 s, 5.95 s to 1.71 s and 5.99 s to 1.44 s (median of 5 runs). The propagator
+  and its explanation both contribute: with the naive explanation, the same 4 instances take 0.43 s, 0.47 s, 1.91 s and
+  2.86 s.
+
 ### Fixed
 
 - **Each `minizinc --solver nucs` compile that included `globals.mzn` printed a warning about `strictly_decreasing`:**

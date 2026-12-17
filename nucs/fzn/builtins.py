@@ -28,6 +28,8 @@ from nucs.propagators.propagators import (
     ALG_ADD_C_EQ,
     ALG_ALLDIFFERENT,
     ALG_AND_EQ,
+    ALG_ARG_MAX,
+    ALG_ARG_MIN,
     ALG_BIN_PACKING_LOAD,
     ALG_CIRCUIT_CHAINS,
     ALG_COUNT_EQ,
@@ -864,6 +866,24 @@ def _array_int_minimum(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_MIN_EQ, model.var_list_of(args[1]) + [model.var_index_of(args[0])])
 
 
+def _maximum_arg(model: "FznModel", args: list[Term]) -> None:
+    """
+    Handles ``nucs_maximum_arg_int(xs, offset, idx)``: idx is the index of the first maximum of xs, where offset is
+    the index of xs[1] in the model.
+    """
+    variables = model.var_list_of(args[0]) + [model.var_index_of(args[2])]
+    model.problem.add_propagator(ALG_ARG_MAX, variables, [model.const_of(args[1])])
+
+
+def _minimum_arg(model: "FznModel", args: list[Term]) -> None:
+    """
+    Handles ``nucs_minimum_arg_int(xs, offset, idx)``: idx is the index of the first minimum of xs, where offset is
+    the index of xs[1] in the model.
+    """
+    variables = model.var_list_of(args[0]) + [model.var_index_of(args[2])]
+    model.problem.add_propagator(ALG_ARG_MIN, variables, [model.const_of(args[1])])
+
+
 def _count_eq(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``count_eq(x, y, c)`` as the number of x_i equal to y is c.
@@ -1481,6 +1501,8 @@ BUILTINS: dict[str, Handler] = {
     "nucs_disjunctive": _disjunctive,
     "fzn_all_different_int": _all_different,
     "nucs_bin_packing_load": _bin_packing_load,
+    "nucs_maximum_arg_int": _maximum_arg,
+    "nucs_minimum_arg_int": _minimum_arg,
     "fzn_count_eq": _count_eq,
     "fzn_count_geq": _count_geq,
     "fzn_count_leq": _count_leq,

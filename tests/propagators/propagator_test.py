@@ -279,6 +279,45 @@ class PropagatorTest:
                 f"not idempotent: {bounds} {parameters} -> {fixpoint.tolist()} -> {domains.tolist()}"
             )
 
+    def assert_bounds_consistent_against_brute_force(
+        self,
+        compute_domains_fct: Callable,
+        bounds: list[tuple[int, int]],
+        parameters: list[int],
+        is_solution: Callable[[tuple[int, ...]], bool],
+    ) -> None:
+        """
+        Holds one call of a propagator, from a fresh state block, to bounds consistency: the call fails only when the
+        box has no solution, and each bound that it leaves is the value of a solution. Use it only for a propagator
+        that tells that it is bounds consistent: the others can leave a bound with no support.
+
+        :param compute_domains_fct: the compute_domains function under test
+        :type compute_domains_fct: Callable
+        :param bounds: the domains, small enough to enumerate
+        :type bounds: list[tuple[int, int]]
+        :param parameters: the propagator parameters
+        :type parameters: list[int]
+        :param is_solution: whether a point of the box satisfies the constraint
+        :type is_solution: Callable[[tuple[int, ...]], bool]
+        """
+        solutions = [
+            point for point in itertools.product(*[range(lo, hi + 1) for lo, hi in bounds]) if is_solution(point)
+        ]
+        domains = np.array(bounds, dtype=np.int32)
+        trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
+        state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
+        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        status = self._call(compute_domains_fct, domains, np.array(parameters, dtype=np.int32), state, report_idx)
+        if not solutions:
+            assert status == PROP_INCONSISTENCY, f"no solution but no failure: {bounds} {parameters}"
+            return
+        assert status != PROP_INCONSISTENCY, f"declared inconsistent with a solution: {bounds} {parameters}"
+        for i in range(len(bounds)):
+            values = [solution[i] for solution in solutions]
+            assert domains[i].tolist() == [min(values), max(values)], (
+                f"x[{i}] is not bounds consistent: {bounds} {parameters} -> {domains.tolist()}"
+            )
+
     def _assert_explanations_on_a_sub_box(
         self,
         compute_domains_fct: Callable,
