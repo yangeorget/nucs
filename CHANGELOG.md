@@ -30,6 +30,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   search of the model, last-conflict and the restart policy of `search_options`), and gives the same counters as
   `fzn-nucs --lcg` on the same FlatZinc. The Python models of `ab_benchmark.py`, the default control included, ignore
   `--lcg`.
+- **The FlatZinc variable selectors `occurrence` and `most_constrained`, and the variable heuristics
+  `VAR_HEURISTIC_MAX_DEGREE` and `VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE`.** `fzn-nucs` did not know the two
+  selectors: it branched as `input_order` and wrote a warning. `occurrence` now chooses the variable with the largest
+  degree, and `most_constrained` the variable with the smallest domain, then the largest degree. The degree of a
+  variable is the number of the propagators that watch it and are not entailed, so it decreases during the search.
+  Gecode reads the two selectors in the same way. No model of the MiniZinc Challenge (2008 to 2026) branches with them:
+  `opt-cryptanalysis` declares a `most_constrained` search, but its solve item uses another one.
 
 ### Fixed
 

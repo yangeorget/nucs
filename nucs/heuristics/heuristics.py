@@ -28,8 +28,10 @@ from nucs.heuristics.variable.dom_wdeg_var_heuristic import dom_wdeg_var_heurist
 from nucs.heuristics.variable.first_not_instantiated_var_heuristic import first_not_instantiated_var_heuristic
 from nucs.heuristics.variable.greatest_domain_var_heuristic import greatest_domain_var_heuristic
 from nucs.heuristics.variable.largest_maximal_value_var_heuristic import largest_maximal_value_var_heuristic
+from nucs.heuristics.variable.max_degree_var_heuristic import max_degree_var_heuristic
 from nucs.heuristics.variable.max_regret_var_heuristic import max_regret_var_heuristic
 from nucs.heuristics.variable.min_earliest_start_var_heuristic import min_earliest_start_var_heuristic
+from nucs.heuristics.variable.smallest_domain_max_degree_var_heuristic import smallest_domain_max_degree_var_heuristic
 from nucs.heuristics.variable.smallest_domain_var_heuristic import smallest_domain_var_heuristic
 from nucs.heuristics.variable.smallest_minimal_value_var_heuristic import smallest_minimal_value_var_heuristic
 
@@ -59,8 +61,8 @@ SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
 # A variable heuristic sees the constraint network as well as the domains -- which propagators are entailed, the
 # variables of each propagator, the propagators that watch each variable (the trigger table, see watchers) --, the
 # failure weight of each propagator, and the activity of each variable, which only the conflicts of LcgSolver raise.
-# Most heuristics read only the domains; the dom/wdeg heuristic reads the network and the weights, and the activity
-# heuristic reads the activities.
+# Most heuristics read only the domains; the degree heuristics read the network, the dom/wdeg heuristic reads the
+# network and the weights, and the activity heuristic reads the activities.
 SIGN_VAR_HEURISTIC = int64(
     uint32[::1],  # decision_variables
     int32[:, ::1],  # domains
@@ -145,9 +147,11 @@ VAR_HEURISTIC_DOM_WDEG = register_var_heuristic(dom_wdeg_var_heuristic)
 VAR_HEURISTIC_FIRST_NOT_INSTANTIATED = register_var_heuristic(first_not_instantiated_var_heuristic)
 VAR_HEURISTIC_GREATEST_DOMAIN = register_var_heuristic(greatest_domain_var_heuristic)
 VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE = register_var_heuristic(largest_maximal_value_var_heuristic)
+VAR_HEURISTIC_MAX_DEGREE = register_var_heuristic(max_degree_var_heuristic)
 VAR_HEURISTIC_MAX_REGRET = register_var_heuristic(max_regret_var_heuristic)
 VAR_HEURISTIC_MIN_EARLIEST_START = register_var_heuristic(min_earliest_start_var_heuristic)
 VAR_HEURISTIC_SMALLEST_DOMAIN = register_var_heuristic(smallest_domain_var_heuristic)
+VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE = register_var_heuristic(smallest_domain_max_degree_var_heuristic)
 VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE = register_var_heuristic(smallest_minimal_value_var_heuristic)
 
 DOM_HEURISTIC_MAX_VALUE = register_dom_heuristic(max_value_dom_heuristic)

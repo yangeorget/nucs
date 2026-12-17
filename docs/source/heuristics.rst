@@ -82,6 +82,15 @@ With :code:`weight_decay` below 1, the recent failures count more than the old o
 
    solver = BacktrackSolver(problem, searches=[Search(var_heuristic=VAR_HEURISTIC_DOM_WDEG)], weight_decay=0.95)
 
+Degree search
+#############
+
+The degree of a variable is the number of the propagators that watch it and are not entailed. Thus it decreases
+during the search. :code:`VAR_HEURISTIC_MAX_DEGREE` chooses the variable with the largest degree: the FlatZinc
+selector :code:`occurrence` uses it. :code:`VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE` chooses the variable with the
+smallest domain, and on a tie the one with the largest degree: the FlatZinc selector :code:`most_constrained` uses it.
+Gecode reads the two selectors in the same way.
+
 
 Restarts and last-conflict
 ##########################
