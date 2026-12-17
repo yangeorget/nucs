@@ -1,0 +1,99 @@
+###############################################################################
+# __   _            _____    _____
+# | \ | |          / ____|  / ____|
+# |  \| |  _   _  | |      | (___
+# | . ` | | | | | | |       \___ \
+# | |\  | | |_| | | |____   ____) |
+# |_| \_|  \__,_|  \_____| |_____/
+#
+# Fast constraint solving in Python  - https://github.com/yangeorget/nucs
+#
+# Copyright 2024-2026 - Yan Georget
+###############################################################################
+import io
+import sys
+from pathlib import Path
+
+import pytest
+
+from nucs.fzn.model import build_model
+from nucs.fzn.parser import parse
+from nucs.fzn.runner import run
+from nucs.numba_helper import NUMBA_DISABLE_JIT
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
+from jit_activity import watch_jit
+from warm_cache import warm
+
+
+def mycielski_edges(vertex_nb: int) -> list[tuple[int, int]]:
+    """
+    Returns the edges of the Mycielski graph with vertex_nb vertices (2, 5, 11, 23, ...), built from an edge.
+
+    :param vertex_nb: the number of vertices
+    :type vertex_nb: int
+
+    :return: the edges
+    :rtype: list[tuple[int, int]]
+    """
+    n, edges = 2, [(0, 1)]
+    while n < vertex_nb:
+        # a copy n + i of each vertex i, joined to the neighbors of i, and a vertex 2n joined to each copy
+        edges = edges + [(u, n + v) for u, v in edges] + [(n + u, v) for u, v in edges]
+        edges += [(n + i, 2 * n) for i in range(n)]
+        n = 2 * n + 1
+    assert n == vertex_nb
+    return edges
+
+
+# a coloring of the Mycielski graph M5 (23 vertices, chromatic number 5) that minimizes the largest color: an
+# optimization with other constraints than those of warm(), whose proof takes enough failures for the restarts of the
+# free search, which apply the bound at the root from Python (_tighten_root)
+MYCIELSKI_VERTEX_NB = 23
+COLORING_FZN = "\n".join(
+    [
+        *(f"var 1..{MYCIELSKI_VERTEX_NB}: c{v} :: output_var;" for v in range(MYCIELSKI_VERTEX_NB)),
+        f"var 1..{MYCIELSKI_VERTEX_NB}: m :: output_var;",
+        *(f"constraint int_ne(c{u}, c{v});" for u, v in mycielski_edges(MYCIELSKI_VERTEX_NB)),
+        f"constraint array_int_maximum(m, [{', '.join(f'c{v}' for v in range(MYCIELSKI_VERTEX_NB))}]);",
+        "solve minimize m;",
+    ]
+)
+# a 3 x 3 magic square: a satisfaction with an all_different and linear sums
+MAGIC_SQUARE_FZN = "\n".join(
+    [
+        "array [1..9] of var 1..9: s :: output_array([1..9]);",
+        "constraint fzn_all_different_int(s);",
+        *(f"constraint int_lin_eq([1, 1, 1], [s[{a}], s[{b}], s[{c}]], 15);" for a, b, c in [
+            (1, 2, 3), (4, 5, 6), (7, 8, 9), (1, 4, 7), (2, 5, 8), (3, 6, 9), (1, 5, 9), (3, 5, 7)
+        ]),
+        "solve satisfy;",
+    ]
+)  # fmt: skip
+
+
+class TestWarmCache:
+    @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="without the JIT, there is nothing to warm")
+    def test_fzn_runs_after_warm_up_need_no_jit(self) -> None:
+        # warm() loads all that it compiles into this process: a later fzn-nucs run that loads a function from the cache
+        # or compiles one reaches a function that warm() does not compile, and compiles it in its timed solve on a new
+        # cache (27 LcgSolver functions did so when warm() solved only with a BacktrackSolver)
+        warm()
+        with watch_jit() as activity:
+            for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN):
+                for all_solutions, free_search, lcg in [
+                    (False, False, None),
+                    (True, False, None),
+                    (False, False, True),
+                    (False, True, None),
+                ]:
+                    run(
+                        build_model(parse(fzn)),
+                        io.StringIO(),
+                        all_solutions=all_solutions,
+                        statistics=True,
+                        free_search=free_search,
+                        lcg=lcg,
+                        time_limit_ms=1000,
+                    )
+        assert activity.lock_nb == 0, f"{activity.lock_nb} events of the JIT, {activity.compile_nb} compilations"

@@ -17,8 +17,12 @@ Usage:
     NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py
     NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --json logs/run.json
     NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --only queens_10 --only golomb_10
+    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --warm-up --only queens_12
 
-The first run may include JIT compilation time; subsequent runs use the cache.
+The time is that of the search only. In a new process, the first solve also loads the search loop from the Numba
+cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT (see
+jit_activity.py). With --warm-up, each model is solved once before the timed solve, in the same process, so that the
+time has no JIT work; ab_benchmark.py always uses it.
 
 Each model runs in its own child process. That is what makes the peak-RSS column meaningful: the OS
 high-water mark is monotone within a process, so measuring it per model requires a fresh one. It also
@@ -36,6 +40,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+from jit_activity import JitActivity, watch_jit
 from rich.console import Console
 from rich.table import Table
 
@@ -73,8 +78,8 @@ from nucs.statistics import (
     STATS_LBL_SOLVER_ELAPSED_TIME,
 )
 
-# name, statistics, domain_nb, choice-point bytes
-BenchmarkResult = tuple[str, dict[str, int], int, int]
+# name, statistics, domain_nb, choice-point bytes, events of the JIT during the search
+BenchmarkResult = tuple[str, dict[str, int], int, int, dict[str, int]]
 
 STATS_LBL_DOMAIN_NB = "DOMAIN_NB"
 STATS_LBL_PEAK_RSS_KB = "PEAK_RSS_KB"
@@ -117,28 +122,38 @@ def _choicepoint_bytes(solver: BacktrackSolver) -> int:
     )
 
 
-def _result(name: str, solver: BacktrackSolver) -> BenchmarkResult:
-    return name, solver.get_statistics_as_dictionary(), solver.problem.domain_nb, _choicepoint_bytes(solver)
+def _result(name: str, solver: BacktrackSolver, activity: JitActivity) -> BenchmarkResult:
+    return (
+        name,
+        solver.get_statistics_as_dictionary(),
+        solver.problem.domain_nb,
+        _choicepoint_bytes(solver),
+        activity.as_dict(),
+    )
 
 
 def solve_all(name: str, solver: BacktrackSolver) -> BenchmarkResult:
-    solver.solve_all()
-    return _result(name, solver)
+    with watch_jit() as activity:
+        solver.solve_all()
+    return _result(name, solver, activity)
 
 
 def first_solution(name: str, solver: BacktrackSolver) -> BenchmarkResult:
-    next(solver.solve(), None)
-    return _result(name, solver)
+    with watch_jit() as activity:
+        next(solver.solve(), None)
+    return _result(name, solver, activity)
 
 
 def minimize(name: str, solver: BacktrackSolver, variable: int) -> BenchmarkResult:
-    solver.find_best(variable, DOMAIN_MIN, OPTIM_PRUNE)
-    return _result(name, solver)
+    with watch_jit() as activity:
+        solver.find_best(variable, DOMAIN_MIN, OPTIM_PRUNE)
+    return _result(name, solver, activity)
 
 
 def maximize(name: str, solver: BacktrackSolver, variable: int) -> BenchmarkResult:
-    solver.find_best(variable, DOMAIN_MAX)
-    return _result(name, solver)
+    with watch_jit() as activity:
+        solver.find_best(variable, DOMAIN_MAX)
+    return _result(name, solver, activity)
 
 
 def _benchmarks() -> dict[str, Callable[[], BenchmarkResult]]:
@@ -397,18 +412,23 @@ def _benchmarks() -> dict[str, Callable[[], BenchmarkResult]]:
     }
 
 
-def _run_one(key: str) -> dict[str, Any]:
+def _run_one(key: str, warm_up: bool = False) -> dict[str, Any]:
     """
     Runs one benchmark in the current process and returns its statistics.
 
     :param key: the name of the benchmark function
     :type key: str
+    :param warm_up: whether to run the benchmark once before, and to discard that run: the search is deterministic, so
+        the timed run then calls only jitted functions that are already loaded
+    :type warm_up: bool
 
-    :return: the statistics, augmented with the domain nb and the peak RSS of the process
+    :return: the statistics, augmented with the domain nb, the peak RSS of the process and the events of the JIT
     :rtype: Dict[str, Any]
     """
-    name, statistics, domain_nb, choicepoint_bytes = _benchmarks()[key]()
-    result: dict[str, Any] = {"name": name, **statistics}
+    if warm_up:
+        _benchmarks()[key]()
+    name, statistics, domain_nb, choicepoint_bytes, jit = _benchmarks()[key]()
+    result: dict[str, Any] = {"name": name, **statistics, **jit}
     result[STATS_LBL_DOMAIN_NB] = domain_nb
     result[STATS_LBL_CHOICEPOINT_BYTES] = choicepoint_bytes
     # ru_maxrss is bytes on macOS and kibibytes on Linux
@@ -417,18 +437,20 @@ def _run_one(key: str) -> dict[str, Any]:
     return result
 
 
-def _run_isolated(key: str) -> dict[str, Any]:
+def _run_isolated(key: str, warm_up: bool) -> dict[str, Any]:
     """
     Runs one benchmark in a child process, so its peak RSS is its own rather than the whole run's.
 
     :param key: the name of the benchmark function
     :type key: str
+    :param warm_up: whether the child runs the benchmark once before the timed run
+    :type warm_up: bool
 
     :return: the statistics reported by the child
     :rtype: Dict[str, Any]
     """
     completed = subprocess.run(
-        [sys.executable, os.path.abspath(__file__), "--child", key],
+        [sys.executable, os.path.abspath(__file__), "--child", key, *(["--warm-up"] if warm_up else [])],
         capture_output=True,
         text=True,
         check=True,
@@ -477,7 +499,7 @@ def _report(console: Console, results: list[dict[str, Any]]) -> None:
             statistics["name"],
             _int(statistics[STATS_LBL_DOMAIN_NB]),
             _int(statistics[STATS_LBL_SOLUTION_NB]),
-            _int(milliseconds),
+            _int(milliseconds) + (" [yellow]JIT[/yellow]" if statistics.get("jit_lock_nb", 0) > 0 else ""),
             f"{statistics[STATS_LBL_CHOICEPOINT_BYTES] / (1024 * 1024):.1f}",
             "-" if peak_rss is None else f"{peak_rss / 1024:.0f}",
             _int(backtracks),
@@ -500,7 +522,8 @@ def _report(console: Console, results: list[dict[str, Any]]) -> None:
         "prop/BC  = propagator filter calls per bound consistency computation\n"
         "useless% = filter calls that changed nothing\n"
         "incons%  = filter calls that detected an inconsistency\n"
-        "entail%  = filter calls that detected entailment"
+        "entail%  = filter calls that detected entailment\n"
+        "JIT      = the time includes loads from the Numba cache or compilations: --warm-up removes them"
         "[/dim]\n"
     )
 
@@ -511,9 +534,14 @@ def main() -> None:
     parser.add_argument("--only", action="append", default=[], help="run only these benchmarks, repeatable")
     parser.add_argument("--in-process", action="store_true", help="skip the per-model subprocess, and the RSS column")
     parser.add_argument("--json", help="also write the raw results to this file")
+    parser.add_argument(
+        "--warm-up",
+        action="store_true",
+        help="run each benchmark once before the timed run, in the same process, so that the time has no JIT work",
+    )
     args = parser.parse_args()
     if args.child:  # a child process: run the one benchmark and report it as JSON on stdout
-        print(json.dumps(_run_one(args.child)))
+        print(json.dumps(_run_one(args.child, args.warm_up)))
         return
     console = Console(width=200)
     keys = args.only or list(_benchmarks())
@@ -521,7 +549,7 @@ def main() -> None:
     console.print("\n[bold]Running NuCS benchmarks…[/bold]\n")
     for key in keys:
         try:
-            statistics = _run_one(key) if args.in_process else _run_isolated(key)
+            statistics = _run_one(key, args.warm_up) if args.in_process else _run_isolated(key, args.warm_up)
             results.append(statistics)
             name = statistics["name"]
             milliseconds = statistics[STATS_LBL_SOLVER_ELAPSED_TIME]

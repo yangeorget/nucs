@@ -18,6 +18,7 @@ Usage:
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
     NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
+    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --warm-up --only gcc_roster
 
 The models in ``datasets/fzn`` exist to cover what the Python examples in ``nucs/examples`` do not.
 Most of NuCS's globals are reachable only through FlatZinc -- ``value_precede_chain``, ``bin_packing_load``,
@@ -33,6 +34,11 @@ enforceable and keeps one model's failure off the rest of the run.
 With ``--lcg``, an ``LcgSolver`` solves each model, with the search of the model and the settings of
 ``fzn-nucs --lcg``. Without it, a ``BacktrackSolver`` solves each model: a change to an explain function, to the
 learned clauses or to the conflict analysis is measured only with ``--lcg``.
+
+The time column is the time of the search only. In a new process, the first solve also loads the search loop from
+the Numba cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT
+(see jit_activity.py). With ``--warm-up``, each child solves its model once before the timed solve, so that the time
+has no JIT work; ab_benchmark.py always uses it.
 """
 
 import argparse
@@ -46,10 +52,12 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jit_activity import JitActivity, watch_jit
 from rich.console import Console
 from rich.table import Table
 
 if TYPE_CHECKING:
+    from nucs.problems.problem import Problem
     from nucs.solvers.tree_search_solver import TreeSearchSolver
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -142,9 +150,13 @@ def library_dir() -> Path:
     raise RuntimeError("minizinc does not list NuCS; run fzn-nucs --register")
 
 
-def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False) -> dict[str, Any]:
+def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bool = False) -> dict[str, Any]:
     """
     Solves one compiled model and returns its statistics, including the per-propagator call counts.
+
+    The time is that of the search only, and the result gives the events of the JIT in it (see jit_activity.py).
+    Without warm_up, the first solve of a process loads the search loop from the Numba cache, or compiles it when the
+    cache is cold, and the time includes that work.
 
     :param fzn: the compiled FlatZinc to solve
     :type fzn: Path
@@ -155,53 +167,20 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False) -> dict[str
     :param lcg: whether an LcgSolver solves the model, with the settings of ``fzn-nucs --lcg``, instead of a
         BacktrackSolver
     :type lcg: bool
+    :param warm_up: whether to solve the model once before, in the same process, and to discard that solve. The search
+        is deterministic, so the timed solve then calls only jitted functions that are already loaded
+    :type warm_up: bool
 
     :return: the model's statistics, its propagator counts by algorithm name, and its arities
     :rtype: Dict[str, Any]
     """
-    from nucs.fzn.model import build_model
-    from nucs.fzn.parser import parse
-    from nucs.fzn.search_annotations import search_heuristics
     from nucs.problems.problem import INFO_ALGORITHM, OFFSETS_VARIABLE
     from nucs.propagators.propagators import get_algorithm_names
-    from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
     from nucs.statistics import STATS_ALG_IDX_FILTER_NB, STATS_ALG_IDX_FILTER_NO_CHANGE_NB, STATS_ALG_WIDTH, STATS_MAX
 
-    model = build_model(parse(fzn.read_text()))
-    problem = model.problem
-    objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
-    if lcg:
-        # imported here, and not at the top: the runner of the current checkout also runs older commits for
-        # ab_benchmark.py, and a commit before LcgSolver can still run the models without --lcg
-        from nucs.fzn.search_annotations import search_options
-        from nucs.solvers.lcg.lcg_solver import LcgSolver
-
-        last_conflict, restart_policy, _ = search_options(model, False, None, None, True)
-        solver: TreeSearchSolver = LcgSolver(
-            problem,
-            searches=search_heuristics(model),
-            log_level="ERROR",
-            restart_policy=restart_policy,
-            last_conflict=last_conflict,
-        )
-    else:
-        solver = BacktrackSolver(problem, searches=search_heuristics(model), log_level="ERROR")
-    started = time.perf_counter()
-    if model.solve.kind == "satisfy":
-        if all_solutions:
-            found = sum(1 for _ in solver.solve()) > 0
-        else:
-            found = next(solver.solve(), None) is not None
-    else:
-        from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
-        from nucs.solvers.solver import OPTIM_PRUNE
-
-        bound = DOMAIN_MIN if model.solve.kind == "minimize" else DOMAIN_MAX
-        assert objective is not None
-        found = False
-        for _ in solver.optimize(objective, bound, OPTIM_PRUNE):
-            found = True
-    elapsed = time.perf_counter() - started
+    if warm_up:
+        _search(fzn, all_solutions, lcg)
+    problem, solver, found, elapsed, activity = _search(fzn, all_solutions, lcg)
     names = get_algorithm_names()
     # arity is a property of the posted propagator, not of the algorithm, so the widest one posted is what
     # says whether this model exercises an algorithm at the size where its cost lives
@@ -223,10 +202,73 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False) -> dict[str
         "propagators": int(problem.propagator_nb),
         "statistics": solver.get_statistics_as_dictionary(),
         "calls": calls,
+        **activity.as_dict(),
     }
 
 
-def _run_isolated(mzn: Path, timeout: float, lcg: bool) -> dict[str, Any]:
+def _search(
+    fzn: Path, all_solutions: bool, lcg: bool
+) -> tuple["Problem", "TreeSearchSolver", bool, float, JitActivity]:
+    """
+    Builds the model and its solver, and runs the search, as solve describes.
+
+    :param fzn: the compiled FlatZinc to solve
+    :type fzn: Path
+    :param all_solutions: whether to enumerate every solution
+    :type all_solutions: bool
+    :param lcg: whether an LcgSolver solves the model
+    :type lcg: bool
+
+    :return: the problem, the solver after the search, whether it found a solution, the time of the search in seconds,
+        and the events of the JIT during the search
+    :rtype: tuple[Problem, TreeSearchSolver, bool, float, JitActivity]
+    """
+    from nucs.fzn.model import build_model
+    from nucs.fzn.parser import parse
+    from nucs.fzn.search_annotations import search_heuristics
+    from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+
+    model = build_model(parse(fzn.read_text()))
+    problem = model.problem
+    objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
+    if lcg:
+        # imported here, and not at the top: the runner of the current checkout also runs older commits for
+        # ab_benchmark.py, and a commit before LcgSolver can still run the models without --lcg
+        from nucs.fzn.search_annotations import search_options
+        from nucs.solvers.lcg.lcg_solver import LcgSolver
+
+        last_conflict, restart_policy, _ = search_options(model, False, None, None, True)
+        solver: TreeSearchSolver = LcgSolver(
+            problem,
+            searches=search_heuristics(model),
+            log_level="ERROR",
+            restart_policy=restart_policy,
+            last_conflict=last_conflict,
+        )
+    else:
+        solver = BacktrackSolver(problem, searches=search_heuristics(model), log_level="ERROR")
+    if model.solve.kind != "satisfy":
+        from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+        from nucs.solvers.solver import OPTIM_PRUNE
+
+        bound = DOMAIN_MIN if model.solve.kind == "minimize" else DOMAIN_MAX
+    with watch_jit() as activity:
+        started = time.perf_counter()
+        if model.solve.kind == "satisfy":
+            if all_solutions:
+                found = sum(1 for _ in solver.solve()) > 0
+            else:
+                found = next(solver.solve(), None) is not None
+        else:
+            assert objective is not None
+            found = False
+            for _ in solver.optimize(objective, bound, OPTIM_PRUNE):
+                found = True
+        elapsed = time.perf_counter() - started
+    return problem, solver, found, elapsed, activity
+
+
+def _run_isolated(mzn: Path, timeout: float, lcg: bool, warm_up: bool) -> dict[str, Any]:
     """
     Runs one model in a child process, so that a timeout can be enforced and a crash contained.
 
@@ -236,13 +278,22 @@ def _run_isolated(mzn: Path, timeout: float, lcg: bool) -> dict[str, Any]:
     :type timeout: float
     :param lcg: whether an LcgSolver solves the model
     :type lcg: bool
+    :param warm_up: whether the child solves the model once before the timed solve
+    :type warm_up: bool
 
     :return: the child's result, or a record saying it timed out or failed
     :rtype: Dict[str, Any]
     """
     try:
         completed = subprocess.run(
-            [sys.executable, os.path.abspath(__file__), "--child", str(mzn), *(["--lcg"] if lcg else [])],
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                "--child",
+                str(mzn),
+                *(["--lcg"] if lcg else []),
+                *(["--warm-up"] if warm_up else []),
+            ],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -264,17 +315,22 @@ def _report(console: Console, results: list[tuple[str, dict[str, Any]]]) -> None
         table.add_column(
             column, justify="right" if column in ("vars", "time", "nodes", "calls", "nc", "arity") else "left"
         )
+    jit_models = []
     for name, result in results:
         if result["status"] != "ok":
             table.add_row(name, "-", result["status"], *["-"] * 6)
             continue
+        # a runner of an older commit (ab_benchmark.py --own-runners) does not count the events of the JIT
+        jit = result.get("jit_lock_nb", 0) > 0
+        if jit:
+            jit_models.append(name)
         target = result.get("target")
         entry = result["calls"].get(target) if target else None
         hot = sorted(result["calls"].items(), key=lambda item: -item[1][0])[:1]
         table.add_row(
             name,
             f"{result['variables']:,}",
-            f"{result['elapsed_ms']:,.0f} ms",
+            f"{result['elapsed_ms']:,.0f} ms" + (" [yellow]JIT[/yellow]" if jit else ""),
             f"{result['statistics'].get('ALG_BC_NB', 0):,}",
             target or "-",
             f"{entry[0]:,}" if entry else "[red]0[/red]",
@@ -283,6 +339,11 @@ def _report(console: Console, results: list[tuple[str, dict[str, Any]]]) -> None
             "  ".join(f"{n}={c:,}" for n, (c, _, _) in hot),
         )
     console.print(table)
+    if jit_models:
+        console.print(
+            f"[yellow]JIT: the time of {', '.join(jit_models)} includes loads from the Numba cache or compilations; "
+            "--warm-up removes them[/yellow]"
+        )
 
 
 def _coverage(console: Console, results: list[tuple[str, dict[str, Any]]]) -> None:
@@ -317,11 +378,16 @@ def main() -> None:
     parser.add_argument("--coverage", action="store_true", help="also report which propagators went uncalled")
     parser.add_argument("--json", help="also write the raw results to this file")
     parser.add_argument("--lcg", action="store_true", help="solve with LcgSolver, as fzn-nucs --lcg")
+    parser.add_argument(
+        "--warm-up",
+        action="store_true",
+        help="solve each model once before the timed solve, in the same process, so that the time has no JIT work",
+    )
     args = parser.parse_args()
     if args.child:
         child = Path(args.child)
         every = annotation_of(child, "solve") == "all"
-        print(json.dumps({**solve(compile_model(child), every, args.lcg), "target": target_of(child)}))
+        print(json.dumps({**solve(compile_model(child), every, args.lcg, args.warm_up), "target": target_of(child)}))
         return
     console = Console(width=200)
     models = sorted(MODEL_DIR.glob("*.mzn"))
@@ -330,7 +396,7 @@ def main() -> None:
     results = []
     for mzn in models:
         compile_model(mzn, args.rebuild)
-        results.append((mzn.stem, _run_isolated(mzn, args.timeout, args.lcg)))
+        results.append((mzn.stem, _run_isolated(mzn, args.timeout, args.lcg, args.warm_up)))
     _report(console, results)
     if args.coverage:
         _coverage(console, results)
