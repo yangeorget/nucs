@@ -32,7 +32,7 @@ registered (`fzn-nucs --register`). The `.fzn` is cached beside the `.mzn` and i
 | `gcc_roster` | `GCC` | a shift roster with per-shift cardinality bounds |
 | `nvalue_assign` | `NVALUE` | minimise the number of distinct values in a constrained assignment |
 | `regular_shifts` | `REGULAR` | a rostering pattern automaton over a long horizon |
-| `value_precede_colouring` | `VALUE_PRECEDE` | graph colouring with the value symmetry broken |
+| `value_precede_colouring` | `VALUE_PRECEDE_CHAIN` | graph colouring with the value symmetry broken |
 
 Seven are hot enough to A/B a change against — `count_shifts` (2.9M `count_leq_c` calls at arity 120, with
 2.1M `count_geq_c` beside it), `count_eq_shifts` (2.8M `count_eq_c` calls at arity 120), `gcc_roster` (3.7M `gcc`),
@@ -40,8 +40,10 @@ Seven are hot enough to A/B a change against — `count_shifts` (2.9M `count_leq
 `bin_packing_load` (13k calls at arity 61, where the propagator is most of the runtime because its cost is quadratic
 in that arity).
 
-`value_precede_colouring` is the exception, and it is **coverage only by nature rather than by neglect**.
-`value_precede(s, t)` returns entailment as soon as the earliest position that can hold `s` is ground to
+`value_precede_colouring` is the exception, and it is **coverage only by nature rather than by neglect**. Its
+`value_precede_chain` is one `VALUE_PRECEDE_CHAIN` propagator of arity 50 (since 6f1bd933), with 70 calls, 69 of them
+with no change. Before that commit, it was one `VALUE_PRECEDE` for each consecutive pair, and the rest of this
+paragraph measured that propagator. `value_precede(s, t)` returns entailment as soon as the earliest position that can hold `s` is ground to
 `s`, and entailment is trailed, so any search that grounds variables settles it at shallow depth and it
 stays settled for the whole subtree. Five shapes were tried — fixed prefix, fixed suffix, reversed search
 order, all-solutions enumeration to 945,937 nodes, and barring the chained values from an early window —

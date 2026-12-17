@@ -1,5 +1,7 @@
-% nucs-target: VALUE_PRECEDE
-% COVERAGE ONLY -- this model posts value_precede wide but cannot make it hot, and neither can any other.
+% nucs-target: VALUE_PRECEDE_CHAIN
+% COVERAGE ONLY -- this model posts value_precede_chain wide (arity 50) but cannot make it hot: 70 calls, 69 of them
+% with no change, for 68 choices. Before 6f1bd933, the chain was one value_precede per consecutive pair, and the
+% rest of this paragraph is about that propagator.
 % value_precede(s, t) returns entailment as soon as the earliest position that can hold s is ground to s,
 % and entailment is trailed, so a search that grounds variables settles it at shallow depth and it stays
 % settled for the whole subtree. Measured across five shapes -- fixed prefix, fixed suffix, reversed search
@@ -9,8 +11,8 @@
 % and the cascade runs out of values. So this stays as coverage, and there is nothing here to optimise.
 %
 % Graph colouring on a circulant graph, minimising the number of colours, with the value symmetry broken
-% by value_precede_chain. value_precede_chain_int posts one value_precede propagator per consecutive pair
-% of colours, each over the whole array -- the shape no hand-written example here produces.
+% by value_precede_chain. NuCS posts value_precede_chain_int as one value_precede_chain propagator over the whole
+% array -- the shape no hand-written example here produces.
 include "value_precede_chain.mzn";
 int: n = 50;
 int: k = 8;
