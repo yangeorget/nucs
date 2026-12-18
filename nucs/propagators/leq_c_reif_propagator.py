@@ -107,11 +107,10 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
 @njit(cache=True)
 def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of b <-> x <= y + c, and of b -> x <= y + c, whose inferences are a part of
-    these (design/proposals/lcg.md, 5.1).
+    Explains a literal or a failure of b <-> x <= y + c and of b -> x <= y + c (design/proposals/lcg.md, 5.1).
 
-    When b = 1, the call lowers the maximum of x and raises the minimum of y; when b = 0, it does the opposite, for
-    x >= y + c + 1. Thus the side of a literal of x or y tells the value of b. When b is free, the call fixes b.
+    When b = 1, the call lowers x.max and raises y.min; when b = 0, the opposite, for x >= y + c + 1. So the side of a
+    literal of x or y gives the value of b. When b is free, the call fixes b.
 
     :param domains: the bounds of b, x and y when the call read them
     :type domains: NDArray

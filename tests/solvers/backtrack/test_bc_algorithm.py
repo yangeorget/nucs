@@ -55,13 +55,10 @@ def assert_compiled_without_refcounts(
     consistency_algorithm: Callable, name: str, signature: Any = SIGN_CONSISTENCY_ALG
 ) -> None:
     """
-    Checks that a propagation loop compiled without the reference-counting runtime holds no refcount call, whatever
-    compiled the functions it calls.
+    Checks that a propagation loop compiled without the refcount runtime has no refcount call.
 
-    The compilation is a fresh one, since a dispatcher loaded from the cache has no IR. The queue helpers are
-    first compiled in a refcounted context, with the loop's exact argument types: a helper that is not inlined
-    would carry those refcounts into the loop, which on a warm cache happens whenever an ordinary caller
-    compiled it first -- forcing it here keeps the test independent of the cache's history.
+    The compilation is new (a cached dispatcher has no IR). The queue helpers are first compiled in a refcounted context
+    with the same argument types, so that a non-inlined helper would bring refcounts in, whatever the cache holds.
 
     :param consistency_algorithm: the jitted propagation loop
     :type consistency_algorithm: Callable
@@ -127,10 +124,10 @@ def random_problem_with_copies(
     rng: random.Random,
 ) -> tuple[Problem, list[tuple[int, int]], Callable[[tuple[int, ...]], bool]]:
     """
-    Returns a small problem with one propagator that has a variable more than once.
+    Returns a small problem with one propagator that has a variable more than once: count_eq, linear_eq_c, linear_leq_c,
+    linear_geq_c or alldifferent.
 
-    The propagator is count_eq, linear_eq_c, linear_leq_c, linear_geq_c or alldifferent. The linear ones get zero and
-    negative coefficients too, so that the watchers of the copies of a variable differ.
+    The linear ones also get zero and negative coefficients, so that the copies have different watchers.
 
     :param rng: the source of the problem
     :type rng: random.Random

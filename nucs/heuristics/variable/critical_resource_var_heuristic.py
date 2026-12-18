@@ -33,17 +33,14 @@ def critical_resource_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses a task to branch on for disjunctive (unary resource) scheduling problems such as the job-shop.
+    Chooses a task for disjunctive scheduling problems such as the job-shop.
 
-    Each decision variable is the start time of a task; ``params[v]`` carries ``(resource, duration)`` of that
-    task. Rather than picking a globally smallest domain -- which hops from one resource to another -- this
-    heuristic focuses branching on a single *critical* resource until its tasks are sequenced, mirroring the
-    "keep the critical machine until its tasks are ordered" strategy: the search stays on one resource so the
-    disjunctive propagator can sequence it, before moving on.
+    Each decision variable is the start of a task; ``params[v]`` holds its ``(resource, duration)``. The search stays on
+    one critical resource until its tasks are ordered, so that the disjunctive propagator can sequence it.
 
-    The critical resource is the one (with an unbound task) of smallest slack ``max(lct) - min(est) - load``
-    -- the least free time, hence the most likely to fail -- breaking ties on the tightest start window. Within
-    it the tightest unbound task is selected (smallest window, then smallest earliest start), to be split low.
+    The critical resource has an unbound task and the smallest slack ``max(lct) - min(est) - load``, then the tightest
+    start window. In it, the task with the smallest window, then the smallest earliest start, is chosen, to be split
+    low.
 
     :param decision_variables: the decision variables, the start times of the tasks
     :type decision_variables: NDArray

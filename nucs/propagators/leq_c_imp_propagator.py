@@ -63,11 +63,10 @@ def get_triggers_leq_c_imp(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_leq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x \\leq y + a_0`.
+    Implements the half reification :math:`b \\rightarrow x \\leq y + a_0`.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x \\leq y + a_0`, this only enforces the inequality when b
-    is true and the contrapositive (b becomes false when x <= y + a_0 is impossible); it never enforces the
-    negation when b is false nor forces b true on entailment, so it wakes and filters strictly less.
+    It enforces the inequality when b is true, and b false when it is impossible; it never enforces the negation or
+    forces b true.
 
     :param domains: the domains of the variables, b is the first domain, x the second, y the third
     :type domains: NDArray

@@ -14,14 +14,12 @@
 Differential tests: NuCS, with and without lazy clause generation, against Gecode and Chuffed on small random MiniZinc
 models.
 
-A wrong explanation gives a wrong learned clause, and a wrong learned clause removes solutions without an error. These
-tests find such a loss on models that nobody wrote by hand: each model mixes linear, reified, arithmetic and global
-constraints over a few small variables. For a satisfaction model, the sets of solutions must be equal; for an
-optimization model, the optima must be equal. Each NuCS run is also compared with the debug mode of LcgSolver, which
-checks each explanation and the implication trail at each node.
+A wrong learned clause silently removes solutions. Each random model mixes linear, reified, arithmetic and global
+constraints over a few small variables; the solutions (or the optima) must be equal. The debug mode of LcgSolver also
+checks the explanations and the trail at each node.
 
-These tests are skipped unless ``minizinc`` is on PATH and lists Gecode or Chuffed. Set ``MZN_SOLVER_PATH`` to add a
-solver that the ``minizinc`` binary does not list, for example the solvers of the MiniZinc IDE bundle.
+Skipped unless ``minizinc`` is on PATH and lists Gecode or Chuffed; ``MZN_SOLVER_PATH`` adds other solvers, such as
+those of the MiniZinc IDE.
 """
 
 import json
@@ -129,9 +127,9 @@ def listed_reference_solvers() -> list[str]:
 
 def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], offset_index_sets: bool) -> None:
     """
-    Solves the random model of a seed with NuCS, with and without LCG, and with each reference solver, and checks that
-    all the answers are equal. Calls pytest.skip when the answer of the references cannot be trusted, and raises
-    ReferenceSolverError when a reference solver stops with an error or does not complete its search.
+    Solves the random model of a seed with NuCS (with and without LCG) and with each reference solver, and checks that
+    the answers are equal. Skips when the reference answer cannot be trusted; raises ReferenceSolverError when a
+    reference solver fails or does not complete.
 
     :param seed: the seed of the model
     :type seed: int
@@ -173,9 +171,8 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
 
 def _assert_debug_lcg_agrees_with_backtrack(fzn: str, seed: int, model: str) -> None:
     """
-    Solves the FlatZinc with BacktrackSolver and with LcgSolver in debug mode, with the search of the runner, and
-    checks that they give the same number of solutions, or the same optimum. Unlike the answers of the runner, the
-    count covers all the variables of the FlatZinc, so a solution that LCG finds twice is an error.
+    Solves the FlatZinc with BacktrackSolver and with LcgSolver in debug mode, and checks the same number of solutions,
+    or the same optimum. The count covers all the variables, so a solution found twice is an error.
 
     :param fzn: the FlatZinc text
     :type fzn: str
@@ -190,8 +187,8 @@ def _assert_debug_lcg_agrees_with_backtrack(fzn: str, seed: int, model: str) -> 
 
 def _solve_directly(fzn: str, lcg: bool) -> int | None:
     """
-    Solves a FlatZinc model with the search of the runner, without the runner, with BacktrackSolver or with LcgSolver
-    in debug mode.
+    Solves a FlatZinc model with the search of the runner, but not the runner, with BacktrackSolver or with LcgSolver in
+    debug mode.
 
     :param fzn: the FlatZinc text
     :type fzn: str
@@ -237,8 +234,8 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
 
 def _nucs_answer(fzn: str, ozn_path: str, objective: dict[str, int] | None, lcg: bool) -> Answer:
     """
-    Solves a FlatZinc model with the runner, and prints its solutions with the output model as MiniZinc does: the
-    runner prints only the variables of the FlatZinc, not the variables that the compilation fixed.
+    Solves a FlatZinc model with the runner, and prints its solutions with the output model, as MiniZinc does: the
+    runner prints only the FlatZinc variables.
 
     :param fzn: the FlatZinc text
     :type fzn: str
@@ -323,10 +320,9 @@ def _answer(stream: str, objective: dict[str, int] | None) -> Answer:
 
 def _random_model(seed: int, offset_index_sets: bool) -> tuple[str, dict[str, int] | None]:
     """
-    Makes a small random MiniZinc model: a few integer variables with the same domain, a few constraints of random
-    kinds, a random search annotation, and in one case of three a linear objective to minimize. The variables are
-    scalars so that all the solvers print the solutions in the same form: a global on an offset index set gets its
-    arrays from array1d, which declares no variable. To sweep more seeds, run scripts/differential_sweep.py.
+    Makes a small random MiniZinc model: a few scalar integer variables with the same domain, random constraints, a
+    random search annotation, and in one case of three a linear objective. Scalars, so that all the solvers print the
+    same form. To sweep more seeds, run scripts/differential_sweep.py.
 
     :param seed: the seed
     :type seed: int

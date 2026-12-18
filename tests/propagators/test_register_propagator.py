@@ -29,12 +29,11 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
 class TestRegisterPropagator:
     def test_a_propagator_registered_after_import_can_be_solved_with(self) -> None:
-        """A custom propagator gets an algorithm id past the end of every array built at import time.
+        """
+        A custom propagator gets an algorithm id past the end of each array built at import.
 
-        The idempotence flags are the array this used to break on: register_propagator rebinds them, because
-        np.append returns a new array, so anything that had imported the name by value kept one entry too
-        few and indexed past it. Without the JIT that is an IndexError; with it, boundscheck is off and the
-        read decides idempotence from whatever follows the array -- and the wrong answer is the unsound one.
+        np.append returned a new array of idempotence flags, so a module that imported the old one read past its end: an
+        IndexError without the JIT, and with it, a random flag, and a wrong "idempotent" is unsound.
         """
         alg = register_propagator(get_triggers_leq, get_complexity_leq, compute_domains_leq)
         assert alg == get_algorithm_nb() - 1
@@ -50,17 +49,11 @@ class TestRegisterPropagator:
 class TestPropagatorStateIsBacktracked:
     def test_optim_reset_clears_propagator_state(self) -> None:
         """
-        Restarting the search from the root has to put every trailed state block back to its root value.
+        A restart from the root sets each trailed state block back to its root value.
 
-        OPTIM_RESET drops the undo trail rather than unwinding it, so nothing restores a block the way a
-        backtrack would, and without choicepoint_init clearing the trailed prefixes the restarted search
-        would begin holding whatever invariant the previous one stopped at. A propagator is entitled to
-        read its block as describing the node it is being called at, so that is not a slow search but a
-        wrong answer: on knapsack, with the capacity constraint over STATE_MIN_N, it returned 40 instead
-        of 54.
-
-        Asserted on the block itself rather than through a search outcome, so that it pins the mechanism
-        for every propagator that will ever keep state rather than for one that happens to.
+        OPTIM_RESET drops the undo trail, so choicepoint_init must clear the trailed prefixes; else a propagator reads a
+        block of another node: knapsack returned 40 instead of 54. The test checks the block, so it covers each stateful
+        propagator.
         """
         alg = register_propagator(
             get_triggers_count_calls,
@@ -83,14 +76,10 @@ class TestPropagatorStateIsBacktracked:
 class TestReportsChanges:
     def test_the_engine_honours_a_reported_no_change(self) -> None:
         """
-        A propagator that reports its changes must solve exactly as the same propagator that does not.
+        A propagator that reports its changes solves as the same propagator that does not.
 
-        The engine takes a 0 in the report cell as licence to skip update_domains, which is both the write
-        back of the propagator's narrowing and the scheduling of everyone watching it. Skipping it is only
-        sound because there was nothing to write and nobody to wake -- so the thing to assert is not that
-        the fast path was taken but that taking it changed no answer. The solution set pins the first, and
-        the statistics pin the second: an engine that wrongly skipped the scheduling would reach its
-        fixpoint in fewer propagator calls and, sooner or later, in a different number of choices.
+        The skipped update_domains is both the write-back and the scheduling. The solutions check the first; the
+        statistics check the second, because a wrongly skipped scheduling changes the call and choice counts.
         """
         reporting = register_propagator(
             get_triggers_leq_reporting,

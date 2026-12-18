@@ -123,11 +123,11 @@ class TestSearchAnnotations:
         assert search_heuristics(model) is SEARCHES_DEFAULT
 
     def test_build_model_search_heuristics_unknown_selectors_fall_back(self, caplog: pytest.LogCaptureFixture) -> None:
-        """A selector NuCS does not implement is replaced, and says so.
+        """
+        An unknown selector is replaced, with a warning.
 
-        The substitution is invisible in the solution stream -- a model annotated afc_size_max solved as
-        input_order looks like NuCS being slow rather than NuCS solving a different search -- so the
-        warning is the only thing standing between that and a wrong benchmark conclusion.
+        The solution stream does not show the change, so a model with afc_size_max solved as input_order looks slow; the
+        warning prevents a wrong benchmark conclusion.
         """
         model = build_model(
             parse("var 0..3: x;\nsolve :: int_search([x], afc_size_max, outdomain_min, complete) satisfy;")

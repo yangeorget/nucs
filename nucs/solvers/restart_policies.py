@@ -11,11 +11,10 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The restart policies: after how many failures each descent of the search stops and restarts from the root.
+The restart policies: after how many failures each descent restarts from the root.
 
-The names and the parameters are those of the MiniZinc restart annotations. A limit counts failures, as Gecode's
-cutoffs do. The linear, geometric and Luby limits have no upper bound, so a descent eventually becomes long enough
-to finish the search: these restarts keep the search complete. A constant limit does not.
+The names and parameters are those of MiniZinc; a limit counts failures, as in Gecode. The linear, geometric and Luby
+limits grow without bound, so the search stays complete; a constant limit does not.
 """
 
 import itertools
@@ -32,10 +31,9 @@ RESTART_POLICIES = (RESTART_NEVER, RESTART_CONSTANT, RESTART_LINEAR, RESTART_GEO
 
 def restart_limits(policy: str, scale: int, base: float = 2.0) -> Iterator[int]:
     """
-    Returns the failure limits of the successive descents of the search.
+    Returns the failure limits of the descents.
 
-    A constant limit is a restart policy too, but the only one that can make a search incomplete: it is accepted
-    because MiniZinc defines it, and it is the model's decision.
+    A constant limit can make a search incomplete; it is accepted because MiniZinc defines it.
 
     :param policy: one of RESTART_POLICIES
     :type policy: str
@@ -69,7 +67,7 @@ class RestartPolicy:
     """
     A restart policy with its parameters. The default is no restart.
 
-    The values are checked when the object is made, so that a wrong policy fails before any search.
+    The values are checked at creation, so that a wrong policy fails before any search.
     """
 
     policy: str = RESTART_NEVER
@@ -127,8 +125,8 @@ RESTART_POLICY_NEVER = RestartPolicy()  # frozen, so one object serves all the s
 
 def parse_restart(text: str) -> RestartPolicy:
     """
-    Parses a restart policy given on the command line as ``POLICY[,SCALE[,BASE]]``, such as ``luby,500`` or
-    ``geometric,100,1.5``. The scale defaults to 100 and the base to 1.5, as in BacktrackSolver.
+    Parses a restart policy of the command line, ``POLICY[,SCALE[,BASE]]``, such as ``luby,500`` or
+    ``geometric,100,1.5``. The scale defaults to 100 and the base to 1.5.
 
     :param text: the policy, one of RESTART_POLICIES, then optionally its scale and its base
     :type text: str

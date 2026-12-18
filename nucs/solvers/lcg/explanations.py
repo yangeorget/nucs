@@ -13,24 +13,15 @@
 """
 The explanations of the rows of the implication trail, and their debug check (design/proposals/lcg.md, 4.3 and 7.3).
 
-To explain a row that a propagator wrote, the solver rebuilds the bounds that the propagator call read: the bounds at
-the REASON_POS of the row. It gets them from the chains of the implication trail (bound_at), and it does not keep a
-copy of the domains for each call. Then it calls the explain function of the propagator
-(nucs.propagators.explanations) on these bounds. The explanation of a failure uses the bounds when the propagator
-failed, which are the current bounds.
+To explain a row of a propagator, the solver rebuilds the bounds that the call read, at the REASON_POS of the row, from
+the chains of the trail (bound_at), and calls the explain function on them. A failure is explained on the current
+bounds. explanation_literals changes the result into literals and removes those that are true at the root.
 
-The explanation of a propagator is about its variables, as indices. explanation_literals changes it into literals
-(var_side, value) and removes the literals that are true at the root: the conflict analysis never needs them.
+A propagator can have a variable twice (count_eq in magic_sequence) and narrow only one copy, so the row records the
+index of the copy (ITRAIL_REASON_VAR_IDX).
 
-A propagator can have a variable twice: in magic_sequence, count_eq has x[i] in its list and as its count. The two
-copies have two indices, and the propagator can narrow one copy and not the other. The engine writes the copies into
-one variable, so the row does not tell which copy the call narrowed. Thus the row also records the index of that copy
-(ITRAIL_REASON_VAR_IDX), and explain gets it: the reason of [x1 >= 1] in count_eq is not the same for x1 as an element
-of the list and for x1 as the count.
-
-A wrong explanation gives a wrong learned clause, and a wrong learned clause removes solutions with no sign. Thus the
-debug mode of LcgSolver checks each explanation (check_explanations): its literals must be true when the propagator
-read the bounds, and they must be sufficient for the deduction.
+A wrong explanation gives a wrong clause, which silently removes solutions. Thus the debug mode checks each explanation
+(check_explanations): its literals must be true when the call read the bounds, and sufficient for the deduction.
 """
 
 import numpy as np
@@ -72,11 +63,10 @@ EXPLANATIONS_VALID = -1
 @njit(cache=True, inline="always")
 def bound_at(itrail: NDArray, itrail_last: NDArray, initial_domains: NDArray, var_side: int, pos: int) -> int:
     """
-    Returns the value that a bound had when the implication trail had pos rows.
+    Returns the value of a bound when the implication trail had pos rows.
 
-    It searches the chain of the bound down from its last row to the first row below pos. The rows at or above pos make
-    a segment at the top of the chain, and the search jumps over it (ITRAIL_JUMP): its cost is O(log n) for n rows of
-    the bound from pos to the top (design/proposals/lcg.md, 4.9).
+    The rows at or above pos are a segment at the top of the chain, and the search jumps over it (ITRAIL_JUMP): O(log n)
+    (design/proposals/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -106,8 +96,8 @@ def prop_variable_range(offsets: NDArray, prop_idx: int) -> tuple[int, int]:
     """
     Returns where the variables of a propagator start in propagator_variables, and how many they are.
 
-    Both are signed. offsets is unsigned, and Numba unifies an unsigned index and -1 (no variable) into a float.
-    int() keeps the type that it gets, and tells mypy that the result is an int.
+    Both are signed: Numba unifies an unsigned index and -1 into a float. int() keeps the type and tells mypy that the
+    result is an int.
 
     :param offsets: the CSR offsets of each propagator's slices
     :type offsets: NDArray
@@ -141,14 +131,11 @@ def explain_propagator(
     explanation: NDArray,
 ) -> int:
     """
-    Explains a literal that a propagator call set, or the failure of a propagator call.
+    Explains a literal that a propagator call set, or the failure of a call.
 
-    It rebuilds the bounds of the variables of the propagator when the implication trail had pos rows, and calls
-    the explain function of the propagator on them.
-
-    Nothing here checks prop_idx and var_idx: the caller takes them from a REASON_PROPAGATOR row, or from
-    failed_propagator. With a wrong one, the explain function reads out of its arrays, and under the JIT nothing
-    reports it. The debug mode checks both (check_explanations).
+    It rebuilds the bounds of the variables when the trail had pos rows, and calls the explain function on them.
+    prop_idx and var_idx are not checked: a wrong one reads out of the arrays, silently under the JIT. The debug mode
+    checks both (check_explanations).
 
     :param explain_addrs: the compiled explain address of each algorithm
     :type explain_addrs: NDArray
@@ -263,22 +250,16 @@ def check_explanation(
     value: int,
 ) -> int:
     """
-    Checks that an explanation is sufficient for a literal, or for a failure: the debug check of
-    design/proposals/lcg.md, 7.3.
+    Checks that an explanation is sufficient for a literal or a failure: the debug check of design/proposals/lcg.md,
+    7.3.
 
-    The box is the box of the explanation: the root bounds of the variables of the propagator, cut by the literals
-    of the explanation. The check calls the propagator on the box until nothing changes, with a new state block at
-    zero: one call is not sufficient when the propagator is not idempotent, or when the box is larger than the
-    bounds of the call. If the propagator fails, or sets the literal, the explanation is correct. If it does not,
-    an exact explanation can still be correct, because it can use reasoning that the propagator does not do. Then the
-    check calls the propagator on each tuple of the box, and a tuple that does not fail must satisfy the literal (for
-    a failure, no tuple must pass).
+    The box is the root bounds cut by the literals of the explanation. The check calls the propagator on the box until
+    nothing changes, with a zero state block. If it fails or sets the literal, the explanation is correct. Else the
+    check calls the propagator on each tuple of the box: a tuple that does not fail must satisfy the literal (for a
+    failure, no tuple must pass).
 
-    A propagator can have a variable more than once. After each call, the check gives to all the copies of a variable
-    the intersection of their bounds (propagate_to_fixpoint), and it enumerates only the tuples in which the copies
-    are equal. The propagator narrows each copy soundly, so the variable is in the intersection. The write-back of the
-    engine does not intersect: update_domains writes the copies one after the other with tighten_at, and skips a
-    variable that an earlier copy fixed (see design/proposals/lcg.md, 7.0, step 7).
+    When a propagator has a variable twice, the copies get the intersection of their bounds after each call
+    (propagate_to_fixpoint), and only the tuples with equal copies are enumerated.
 
     :param compute_domains_addrs: the compiled compute_domains address of each algorithm
     :type compute_domains_addrs: NDArray
@@ -383,15 +364,12 @@ def check_explanations(
     literals: NDArray,
 ) -> tuple[int, int]:
     """
-    Checks the explanations of the rows that the propagators wrote from a row up, and of a failure: the debug mode
-    of LcgSolver.
+    Checks the explanations of the propagator rows from a row up, and of a failure: the debug mode of LcgSolver.
 
-    For each row with REASON_PROPAGATOR, it checks two literals: the literal of the row, and the weakest literal
-    that the row makes true, because the conflict analysis can ask for a literal weaker than the row. For each
-    literal, the literals of the explanation must be true at the REASON_POS of the row (EXPLANATION_NOT_TRUE if
-    not), and they must be sufficient for the literal (check_explanation). Before that, the row must name a
-    propagator (EXPLANATION_NO_PROPAGATOR if not), and its index must name the variable of the row
-    (EXPLANATION_OTHER_VARIABLE if not).
+    For each REASON_PROPAGATOR row, it checks the literal of the row and the weakest literal that the row makes true,
+    which the analysis can ask for. The explanation literals must be true at the REASON_POS of the row
+    (EXPLANATION_NOT_TRUE) and sufficient (check_explanation). The row must name a propagator
+    (EXPLANATION_NO_PROPAGATOR), and its index must name the variable of the row (EXPLANATION_OTHER_VARIABLE).
 
     :param compute_domains_addrs: the compiled compute_domains address of each algorithm
     :type compute_domains_addrs: NDArray
@@ -654,8 +632,7 @@ def propagate_to_fixpoint(
     """
     Calls a propagator on a box until it fails, it is entailed, or nothing changes.
 
-    After each call, it gives to all the copies of a variable the intersection of their bounds, and fails if the
-    intersection is empty: the propagator narrowed each copy soundly, so the variable is in the intersection.
+    After each call, the copies of a variable get the intersection of their bounds; an empty intersection fails.
 
     :param compute_domains_addrs: the compiled compute_domains address of each algorithm
     :type compute_domains_addrs: NDArray

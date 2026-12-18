@@ -51,14 +51,11 @@ def get_complexity_alldifferent(n: int, parameters: NDArray) -> int:
 
 def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: a persistent cold/warm flag plus warm-started sort
-    permutations, plus the scratch space compute_domains_alldifferent used to allocate with np.empty on
-    every call.
+    Returns the size of the state block: a cold flag, the warm sort permutations and the scratch space of
+    compute_domains_alldifferent.
 
-    A stale permutation is still a valid permutation, and a stale bounds/t/d/h/ranks scratch region is
-    always fully overwritten before it is read (see compute_domains_alldifferent), so the whole block is
-    an untrailed hint: staleness costs time, never correctness, and nothing here needs restoring on
-    backtrack.
+    A stale permutation is still a permutation, and the scratch is written before it is read, so the whole block is an
+    untrailed hint: a stale block costs time, never correctness.
 
     :param n: the number of variables
     :type n: int
@@ -275,11 +272,10 @@ def filter_upper(
 @njit(cache=True, inline="always")
 def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
-    Sorts the variables by their given bound, writing the permutation into sorted_vars.
+    Sorts the variables by a bound, into sorted_vars.
 
-    Below SORT_MAX_N, an insertion sort on the preallocated int32 output beats np.argsort, whose fixed cost
-    (allocating an int64 result, copying the strided bound column, then narrowing to int32) dominates at small n.
-    Inlined: as a separately cached function it would add a per-process load cost to every solver run.
+    Below SORT_MAX_N, an insertion sort is faster than np.argsort, whose fixed cost (an int64 result, a strided copy, a
+    narrowing) dominates at small n. Inlined, so that it adds no cache load.
 
     :param sorted_vars: the array of variables to sort, modified in place
     :type sorted_vars: NDArray
@@ -307,24 +303,12 @@ def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
 @njit(cache=True, inline="always")
 def argsort_into_warm(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
-    Re-sorts sorted_vars by their given bound, warm-starting from its own current contents instead of
-    re-seeding identity order.
+    Sorts sorted_vars by a bound again, from its current order.
 
-    sorted_vars is assumed to already hold a permutation of range(len(sorted_vars)) -- possibly stale,
-    but still a permutation, since a stored one is only ever written by this function or by argsort_into.
-    The insertion sort below is then exactly argsort_into's, minus the identity reseed: cost is
-    O(n + inversions since the previous call) rather than relative to identity order, which is what
-    removes the identity-seeded sort's O(n^2) cliff when sort keys decorrelate from variable index.
-
-    Warm-starting bounds the cost by the number of inversions but does not bound it: after a backtrack to a
-    distant node the stored permutation is decorrelated from the keys and the insertion sort degenerates to
-    O(n^2). Above SORT_MAX_N that needs a ceiling, but argsort_into's unconditional np.argsort is the wrong
-    one -- it pays the O(n log n) fixed cost on every call to insure against a case most calls are not in,
-    and so gives up the warm start exactly where n makes it worth most. Instead the sort runs on a budget of
-    SORT_WARM_BUDGET_FACTOR shifts per variable and falls back only once it blows it, which is self-tuning:
-    a call after a decision that moved a few bounds finishes far inside the budget, a post-jump permutation blows it after
-    a bounded amount of wasted work. Below SORT_MAX_N no budget is applied -- it could never bind there
-    (insertion sort shifts at most n(n-1)/2 < n * n times) and testing it is not free.
+    sorted_vars always holds a permutation, so the insertion sort costs O(n + the inversions since the last call). After
+    a backtrack far away, the order has no relation to the keys and the sort becomes O(n^2). Above SORT_MAX_N, the sort
+    has a budget of SORT_WARM_BUDGET_FACTOR shifts per variable and then uses np.argsort: a call after a small change
+    stays in the budget. Below SORT_MAX_N the budget could never bind, so it is not tested.
 
     :param sorted_vars: the permutation to re-sort, modified in place
     :type sorted_vars: NDArray

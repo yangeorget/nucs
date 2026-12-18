@@ -11,11 +11,10 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The builtin dispatch registry: each FlatZinc builtin name maps to a handler that emits one or more NuCS
-propagators onto the model's problem.
+The registry of the builtins: each FlatZinc builtin name maps to a handler that posts NuCS propagators.
 
-Adding coverage for a new builtin is a single entry here (and, if it relies on a brand-new propagator, the
-``/add-propagator`` flow plus, for kept globals, one body-less predicate file in the globals library).
+A new builtin is one entry here; a new propagator also needs the ``/add-propagator`` flow and, for a kept global, a
+predicate file in the globals library.
 """
 
 from collections.abc import Callable
@@ -125,9 +124,8 @@ def _post_linear(
     sum_neg: int,
 ) -> None:
     """
-    Posts a linear constraint sum(a_i * x_i) {=, <=, >=} c. When every coefficient is 1 (resp. -1) the
-    constraint is a plain sum, so the cheaper unit-coefficient propagator sum_pos with c (resp. sum_neg with
-    -c, since sum(-x_i) <= c is sum(x_i) >= -c) is used instead of the general coefficient propagator.
+    Posts sum(a_i * x_i) {=, <=, >=} c. When all the coefficients are 1 (or -1), it is a plain sum: the cheaper sum_pos
+    with c (or sum_neg with -c) is used.
 
     :param model: the model
     :type model: FznModel
@@ -169,13 +167,10 @@ def _int_lin_eq(model: "FznModel", args: list[Term]) -> None:
 
 def _bool_lin_eq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``bool_lin_eq(a, b, c)`` as the linear equality sum(a_i * b_i) = c. Unlike ``int_lin_eq``,
-    the result c is a variable (the booleans b_i are 0/1 variables), so it is posted as sum = c.
+    Handles ``bool_lin_eq(a, b, c)`` as sum(a_i * b_i) = c, where c is a variable.
 
-    Both unit-coefficient shapes avoid the general coefficient propagator: all-1 is the plain sum
-    sum(b_i) = c, and all-(-1) is -sum(b_i) = c, i.e. the b_i together with c summing to zero. The negated
-    shape cannot reuse the all-1 propagator the way ``int_lin_eq`` does, because there the right-hand side is
-    a constant that can simply be negated.
+    All-1 is the plain sum sum(b_i) = c, and all-(-1) is sum(b_i) + c = 0. Unlike ``int_lin_eq``, c is a variable, so it
+    cannot be negated.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -215,8 +210,7 @@ def _int_lin_ne(model: "FznModel", args: list[Term]) -> None:
 
 def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> int:
     """
-    Creates an auxiliary variable s bound to sum(a_i * x_i) and returns its index. Used to reduce a
-    reified linear constraint to a reification on a single variable.
+    Creates a variable s = sum(a_i * x_i) and returns its index, to reduce a reified linear constraint to one variable.
     """
     lo = hi = 0
     for a, v in zip(coeffs, variables):
@@ -238,12 +232,10 @@ def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> 
 
 def _unit_rhs(coeffs: list[int], c: int) -> int | None:
     """
-    Returns the right-hand side of the single-variable constraint x {=, !=} rhs that a unit-coefficient
-    arity-1 linear over ``c`` reduces to, or None when the shape does not reduce.
+    Returns the right-hand side of x {=, !=} rhs when a one-term unit linear over ``c`` reduces to it, or None.
 
-    A one-term linear sum(a_i * x_i) with a = [1] is x itself and with a = [-1] is -x, so the constraint
-    becomes x against c, resp. -c. Reified builtins on that shape reduce to a constant-operand propagator
-    with no auxiliary sum variable at all.
+    With a = [1] the term is x, with a = [-1] it is -x, so the constraint compares x with c or -c, with a
+    constant-operand propagator and no sum variable.
 
     :param coeffs: the coefficients
     :type coeffs: List[int]
@@ -264,8 +256,7 @@ def _int_lin_eq_reif(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``int_lin_eq_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) = c.
 
-    A unit-coefficient singleton is posted directly as r <=> x = c with no auxiliary sum variable; other
-    shapes go through one.
+    A one-term unit linear is posted as r <=> x = c; the other shapes use a sum variable.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -282,9 +273,8 @@ def _int_lin_le_reif(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``int_lin_le_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) <= c.
 
-    The unit-coefficient singleton and the binary difference pattern (coefficients [1, -1] or [-1, 1]) -- both
-    pervasive in flattened models -- are posted directly via ALG_LEQ_C_REIF with no auxiliary sum variable.
-    Other shapes go through an auxiliary sum variable.
+    A one-term unit linear and the difference pattern ([1, -1] or [-1, 1]), both frequent, are posted directly with
+    ALG_LEQ_C_REIF; the other shapes use a sum variable.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -307,8 +297,7 @@ def _int_lin_ne_reif(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``int_lin_ne_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) != c.
 
-    A unit-coefficient singleton is posted directly as r <=> x != c with no auxiliary sum variable; other
-    shapes go through one.
+    A one-term unit linear is posted as r <=> x != c; the other shapes use a sum variable.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -338,10 +327,10 @@ def _int_lin_ge(model: "FznModel", args: list[Term]) -> None:
 
 def _int_lin_ge_reif(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_lin_ge_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) >= c, i.e. r <=> c <= s.
+    Handles ``int_lin_ge_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) >= c.
 
-    The unit-coefficient singleton and the binary difference pattern (coefficients [1, -1] or [-1, 1]) are
-    posted directly via ALG_LEQ_C_REIF with no auxiliary sum variable; other shapes go through one.
+    A one-term unit linear and the difference pattern ([1, -1] or [-1, 1]) are posted directly with ALG_LEQ_C_REIF; the
+    other shapes use a sum variable.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -362,17 +351,15 @@ def _int_lin_ge_reif(model: "FznModel", args: list[Term]) -> None:
 
 def _int_eq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_eq(x, y)`` as x = y, via the dedicated equality propagator rather than the general linear
-    one: ALG_EQ is a plain bound intersection (complexity 1) where ALG_LINEAR_EQ_C would run its coefficient
-    fixpoint loop (complexity n) for the same constraint.
+    Handles ``int_eq(x, y)`` as x = y with ALG_EQ, a bound intersection of complexity 1, and not with the linear
+    propagator of complexity n.
     """
     model.problem.add_propagator(ALG_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
 
 
 def _int_eq_reif(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_eq_reif(a, b, r)`` as the reification r <=> (a = b), mapping onto b <=> x = c when b is a
-    constant and onto b <=> x = y otherwise.
+    Handles ``int_eq_reif(a, b, r)`` as r <=> (a = b): b <=> x = c when an operand is a constant, else b <=> x = y.
     """
     reif = model.var_index_of(args[2])
     x = model.var_index_of(args[0])
@@ -432,11 +419,10 @@ def _bool_and(model: "FznModel", args: list[Term]) -> None:
 
 def _bool_not(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``bool_not(a, b)`` as a + b = 1, i.e. b is the negation of a; booleans are 0..1 integers.
+    Handles ``bool_not(a, b)`` as a + b = 1.
 
-    Posted as a unit-coefficient sum rather than a general linear equality: ALG_SUM_EQ_C skips the
-    coefficient arithmetic and reports entailment as soon as one operand is bound, where ALG_LINEAR_EQ_C
-    waits for both.
+    ALG_SUM_EQ_C skips the coefficients and reports entailment when one operand is bound; ALG_LINEAR_EQ_C waits for
+    both.
     """
     model.problem.add_propagator(ALG_SUM_EQ_C, [model.var_index_of(args[0]), model.var_index_of(args[1])], [1])
 
@@ -480,8 +466,8 @@ def _lt_reif(model: "FznModel", args: list[Term]) -> None:
 
 def _ne_reif(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_ne_reif(x, y, r)`` / ``bool_xor(x, y, r)`` as r <=> x != y, using the constant-operand
-    propagator r <=> x != c when one operand is constant and the general var != var propagator otherwise.
+    Handles ``int_ne_reif(x, y, r)`` and ``bool_xor(x, y, r)`` as r <=> x != y: r <=> x != c when an operand is a
+    constant, else the var != var propagator.
     """
     r = model.var_index_of(args[2])
     if _is_const(model, args[1]):
@@ -494,8 +480,8 @@ def _ne_reif(model: "FznModel", args: list[Term]) -> None:
 
 def _int_eq_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_eq_imp(a, b, r)`` / ``bool_eq_imp(a, b, r)`` as the half-reification r -> (a = b), mapping
-    onto r -> x = c when either operand is a constant and onto r -> x = y otherwise.
+    Handles ``int_eq_imp(a, b, r)`` and ``bool_eq_imp(a, b, r)`` as r -> (a = b): r -> x = c when an operand is a
+    constant, else r -> x = y.
     """
     reif = model.var_index_of(args[2])
     if _is_const(model, args[1]):
@@ -508,10 +494,7 @@ def _int_eq_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _int_lin_eq_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_lin_eq_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) = c).
-
-    Mirrors ``int_lin_eq_reif`` but posts the one-directional ALG_EQ_C_IMP: a unit-coefficient singleton is
-    posted directly as r -> x = c with no auxiliary sum variable; other shapes go through one.
+    Handles ``int_lin_eq_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) = c), as ``int_lin_eq_reif`` with ALG_EQ_C_IMP.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -526,11 +509,7 @@ def _int_lin_eq_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _int_lin_le_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_lin_le_imp(a, x, c, r)`` as the half-reification r -> (sum(a_i * x_i) <= c).
-
-    Mirrors ``int_lin_le_reif`` but posts the one-directional ALG_LEQ_C_IMP instead of ALG_LEQ_C_REIF: the
-    unit-coefficient singleton and the binary difference pattern (coefficients [1, -1] or [-1, 1]) are posted
-    directly with no auxiliary sum variable; other shapes go through one.
+    Handles ``int_lin_le_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) <= c), as ``int_lin_le_reif`` with ALG_LEQ_C_IMP.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -559,8 +538,8 @@ def _le_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _ne_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_ne_imp(x, y, r)`` / ``bool_xor_imp(x, y, r)`` as r -> (x != y), using the constant-operand
-    propagator r -> x != c when one operand is constant and the general var != var propagator otherwise.
+    Handles ``int_ne_imp(x, y, r)`` and ``bool_xor_imp(x, y, r)`` as r -> (x != y): r -> x != c when an operand is a
+    constant, else the var != var propagator.
     """
     r = model.var_index_of(args[2])
     if _is_const(model, args[1]):
@@ -597,10 +576,7 @@ def _gt_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _int_lin_ne_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_lin_ne_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) != c).
-
-    Mirrors ``int_lin_ne_reif`` but posts the one-directional ALG_NEQ_C_IMP: a unit-coefficient singleton is
-    posted directly as r -> x != c with no auxiliary sum variable; other shapes go through one.
+    Handles ``int_lin_ne_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) != c), as ``int_lin_ne_reif`` with ALG_NEQ_C_IMP.
     """
     coeffs = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -615,10 +591,9 @@ def _int_lin_ne_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
     """
-    Posts the clause (or of pos) or (or of not neg) as the linear inequality sum(pos) - sum(neg) >= 1 - len(neg).
+    Posts the clause (or of pos) or (or of not neg) as sum(pos) - sum(neg) >= 1 - len(neg).
 
-    Routed through ``_post_linear`` so that a single-polarity clause drops to the unit-coefficient sum
-    propagator instead of the general linear one.
+    Through ``_post_linear``, so that a single-polarity clause uses the sum propagator.
 
     :param model: the model
     :type model: FznModel
@@ -633,9 +608,8 @@ def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
 
 def _bool_clause_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``bool_clause_imp(pos, neg, r)`` as r -> clause, i.e. the plain clause with not r added to neg: the
-    half-reification of a disjunction is itself a disjunction, so it needs neither an auxiliary variable nor a
-    reified propagator.
+    Handles ``bool_clause_imp(pos, neg, r)`` as the clause with not r added to neg: the half reification of a
+    disjunction is a disjunction.
     """
     _post_clause(model, model.var_list_of(args[0]), model.var_list_of(args[1]) + [model.var_index_of(args[2])])
 
@@ -656,8 +630,7 @@ def _bool_or_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _post_and_imp(model: "FznModel", variables: list[int], r: int) -> None:
     """
-    Posts r -> (and of variables) as one r <= v per variable: the half-reification of a conjunction splits into
-    one binary implication per conjunct, which is as strong as a dedicated propagator.
+    Posts r -> (and of variables) as one r <= v per variable, which is as strong as a dedicated propagator.
 
     :param model: the model
     :type model: FznModel
@@ -748,8 +721,8 @@ def _int_abs(model: "FznModel", args: list[Term]) -> None:
 
 def _int_times(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_times(x, y, z)`` as x * y = z, using the constant-factor propagator when x or y is a
-    constant and the general var * var propagator otherwise.
+    Handles ``int_times(x, y, z)`` as x * y = z: the constant-factor propagator when x or y is a constant, else the var
+    * var propagator.
     """
     if _is_const(model, args[1]):
         model.problem.add_propagator(
@@ -767,8 +740,8 @@ def _int_times(model: "FznModel", args: list[Term]) -> None:
 
 def _int_mod(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_mod(x, y, z)`` as x mod y = z (truncated division, the remainder takes the sign of x),
-    using the bound-consistent constant-modulus propagator when the divisor y is a constant.
+    Handles ``int_mod(x, y, z)`` as x mod y = z (truncated division: the remainder has the sign of x), with the
+    constant-modulus propagator when y is a constant.
     """
     if _is_const(model, args[1]):
         model.problem.add_propagator(
@@ -782,9 +755,8 @@ def _int_mod(model: "FznModel", args: list[Term]) -> None:
 
 def _int_div(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_div(x, y, q)`` as x div y = q (truncated division, the quotient rounds toward zero), using
-    the bound-consistent constant-divisor propagator when the divisor y is a constant, and a decomposition otherwise
-    (see _int_div_variable).
+    Handles ``int_div(x, y, q)`` as x div y = q (truncated division: rounded toward zero), with the constant-divisor
+    propagator when y is a constant, else a decomposition (see _int_div_variable).
     """
     if _is_const(model, args[1]):
         model.problem.add_propagator(
@@ -796,11 +768,9 @@ def _int_div(model: "FznModel", args: list[Term]) -> None:
 
 def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
     """
-    Posts x div y = q for a variable divisor y: x = p + r with p = q * y, abs(x) = abs(p) + abs(r), and
-    abs(r) < abs(y). With x = p + r, abs(x) = abs(p) + abs(r) holds when p and r have the sign of x or are 0: the
-    remainder r has the sign of x, so the quotient rounds toward zero. The remainder is smaller than the divisor, so q
-    is the quotient, and abs(y) >= 1 forbids y = 0. Each new domain is in the bounds of x or y: no product of bounds,
-    which can go past int32.
+    Posts x div y = q for a variable divisor y: x = p + r with p = q * y, abs(x) = abs(p) + abs(r), and abs(r) < abs(y).
+    The abs equation makes p and r have the sign of x, so the quotient rounds toward zero; abs(y) >= 1 forbids y = 0.
+    Each new domain is within the bounds of x or y, so no product of bounds can pass int32.
 
     :param model: the model
     :type model: FznModel
@@ -867,8 +837,8 @@ def _array_int_minimum(model: "FznModel", args: list[Term]) -> None:
 
 def _maximum_arg(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_maximum_arg_int(xs, offset, idx)``: idx is the index of the first maximum of xs, where offset is
-    the index of xs[1] in the model.
+    Handles ``nucs_maximum_arg_int(xs, offset, idx)``: idx is the index of the first maximum of xs, and offset the index
+    of xs[1].
     """
     variables = model.var_list_of(args[0]) + [model.var_index_of(args[2])]
     model.problem.add_propagator(ALG_ARG_MAX, variables, [model.const_of(args[1])])
@@ -876,8 +846,8 @@ def _maximum_arg(model: "FznModel", args: list[Term]) -> None:
 
 def _minimum_arg(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_minimum_arg_int(xs, offset, idx)``: idx is the index of the first minimum of xs, where offset is
-    the index of xs[1] in the model.
+    Handles ``nucs_minimum_arg_int(xs, offset, idx)``: idx is the index of the first minimum of xs, and offset the index
+    of xs[1].
     """
     variables = model.var_list_of(args[0]) + [model.var_index_of(args[2])]
     model.problem.add_propagator(ALG_ARG_MIN, variables, [model.const_of(args[1])])
@@ -897,8 +867,8 @@ def _count_eq(model: "FznModel", args: list[Term]) -> None:
 
 def _count_geq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_geq(x, y, c)`` as c is at least the number of x_i equal to y, as MiniZinc defines it. MiniZinc
-    posts ``count(x, y) <= c`` as ``count_geq(x, y, c)``.
+    Handles ``count_geq(x, y, c)``: c is at least the number of x_i equal to y, as MiniZinc defines it (``count(x, y) <=
+    c``).
     """
     if _is_const(model, args[1]) and _is_const(model, args[2]):
         model.problem.add_propagator(
@@ -911,8 +881,8 @@ def _count_geq(model: "FznModel", args: list[Term]) -> None:
 
 def _count_leq(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``count_leq(x, y, c)`` as c is at most the number of x_i equal to y, as MiniZinc defines it. MiniZinc
-    posts ``count(x, y) >= c`` as ``count_leq(x, y, c)``.
+    Handles ``count_leq(x, y, c)``: c is at most the number of x_i equal to y, as MiniZinc defines it (``count(x, y) >=
+    c``).
     """
     if _is_const(model, args[1]) and _is_const(model, args[2]):
         model.problem.add_propagator(
@@ -945,8 +915,8 @@ def _new_count(model: "FznModel", x: Term, y: Term) -> int:
 
 def _post_count(model: "FznModel", variables: list[int], y: Term, count: int) -> None:
     """
-    Posts that a variable is the number of x_i equal to y: count_eq when y is a constant, else one reified equality
-    for each x_i and their sum.
+    Posts that a variable is the number of x_i equal to y: count_eq when y is a constant, else one reified equality per
+    x_i and their sum.
 
     :param model: the model
     :type model: FznModel
@@ -971,19 +941,17 @@ def _post_count(model: "FznModel", variables: list[int], y: Term, count: int) ->
 
 def _disjunctive(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_disjunctive(s, d)``: tasks starting at ``s`` with constant durations ``d`` do not overlap.
-    The globals library only emits this predicate when the durations are fixed, so they map directly to the
-    propagator parameters.
+    Handles ``nucs_disjunctive(s, d)``: tasks that start at ``s`` with the constant durations ``d`` do not overlap. The
+    library emits it only with fixed durations.
     """
     model.problem.add_propagator(ALG_DISJUNCTIVE, model.var_list_of(args[0]), model.int_list_of(args[1]))
 
 
 def _cumulative(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_cumulative(s, d, r, b)``: tasks starting at ``s`` with constant durations ``d`` and constant
-    demands ``r`` never exceed the constant capacity ``b`` at any instant. The globals library only emits this
-    predicate when the durations, demands and capacity are fixed, so they map directly to the propagator
-    parameters: the durations, then the demands, then the capacity.
+    Handles ``nucs_cumulative(s, d, r, b)``: tasks that start at ``s`` with the constant durations ``d`` and demands
+    ``r`` never exceed the capacity ``b``. The library emits it only with fixed durations, demands and capacity, which
+    become the parameters in this order.
     """
     parameters = model.int_list_of(args[1]) + model.int_list_of(args[2]) + [model.const_of(args[3])]
     model.problem.add_propagator(ALG_CUMULATIVE, model.var_list_of(args[0]), parameters)
@@ -991,9 +959,9 @@ def _cumulative(model: "FznModel", args: list[Term]) -> None:
 
 def _cumulative_var(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_cumulative_var(s, d, r, b)``: tasks starting at ``s`` with variable durations ``d`` and
-    constant demands ``r`` never exceed the constant capacity ``b``. The starts come first, then the durations;
-    the demands then the capacity are the parameters.
+    Handles ``nucs_cumulative_var(s, d, r, b)``: tasks that start at ``s`` with the variable durations ``d`` and
+    constant demands ``r`` never exceed the capacity ``b``. The variables are the starts, then the durations; the
+    parameters are the demands, then the capacity.
     """
     variables = model.var_list_of(args[0]) + model.var_list_of(args[1])
     parameters = model.int_list_of(args[2]) + [model.const_of(args[3])]
@@ -1002,9 +970,8 @@ def _cumulative_var(model: "FznModel", args: list[Term]) -> None:
 
 def _diffn(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_diffn(x, y, dx, dy)``: rectangles with bottom-left corners ``(x, y)`` and constant sizes
-    ``(dx, dy)`` do not overlap. The globals library only emits this predicate when the sizes are fixed, so
-    they map directly to the propagator parameters; the x then y coordinate variables are concatenated.
+    Handles ``nucs_diffn(x, y, dx, dy)``: rectangles with corners ``(x, y)`` and constant sizes ``(dx, dy)`` do not
+    overlap. The library emits it only with fixed sizes.
     """
     variables = model.var_list_of(args[0]) + model.var_list_of(args[1])
     parameters = model.int_list_of(args[2]) + model.int_list_of(args[3])
@@ -1021,10 +988,9 @@ def _nvalue(model: "FznModel", args: list[Term]) -> None:
 
 def _regular(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_regular(x, Q, S, d, q0, F)``: the sequence x is accepted by the DFA with Q states, S symbols,
-    row-major transition table d (state q on symbol v goes to d[(q-1)*S + (v-1)], 0 meaning no transition),
-    initial state q0 and accepting states F. The parameters pack Q, S, q0, then d, then one accepting flag per
-    state.
+    Handles ``nucs_regular(x, Q, S, d, q0, F)``: the DFA with Q states, S symbols, the row-major transitions d (0 for
+    none), the initial state q0 and the accepting states F accepts x. The parameters are Q, S, q0, d, then one accepting
+    flag per state.
     """
     state_nb = model.const_of(args[1])
     accepting = set(model.set_values_of(args[5]))
@@ -1047,9 +1013,8 @@ def _value_precede(model: "FznModel", args: list[Term]) -> None:
 
 def _value_precede_chain(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``value_precede_chain_int(c, x)``: the values c[0], c[1], ... must first occur in that order in
-    x. One chain propagator filters all the pairs in a single pass, where one value_precede propagator per
-    consecutive pair would each rescan x.
+    Handles ``value_precede_chain_int(c, x)``: c[0], c[1], ... first occur in this order in x. One chain propagator does
+    one pass; one value_precede per pair would each scan x again.
     """
     chain = model.int_list_of(args[0])
     variables = model.var_list_of(args[1])
@@ -1072,10 +1037,9 @@ def _all_different(model: "FznModel", args: list[Term]) -> None:
 
 def _bin_packing_load(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_bin_packing_load(load, bin, w, offset)``: load[j] is the sum of the weights w of the items
-    whose bin variable equals the j-th bin label. The load variables come first, then the bin variables; the
-    bin offset -- the label of the first load, which the globals library reads off load's index set because
-    flattening reindexes the array but not the bin values -- leads the weight parameters.
+    Handles ``nucs_bin_packing_load(load, bin, w, offset)``: load[j] is the sum of the weights of the items whose bin is
+    the j-th label. The loads come first, then the bins; the offset (the label of the first load, from the index set of
+    load, because the flattening reindexes the array but not the bin values) comes before the weights.
     """
     loads = model.var_list_of(args[0])
     bins = model.var_list_of(args[1])
@@ -1114,11 +1078,9 @@ def _strictly_decreasing(model: "FznModel", args: list[Term]) -> None:
 
 def _circuit(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_circuit(x, offset)``: the successor array x, whose values are the node labels
-    ``offset``, ``offset + 1``, ..., forms a single Hamiltonian circuit. A permutation (alldifferent) plus
-    CIRCUIT_CHAINS enforce the circuit: the latter rules out, whenever a bound moves, the successors the fixed
-    ones forbid -- a self-loop, a node whose predecessor is fixed to another, a chain's own start. The node
-    numbering is passed straight to it, which is why no rebased copy of x is needed.
+    Handles ``nucs_circuit(x, offset)``: the successors x, with the labels ``offset``, ``offset + 1``, ..., form one
+    Hamiltonian circuit. An alldifferent plus CIRCUIT_CHAINS, which takes the offset as a parameter, so x needs no
+    shifted copy.
     """
     succ = model.var_list_of(args[0])
     model.problem.add_propagator(ALG_ALLDIFFERENT, succ)
@@ -1127,10 +1089,8 @@ def _circuit(model: "FznModel", args: list[Term]) -> None:
 
 def _subcircuit(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_subcircuit(x, offset)``: the successor array x, whose values are the node labels
-    ``offset``, ``offset + 1``, ..., forms a sub-circuit -- the nodes with x[i] != i form a single circuit
-    and the rest are self-loops (excluded). Like ``circuit``, a permutation (alldifferent) plus a
-    self-loop-aware sub-circuit constraint enforce it, the latter taking the node numbering as a parameter.
+    Handles ``nucs_subcircuit(x, offset)``: the nodes with x[i] != i form one circuit and the others are self-loops. An
+    alldifferent plus SUBCIRCUIT, which takes the offset as a parameter.
     """
     succ = model.var_list_of(args[0])
     model.problem.add_propagator(ALG_ALLDIFFERENT, succ)
@@ -1139,10 +1099,8 @@ def _subcircuit(model: "FznModel", args: list[Term]) -> None:
 
 def _inverse(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_inverse(f, invf, f_value_offset, invf_value_offset)`` as the channeling f[i] = j <=>
-    invf[j] = i. Each array's values are the node labels of the other array's index set, so the channeling
-    propagator takes the two numberings as parameters rather than requiring rebased copies. An alldifferent
-    on each array is added for stronger (Hall) pruning than the channeling alone provides.
+    Handles ``nucs_inverse(f, invf, f_value_offset, invf_value_offset)`` as f[i] = j <=> invf[j] = i. The propagator
+    takes the two numberings as parameters. An alldifferent on each array adds Hall pruning.
     """
     f = model.var_list_of(args[0])
     invf = model.var_list_of(args[1])
@@ -1161,9 +1119,8 @@ def _lex_lesseq(model: "FznModel", args: list[Term]) -> None:
 
 def _lex_less(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``lex_less_int(x, y)`` as x <_lex y, reduced to a lexleq over sentinel-extended vectors:
-    x <_lex y iff (x ++ [1]) <=_lex (y ++ [0]) (equal vectors fall to 1 <= 0, which is false).
-    (MiniZinc lowers lex_greater(x, y) to lex_less(y, x), so this covers the strict greater case too.)
+    Handles ``lex_less_int(x, y)`` as lexleq over (x ++ [1]) and (y ++ [0]): equal vectors give 1 <= 0, which is false.
+    MiniZinc writes lex_greater(x, y) as lex_less(y, x).
     """
     x = model.var_list_of(args[0])
     y = model.var_list_of(args[1])
@@ -1173,10 +1130,9 @@ def _lex_less(model: "FznModel", args: list[Term]) -> None:
 
 def _if_then_else(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``if_then_else_int``, ``if_then_else_bool``, ``if_then_else_var_int`` and ``if_then_else_var_bool``
-    (c, x, y) as y = x[k] where k is the smallest index with condition c[k] true (the else branch is a
-    literal-true condition). The conditions then the values then y are passed to the IF_THEN_ELSE propagator in
-    a single array; a constant value, and every value of the constant variants, becomes a fixed variable.
+    Handles the four ``if_then_else`` builtins (c, x, y) as y = x[k], where k is the first index with c[k] true (the
+    else branch has a true condition). The conditions, the values and y go to IF_THEN_ELSE in one array; a constant
+    becomes a fixed variable.
     """
     conditions = model.var_list_of(args[0])
     values = model.var_list_of(args[1])
@@ -1185,8 +1141,8 @@ def _if_then_else(model: "FznModel", args: list[Term]) -> None:
 
 def _table_int(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``table_int(x, t)``: each tuple of x must be a row of the table t (an extensional constraint).
-    The 2D table is flattened row-major in FlatZinc, so it lines up with the RELATION tuple layout.
+    Handles ``table_int(x, t)``: each tuple of x is a row of t. FlatZinc flattens the table row-major, which is the
+    layout of RELATION.
     """
     variables = model.var_list_of(args[0])
     model.problem.add_propagator(ALG_RELATION, variables, model.int_list_of(args[1]))
@@ -1201,45 +1157,34 @@ def _set_in(model: "FznModel", args: list[Term]) -> None:
 
 def _member_int(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``member_int(A, y)`` as y being one of the constants in A, exactly as ``set_in`` handles the set of
-    A's values.
+    Handles ``member_int(A, y)``: y is one of the constants of A, as ``set_in`` does.
 
-    MiniZinc's standard library only has the overload over an array of variables, which decomposes into one
-    half-reified equality per element and a clause over them; the NuCS library adds the constant overload.
+    The MiniZinc library has only the overload over variables; the NuCS library adds the constant one.
     """
     model.problem.add_propagator(ALG_MEMBER, [model.var_index_of(args[1])], sorted(set(model.int_list_of(args[0]))))
 
 
 def _set_in_reif(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``set_in_reif(x, S, b)`` as b <=> (x in S), where S is a constant set (a ``{..}`` literal or a
-    ``lo..hi`` range).
+    Handles ``set_in_reif(x, S, b)`` as b <=> (x in S), for a constant set S.
 
-    S is first restricted to x's declared domain: a value x can never take does not change the truth of
-    x in S, and dropping it may turn a sparse set into a range (or empty it, fixing b). What remains reifies
-    to a single equality when it is a singleton, to lo <= x <= hi when it is contiguous, and to the reified
-    membership propagator otherwise.
+    S is first restricted to the domain of x, which can make a sparse set a range, or empty (b is then fixed). The rest
+    becomes an equality for a singleton, lo <= x <= hi for a range, else MEMBER_REIF.
 
-    A contiguous range whose bounds fall outside x's domain reifies through one comparison instead of two:
-    when x >= lo already holds, b <=> x <= hi -- and symmetrically -- which saves the two auxiliary booleans
-    and the conjunction the two-sided encoding needs. MiniZinc emits exactly that shape whenever the range
-    is anchored on one of the variable's bounds (``x in 0..k`` over a ``var 0..n``). A range is kept on the
-    comparisons rather than handed to MEMBER_REIF because the propagator's cost grows with the number of
-    allowed values it carries, where two comparisons stay O(1) however wide the range is.
+    When a range end is outside the domain of x, one comparison is sufficient (b <=> x <= hi when x >= lo holds);
+    MiniZinc often emits this shape. A range uses comparisons, which are O(1), and not MEMBER_REIF, whose cost grows
+    with the values.
     """
     _post_member_reif(model, model.var_index_of(args[0]), model.set_values_of(args[1]), model.var_index_of(args[2]))
 
 
 def _member_int_reif(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``member_int_reif(A, y, b)`` as b <=> (y in A), where A is an array of constants, exactly as
-    ``set_in_reif`` handles the set of A's values.
+    Handles ``member_int_reif(A, y, b)`` as b <=> (y in A), for constants A, as ``set_in_reif`` does.
 
-    MiniZinc's standard library only has the overload over an array of variables, decomposing it into one
-    reified equality per element and a reified disjunction of them; the NuCS library adds the constant
-    overload. Besides the propagators, that decomposition costs the other uses of those equality literals:
-    MiniZinc shares a literal between its uses, so one use in the two-directional disjunction forces every use
-    to be fully reified where a half-reification would have done.
+    The MiniZinc library has only the overload over variables: one reified equality per element and a reified
+    disjunction, which also forces full reification on the other uses of these literals. The NuCS library adds the
+    constant overload.
     """
     _post_member_reif(
         model,
@@ -1290,16 +1235,15 @@ def _post_member_reif(model: "FznModel", x: int, values: list[int], b: int) -> N
 
 def _set_in_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``set_in_imp(x, S, b)`` as b -> (x in S), where S is a constant set, with the encodings of
-    ``set_in_reif`` made one-directional.
+    Handles ``set_in_imp(x, S, b)`` as b -> (x in S), for a constant set S, with the encodings of ``set_in_reif`` in one
+    direction.
     """
     _post_member_imp(model, model.var_index_of(args[0]), model.set_values_of(args[1]), model.var_index_of(args[2]))
 
 
 def _member_int_imp(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``member_int_imp(A, y, b)`` as b -> (y in A), where A is an array of constants, exactly as
-    ``set_in_imp`` handles the set of A's values.
+    Handles ``member_int_imp(A, y, b)`` as b -> (y in A), for constants A, as ``set_in_imp`` does.
     """
     _post_member_imp(
         model,
@@ -1311,11 +1255,9 @@ def _member_int_imp(model: "FznModel", args: list[Term]) -> None:
 
 def _post_member_imp(model: "FznModel", x: int, values: list[int], b: int) -> None:
     """
-    Posts b -> (x in values) with the cheapest encoding, the half-reified counterpart of ``_post_member_reif``.
+    Posts b -> (x in values) with the cheapest encoding.
 
-    Two cases are cheaper than their fully-reified versions: when x is always in the set the implication holds
-    for any b and nothing is posted, and a two-sided range needs no auxiliary booleans since
-    b -> (lo <= x and x <= hi) is (b -> lo <= x) and (b -> x <= hi).
+    When x is always in the set, nothing is posted; a range needs no new booleans: (b -> lo <= x) and (b -> x <= hi).
 
     :param model: the model
     :type model: FznModel
@@ -1346,12 +1288,10 @@ def _post_member_imp(model: "FznModel", x: int, values: list[int], b: int) -> No
 
 def _is_one_based(model: "FznModel", index: int) -> bool:
     """
-    Returns whether a FlatZinc element index can be used to address a padded array directly.
+    Returns whether a 1-based FlatZinc element index can address a padded array directly.
 
-    The element propagators clamp the index to the bounds of the array they are given, so padding the array
-    with an unreachable entry at position 0 lets the 1-based FlatZinc index address it as is, saving the
-    auxiliary 0-based index and its shift propagator. This is only sound when the index cannot take the value
-    0, which is what the declared domain is checked for.
+    The element propagators clamp the index, so an unreachable entry at position 0 lets the 1-based index address the
+    array, with no 0-based index and no shift. This is sound only when the index cannot be 0.
 
     :param model: the model
     :type model: FznModel
@@ -1366,10 +1306,9 @@ def _is_one_based(model: "FznModel", index: int) -> bool:
 
 def _array_int_element(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``array_int_element(i, A, c)`` as A[i] = c, where A is an array of constants and i is 1-based.
+    Handles ``array_int_element(i, A, c)`` as A[i] = c, for constants A and a 1-based i.
 
-    When i cannot be 0, A is padded with an unreachable leading entry so that the 1-based index addresses it
-    directly; otherwise an auxiliary 0-based index is created and shifted.
+    When i cannot be 0, A gets an unreachable first entry; else a shifted 0-based index is created.
     """
     index = model.var_index_of(args[0])
     array = model.int_list_of(args[1])
@@ -1384,12 +1323,10 @@ def _array_int_element(model: "FznModel", args: list[Term]) -> None:
 
 def _array_var_int_element(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``array_var_int_element(i, X, c)`` as X[i] = c, where X is an array of variables and i is 1-based.
+    Handles ``array_var_int_element(i, X, c)`` as X[i] = c, for variables X and a 1-based i.
 
-    Like ``array_int_element``, an index that cannot be 0 addresses a padded array directly. The padding
-    variable is a constant one rather than a repeat of X[0]: a propagator gathers its domains into a scratch
-    buffer, so the same variable appearing twice in one propagator would have its two copies written back
-    independently.
+    As for ``array_int_element``, with a constant variable as the padding: a repeat of X[0] would put the same variable
+    twice in one propagator.
     """
     index = model.var_index_of(args[0])
     array = model.var_list_of(args[1])
@@ -1410,18 +1347,13 @@ def _array_var_int_element(model: "FznModel", args: list[Term]) -> None:
 
 def _global_cardinality_low_up(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``global_cardinality_low_up(x, cover, lb, ub)``: value ``cover[i]`` occurs in ``x`` between
-    ``lb[i]`` and ``ub[i]`` times. Values not in the cover are unconstrained, and the variables may take
-    them (e.g. ``alldifferent_except_0`` covers only the non-zero values, leaving 0 free).
+    Handles ``global_cardinality_low_up(x, cover, lb, ub)``: ``cover[i]`` occurs in ``x`` between ``lb[i]`` and
+    ``ub[i]`` times; the other values are free (``alldifferent_except_0`` leaves 0 free).
 
-    NuCS's GCC propagator works over a contiguous value range and constrains every value in it, so the
-    cover alone is not enough: a value a variable can take but that is outside the cover would be wrongly
-    forbidden. We therefore span the cover together with the variable domains into a contiguous range and
-    give every uncovered value the unbounded capacity ``[0, n]`` (n = number of variables).
+    The GCC propagator constrains each value of a contiguous range, so the range spans the cover and the domains, and
+    each uncovered value gets the capacity ``[0, n]``.
 
-    Because that range follows the variable domains, a variable declared as a plain ``var int`` -- which the
-    parser widens to a very large default interval -- would make the parameter array explode, so an
-    unreasonably wide range is rejected rather than allocated.
+    A plain ``var int`` would make this range, and the parameters, huge: a too-wide range is an error.
     """
     variables = model.var_list_of(args[0])
     cover = model.int_list_of(args[1])

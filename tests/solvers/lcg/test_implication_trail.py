@@ -217,9 +217,9 @@ class TestImplicationTrail:
 
 def random_trails(rng: random.Random) -> list[tuple[NDArray, NDArray, NDArray, NDArray]]:
     """
-    Makes an implication trail of two variables in [0, 999] by six rounds of random pushes, each one a small step of a
-    bound, with a random pop after each round, and returns a copy of it at the end of each round, before its pop: long
-    chains, with rows that the pops make free and the next pushes write again.
+    Makes an implication trail of two variables in [0, 999] by six rounds of random small pushes, each followed by a
+    random pop, and returns a copy after each round, before its pop: long chains, with rows that the pops free and the
+    pushes write again.
 
     :param rng: the random generator
     :type rng: random.Random
@@ -247,9 +247,8 @@ def random_trails(rng: random.Random) -> list[tuple[NDArray, NDArray, NDArray, N
 
 def build_valid_trail() -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray]:
     """
-    Builds the implication trail of a path to choice point 1 on two variables in [0, 9]: at choice point 0, a
-    propagator sets [x0 >= 2]; choice point 0 then branches on the decision [x1 <= 5]; at choice point 1, a propagator
-    then sets [x0 >= 3].
+    Builds the trail of a path to choice point 1 on two variables in [0, 9]: at choice point 0 a propagator sets [x0 >=
+    2], then the decision [x1 <= 5]; at choice point 1 a propagator sets [x0 >= 3].
 
     :return: the state, the implication trail, the number of rows in use, the last row of each bound and the stack of
              choice points

@@ -11,12 +11,11 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-A hand-rolled tokenizer and recursive-descent parser for the FlatZinc subset that NuCS supports.
+A tokenizer and recursive-descent parser for the FlatZinc subset of NuCS.
 
-The parser turns FlatZinc text into a flat list of statement IR objects (:class:`ParDecl`,
-:class:`VarDecl`, :class:`ArrayDecl`, :class:`Constraint`, :class:`Solve`). It performs no semantic
-resolution: identifiers are kept as :class:`Id` and ranges as :class:`Range`; the model layer turns these
-into NuCS variables and constants.
+It turns FlatZinc text into a list of statements (:class:`ParDecl`, :class:`VarDecl`, :class:`ArrayDecl`,
+:class:`Constraint`, :class:`Solve`), with no semantic resolution: the model layer resolves :class:`Id` and
+:class:`Range`.
 """
 
 from dataclasses import dataclass, field
@@ -389,11 +388,10 @@ class Parser:
 
     def parse_domain(self) -> tuple[int, int, list[int] | None]:
         """
-        Parses a scalar integer/bool domain after ``var``: ``int``, ``lo..hi``, ``{v,..}`` or ``bool``.
+        Parses a scalar domain after ``var``: ``int``, ``lo..hi``, ``{v,..}`` or ``bool``.
 
-        NuCS domains are intervals, so a non-contiguous ``{v,..}`` domain is returned as its (min, max)
-        interval together with the explicit list of allowed values; the model layer posts a member
-        constraint to enforce the holes. A contiguous domain returns ``None`` as its value list.
+        A ``{v,..}`` domain with holes gives its interval and the allowed values, and the model posts a member
+        constraint; a contiguous domain gives ``None`` as values.
 
         :return: the (lo, hi) bounds and, for a non-contiguous set, the list of allowed values
         :rtype: Tuple[int, int, Optional[List[int]]]
@@ -513,11 +511,10 @@ class Parser:
 
 def _float_end(text: str, start: int, end: int) -> int:
     """
-    Returns where the number starting at ``start`` ends, which is past ``end`` when the integer literal ending at
-    ``end`` is in fact the head of a float literal.
+    Returns where the number at ``start`` ends: past ``end`` when the integer literal is the head of a float.
 
-    A ``.`` only starts a float when a digit follows, which leaves the ``lo..hi`` range punctuation intact. The
-    tokenizer makes a FLOAT token of a float, and accepts it only in an annotation (see _reject_floats).
+    A ``.`` starts a float only before a digit, so ``lo..hi`` stays a range. A float is accepted only in an annotation
+    (see _reject_floats).
 
     :param text: the FlatZinc source
     :type text: str
@@ -548,8 +545,8 @@ def _float_end(text: str, start: int, end: int) -> int:
 
 def _append_number(tokens: list[tuple[str, object]], text: str, start: int, end: int) -> int:
     """
-    Appends the INT token of the integer literal between ``start`` and ``end``, or the FLOAT token of the float
-    literal it starts.
+    Appends the INT token of the integer literal between ``start`` and ``end``, or the FLOAT token of the float that it
+    starts.
 
     :param tokens: the tokens so far
     :type tokens: List[Tuple[str, object]]
@@ -573,11 +570,10 @@ def _append_number(tokens: list[tuple[str, object]], text: str, start: int, end:
 
 def _reject_floats(tokens: list[tuple[str, object]]) -> None:
     """
-    Raises on the first float literal outside the arguments of an annotation.
+    Raises on the first float literal outside an annotation.
 
-    NuCS has no float variables, but an annotation can take a float, such as the base of restart_geometric. The
-    check runs on the whole input before parsing, so a float anywhere else is reported as the type error it really
-    is, whatever statement it is in.
+    NuCS has no float variables, but an annotation can take a float (the base of restart_geometric). The check runs
+    before the parsing, so a float is reported as a type error.
 
     :param tokens: the tokens of the whole input
     :type tokens: List[Tuple[str, object]]

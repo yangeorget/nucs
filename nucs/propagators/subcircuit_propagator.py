@@ -46,11 +46,10 @@ def get_complexity_subcircuit(n: int, parameters: NDArray) -> int:
 
 def get_state_subcircuit(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: scratch space for the fixed predecessors, the chain starts
-    and the nodes the chain walks have visited, which compute_domains_subcircuit would otherwise allocate on every
-    call.
+    Returns the size of the state block: scratch space for the fixed predecessors, the chain starts and the visited
+    nodes.
 
-    Every cell is fully overwritten before it is read, so the whole block is untrailed scratch.
+    Each cell is written before it is read, so the block is untrailed scratch.
 
     :param n: the number of variables
     :type n: int
@@ -66,8 +65,8 @@ def get_state_subcircuit(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 @njit(cache=True)
 def get_triggers_subcircuit(n: int, variable: int, parameters: NDArray) -> int:
     """
-    Returns the triggers for this propagator: a bound can land on a label the fixed successors rule out, or leave a
-    node's own label, without any successor becoming fixed, so every bound change counts.
+    Returns the triggers: a bound can land on an excluded label, or leave the own label of a node, with no new fixed
+    successor, so each bound change counts.
 
     :param n: the number of variables
     :type n: int

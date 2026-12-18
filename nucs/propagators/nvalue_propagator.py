@@ -32,12 +32,9 @@ STATE_ORDER = 2  # n by upper bound, then n by lower bound
 
 def get_state_nvalue(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the change-report cell, a cold flag and the two sort
-    permutations this propagator used to rebuild with np.argsort on every call.
+    Returns the size of the state block: the change report, a cold flag and the two sort permutations, n - 1 of each.
 
-    A stale permutation is still a permutation, so the whole block is an untrailed hint and nothing here
-    needs restoring on backtrack -- the same bargain alldifferent makes, and the sorts are warm-started from
-    it by the same helper. Both orders are over the x_i only, so there are n - 1 of each.
+    A stale permutation is still a permutation, so the block is an untrailed hint, as for alldifferent.
 
     :param n: the number of variables, one more than the number of x_i
     :type n: int
@@ -86,11 +83,10 @@ def get_triggers_nvalue(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`y = |\\{x_0, ..., x_{n-1}\\}|`, the number of distinct values taken by the x_i.
+    Implements :math:`y = |\\{x_0, ..., x_{n-1}\\}|`, the number of distinct values of the x_i.
 
-    Full domain consistency is NP-hard, so this bounds the count variable y between the maximum number of
-    pairwise-disjoint domains (a guaranteed-distinct lower bound) and ``min(n, |union of the domains|)``, and
-    handles the all-equal case y = 1 exactly.
+    Domain consistency is NP-hard: y is bounded between the largest number of disjoint domains and ``min(n, |union of
+    the domains|)``, and the case y = 1 is exact.
 
     :param domains: the domains of the variables, x is the first n-1 domains, y is the last domain
     :type domains: NDArray

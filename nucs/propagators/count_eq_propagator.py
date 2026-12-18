@@ -50,19 +50,14 @@ STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
 
 def get_state_count_eq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: two trailed counters, the change-report cell, and a
-    permutation of the x_i whose live prefix is the ones still undetermined.
+    Returns the size of the state block: two trailed counters, the change report, and a permutation of the x_i whose
+    live prefix holds the undetermined ones.
 
-    An x_i is *undetermined* while a is inside its domain and it is not fixed to a; it leaves that state
-    when a drops out of its domain (it can never equal a) or when it grounds on a (it must). Domains only
-    narrow down a branch, so neither departure can be undone within one, and the propagator's whole first
-    pass is over the ones that have not departed.
+    An x_i is undetermined while a is in its domain and it is not fixed to a. Domains only narrow, so an x_i that leaves
+    this set does not come back in the branch.
 
-    Only the size of the live prefix is trailed, not the permutation, which is the sparse set's standard
-    bargain: a departing x_i is swapped to the end of the prefix, so the places past the size hold exactly
-    the ones that have left, and restoring the size re-admits exactly those. `count_max` is not stored at
-    all -- with count_min fixed to a and live_nb able to go either way, `count_max = count_min + live_nb` --
-    which keeps the trailed prefix the engine copies on every call down to two cells.
+    Only the size of the live prefix is trailed: a leaving x_i is swapped to the end of the prefix, so restoring the
+    size restores the set. count_max is count_min + live_nb, so the trailed prefix has only two cells.
 
     :param n: the number of variables, one more than the number of x_i
     :type n: int
@@ -99,7 +94,7 @@ def get_triggers_count_eq(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True, inline="always")
 def _compute_domains_count_eq_plain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Scans every variable: the plain path, for a propagator too narrow to carry a live set.
+    Scans all the variables: the plain path, for a propagator too narrow for a live set.
 
     Implements :math:`\\sum_i (x_i == a) = x_{n-1}`.
 
@@ -273,8 +268,8 @@ def compute_domains_count_eq(domains: NDArray, parameters: NDArray, prop_state: 
 @njit(cache=True, inline="always")
 def write_count_eq_fixed(domains: NDArray, a: int, needed: int, row: int, out: NDArray) -> int:
     """
-    Writes [x_k >= a] and [x_k <= a] for the first x_k fixed to a. The x_i of the literal is not one of them: its
-    bounds hold a, and it is not fixed.
+    Writes [x_k >= a] and [x_k <= a] for the first x_k fixed to a. The x_i of the literal is not fixed, so it is not one
+    of them.
 
     :param domains: the bounds that the call read, the x_k then the counter
     :type domains: NDArray
@@ -303,8 +298,8 @@ def write_count_eq_fixed(domains: NDArray, a: int, needed: int, row: int, out: N
 @njit(cache=True, inline="always")
 def write_count_eq_excluded(domains: NDArray, a: int, needed: int, row: int, out: NDArray) -> int:
     """
-    Writes, for the first x_k whose bounds exclude a, the bound that excludes it, as weak as it can be: [x_k >= a + 1]
-    or [x_k <= a - 1]. The x_i of the literal is not one of them: its bounds hold a.
+    Writes, for the first x_k whose bounds exclude a, the weakest bound that excludes it: [x_k >= a + 1] or [x_k <= a -
+    1]. The x_i of the literal is not one of them.
 
     :param domains: the bounds that the call read, the x_k then the counter
     :type domains: NDArray

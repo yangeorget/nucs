@@ -27,8 +27,8 @@ def run_example_main(
     """
     Returns a function that runs the __main__ of an example as the command line does, and returns its solver.
 
-    A test of the solver that the example builds checks the example itself: a test that builds its own solver would
-    still pass after a change to the example's search, which is what this protects.
+    So the test checks the example: a test with its own solver would still pass after a change to the search of the
+    example.
 
     :param monkeypatch: the pytest fixture that replaces sys.argv and the runners of the examples
     :type monkeypatch: pytest.MonkeyPatch

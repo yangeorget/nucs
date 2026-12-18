@@ -154,22 +154,17 @@ ACTIVITY_DECAY_DEFAULT = 0.95
 
 class LcgSolver(TreeSearchSolver):
     """
-    A solver that will learn clauses from its failures (lazy clause generation).
+    A solver that learns clauses from its failures (lazy clause generation).
 
-    Its propagation is always bound consistency, and no parameter selects another one: the conflict analysis needs a
-    reason for each change of a bound, and a custom consistency algorithm gives none.
+    Its propagation is always bound consistency: the conflict analysis needs a reason for each bound change, and a
+    custom consistency algorithm gives none.
 
-    It records each bound change on the path, with its choice point and its reason, on the implication trail
-    (nucs.solvers.lcg.implication_trail), and each decision is one literal on its own choice point
-    (nucs.solvers.lcg.decisions). At each conflict, it learns a clause by the 1UIP analysis
-    (nucs.solvers.lcg.conflict_analysis), with the explain functions of the propagators, adds it to the store, which
-    propagates the clauses and deletes the clauses that the search does not use (nucs.solvers.lcg.clause_store), and
-    jumps back to the assertion level of the clause, where the clause sets its asserting literal (learn_and_backjump).
-    After a solution, the nogood of the solution is a conflict too: the bound of the objective when it is armed, else
-    the decisions of the path. It finds the solutions and the optima of BacktrackSolver, with another tree, and the
-    solutions can come in another order. The debug mode keeps the learned clauses (learned_clauses), so that the tests
-    can check them. ARCHITECTURE.md ("The solve loop of LcgSolver") gives an overview, and design/proposals/lcg.md
-    the design.
+    It records each bound change on the implication trail, and each decision is one literal on its own choice point. At
+    each conflict, it learns a clause by the 1UIP analysis, adds it to the store, and jumps back to the assertion level
+    of the clause, where the clause sets its literal. After a solution, the nogood of the solution is a conflict too. It
+    finds the solutions and the optima of BacktrackSolver, with another tree and maybe another order. The debug mode
+    keeps the learned clauses for the tests. See ARCHITECTURE.md ("The solve loop of LcgSolver") and
+    design/proposals/lcg.md.
     """
 
     def __init__(
@@ -261,8 +256,7 @@ class LcgSolver(TreeSearchSolver):
 
     def _grow_clause_store(self) -> None:
         """
-        Doubles each array of the store of the learned clauses that has no room for one more clause, and in debug mode
-        each array of their log.
+        Doubles each array of the clause store that is full, and in debug mode each array of the log.
         """
         if self.debug:
             # a clause has at most one literal for each bound
@@ -287,8 +281,8 @@ class LcgSolver(TreeSearchSolver):
 
     def _reduce_clause_store(self) -> None:
         """
-        Deletes half of the learned clauses that the store can delete (see reduce_clause_store), and sets the limit of
-        the next reduction: the interval grows by REDUCTION_INCREMENT conflicts at each reduction, as in Glucose.
+        Deletes half of the deletable clauses (see reduce_clause_store), and sets the limit of the next reduction: the
+        interval grows by REDUCTION_INCREMENT conflicts each time, as in Glucose.
         """
         deleted_nb = reduce_clause_store(
             self.clause_lits,
@@ -313,9 +307,9 @@ class LcgSolver(TreeSearchSolver):
 
     def _grow_choicepoints(self) -> None:
         """
-        Doubles the stack of the choice points, and makes the stamps of the levels as long.
+        Doubles the stack of the choice points, and the level stamps with it.
 
-        The new stamps are all zero, the last stamp too: no cell holds a stamp that a later analysis gives.
+        The new stamps are zero, so no cell holds a stamp that a later analysis gives.
         """
         super()._grow_choicepoints()
         self.level_stamps = np.zeros(len(self.choicepoints), dtype=np.int64)
@@ -333,8 +327,7 @@ class LcgSolver(TreeSearchSolver):
 
     def learned_clauses(self) -> list[tuple[list[tuple[int, int]], int, int, int]]:
         """
-        Returns the clauses that the conflict analysis learned, in the order of the failures. Only the debug mode
-        keeps them: without it, the list is empty.
+        Returns the learned clauses, in the order of the failures. Only the debug mode keeps them.
 
         :return: for each clause, its literals as (var_side, value) pairs with the asserting literal first, the level of
                  the conflict, the assertion level (-1 when the clause does not assert a literal), and the number of
@@ -357,10 +350,10 @@ class LcgSolver(TreeSearchSolver):
 
     def _start_search(self) -> None:
         """
-        Empties the store of the learned clauses, and the log of the debug mode, before a new search.
+        Empties the clause store, and the debug log, before a new search.
 
-        A clause is valid only inside the search that learned it: during an enumeration, it can remove the solutions
-        found before it; during an optimization, the solutions that are not better than the best one.
+        A clause is valid only in the search that learned it: it can remove the solutions found before it, or those not
+        better than the best one.
         """
         self.store_top.fill(0)
         self.reduction_interval = REDUCTION_FIRST
@@ -374,8 +367,8 @@ class LcgSolver(TreeSearchSolver):
 
     def _record_root(self) -> None:
         """
-        Builds the implication trail again for the root that the solver has just set, with no pending literal, and
-        applies the unit clauses there, before the propagation of the root (design/proposals/lcg.md, 4.7).
+        Builds the implication trail again for the new root, with no pending literal, and applies the unit clauses there
+        (design/proposals/lcg.md, 4.7).
         """
         self.pending_lit[PENDING_LIT_VAR_SIDE] = -1
         # a pending conflict is about the implication trail that the root replaces
@@ -406,11 +399,10 @@ class LcgSolver(TreeSearchSolver):
 
     def _backtrack(self) -> bool:
         """
-        Moves the search on from a solution: the search analyzes the nogood that forbids the solution, and jumps back
+        Moves the search on from a solution: the search analyzes the nogood of the solution and jumps back
         (design/proposals/lcg.md, 4.7).
 
-        When the objective is armed, the nogood is the literal that its bound forbids, [obj >= best] when minimizing;
-        else it is the set of the decisions on the path, whose negation blocks the path.
+        With an armed objective, the nogood is the literal that its bound forbids; else it is the decisions on the path.
 
         :return: true iff the search can continue
         :rtype: bool
@@ -483,11 +475,10 @@ class LcgSolver(TreeSearchSolver):
 
     def _run_search_loop(self) -> tuple[int, NDArray | None]:
         """
-        Runs the compiled search loop of LcgSolver until it returns, by forwarding the solver state to it.
+        Runs the compiled search loop until it returns.
 
-        It grows the implication trail (SOLVER_ITRAIL_FULL) and the store of the learned clauses, with their log in
-        debug mode (SOLVER_CLAUSES_FULL), and reduces the store (SOLVER_REDUCE_CLAUSES), itself when the loop asks for
-        it, and calls the loop again.
+        It grows the implication trail and the clause store (and the log in debug mode), reduces the store when the loop
+        asks, and calls the loop again.
 
         :return: why the loop returned, and the solution when it found one
         :rtype: Tuple[int, Optional[NDArray]]
@@ -1116,8 +1107,7 @@ def is_itrail_valid(
 @njit(cache=True, inline="always")
 def objective_nogood(bb: NDArray) -> tuple[int, int]:
     """
-    Returns the literal that the bound of the objective forbids: [obj >= best] when minimizing, [obj <= best] when
-    maximizing. It is the negation of the bound that tighten_objective applies.
+    Returns the literal that the objective bound forbids: [obj >= best] when minimizing, [obj <= best] when maximizing.
 
     :param bb: the branch-and-bound bound as a Numpy array of variable, bound and value
     :type bb: NDArray
@@ -1149,9 +1139,8 @@ def backjump(
     """
     Goes back to the end of a level, before the decision of the next level (design/proposals/lcg.md, 4.6).
 
-    The undo trail goes back to the mark of choice point level: the size of the undo trail when that level branched.
-    The implication trail goes back to the other mark of the same choice point, and the head of the clause propagation
-    comes down with it. The pending literal of an interior EQ belongs to a level that the backjump leaves.
+    The undo trail and the implication trail go back to the two marks of the choice point, and the head of the clause
+    propagation comes down with them. The pending literal of an interior EQ is dropped.
 
     :param statistics: the statistics array
     :type statistics: NDArray
@@ -1198,11 +1187,10 @@ def save_bound_values(
     state: NDArray, itrail: NDArray, itrail_top: NDArray, itrail_mark: int, saved_values: NDArray
 ) -> None:
     """
-    Saves the value of each variable that is bound and has a row above a mark of the implication trail, before a
-    backjump or a restart to that mark unbinds it: phase saving (design/proposals/lcg.md, 6.2).
+    Saves the value of each bound variable that has a row above a mark, before a backjump or a restart unbinds it: phase
+    saving (design/proposals/lcg.md, 6.2).
 
-    The domains are the head of state, so the bound var_side is state[var_side]. A variable with no row above the mark
-    keeps its domain, and its saved value. A variable with several rows gets the same value several times.
+    A variable with no row above the mark keeps its domain and its saved value.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -1276,23 +1264,16 @@ def learn_and_backjump(
 ) -> int:
     """
     Learns a clause from the pending conflict, jumps back to its assertion level, and sets its asserting literal there
-    (design/proposals/lcg.md, 4.5, 4.6 and 4.7).
+    (design/proposals/lcg.md, 4.5 to 4.7).
 
-    A clause of one literal asserts at level 0, where no backjump undoes it, with REASON_ROOT; a longer clause gets its
-    watches and asserts with REASON_CLAUSE (attach_clause). When the new clause fails at the assertion level, that is a
-    new conflict, and the loop analyzes it.
+    A unit clause asserts at level 0 with REASON_ROOT; a longer clause gets its watches and asserts with REASON_CLAUSE.
+    Then the objective bound is applied again, with REASON_ROOT. A clause or a bound that fails at the assertion level
+    is a new conflict, which the loop analyzes.
 
-    The clause gets its watches before the bound of the objective is applied again, so that a stored clause never stays
-    without watches. Then the bound is applied again, with REASON_ROOT: it holds for the rest of the search, but the
-    backjump undid it. When it fails at the assertion level, that is a new conflict, [obj >= best] when minimizing, and
-    the loop analyzes it.
+    An analysis that meets a wrong explanation gives no clause: the debug mode stops; else the conflict becomes the
+    nogood of the decisions, which is always valid.
 
-    An analysis that meets a wrong explanation gives no clause. The debug mode stops on it; else the conflict becomes
-    the nogood of the decisions on the path, whose negation is always valid and asserts the negation of the last
-    decision.
-
-    The store must have room for the clause, and in debug mode the log too: when one has not, the conflict stays
-    pending, and the caller grows the store and calls again.
+    When the store or the log is full, the conflict stays pending, and the caller grows the store and calls again.
 
     :param statistics: a Numpy array of statistics
     :type statistics: NDArray

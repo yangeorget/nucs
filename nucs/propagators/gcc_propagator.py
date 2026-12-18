@@ -44,18 +44,12 @@ def get_complexity_gcc(n: int, parameters: NDArray) -> int:
 
 def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the cell it reports its changes in, a persistent
-    cold/warm flag, the two partial-sum
-    tables built from the capacities, and the scratch space compute_domains_gcc used to allocate with
-    np.empty/np.zeros on every call.
+    Returns the size of the state block: the change report, a cold flag, the two partial-sum tables and the scratch
+    space of compute_domains_gcc.
 
-    The two partial-sum tables are a function of parameters alone, which the engine never writes, so they
-    are built once on the cold call instead of on every one. Every other cell is either fully overwritten
-    before it is read (bounds, t, d, h, ranks), explicitly re-zeroed by compute_domains_gcc itself
-    (stable_intervals, stable_sets, new_mins, which used to come from a fresh np.zeros) or a stale
-    permutation, which is still a permutation (the sort permutations, warm-started like alldifferent's).
-    The entailment test's value counts come last. So the whole block is an untrailed hint: staleness costs time,
-    never correctness.
+    The partial-sum tables depend only on the parameters, so the cold call builds them once. The other cells are written
+    before they are read, set to zero by compute_domains_gcc, or permutations; the value counts of the entailment test
+    come last. So the block is an untrailed hint: a stale block costs time, never correctness.
 
     :param n: the number of variables
     :type n: int
@@ -91,16 +85,10 @@ def get_triggers_gcc(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def init_partial_sum_into(partial_sum: NDArray, first_value: int, m: int, values: NDArray) -> None:
     """
-    Inits the partial_sum data structure:
-    ---------------------
-    | sm | first_value |
-    ---------------------
-    | ds  | last_value  |
-    ---------------------
+    Inits the partial_sum data structure: --------------------- | sm | first_value | --------------------- | ds  |
+    last_value  | ---------------------
 
-    Writes into a caller-provided (2, m + 6) table rather than allocating one, so that a propagator whose
-    capacities never change builds it once instead of on every call. The ds row is walked rather than
-    filled, so the table has to arrive zeroed -- which is what the np.zeros this replaced gave it for free.
+    It writes into a (2, m + 6) table of the caller, which must be zero: the ds row is not filled.
 
     :param partial_sum: the zeroed (2, m + 6) table to fill
     :type partial_sum: NDArray
@@ -473,12 +461,9 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
     """
     Returns whether the parameters make the constraint vacuous, whatever the domains.
 
-    A value that no variable is required to take (lower capacity 0) and that all of them may take (upper
-    capacity at least n) constrains nothing. When that holds for every value, every assignment satisfies the
-    constraint, so it need never be posted. The upper capacities are scanned first because that is what fails
-    fast on a constraint that does bind. MiniZinc produces these in quantity: global_cardinality_low_up leaves
-    the values outside its cover unconstrained, and a cover whose own capacities do not bite makes the lot
-    vacuous.
+    A value with a lower capacity of 0 and an upper capacity of at least n constrains nothing; when all the values are
+    so, the constraint is not posted. MiniZinc makes many of these: global_cardinality_low_up leaves the values outside
+    its cover free.
 
     :param n: the number of variables
     :type n: int
@@ -503,10 +488,9 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
 @njit(cache=True)
 def _is_entailed(domains: NDArray, parameters: NDArray, m: int, possible: NDArray, fixed: NDArray) -> bool:
     """
-    Returns whether every assignment within the domains satisfies the constraint: for each value, the variables
-    that can take it are within its upper capacity and those fixed to it already meet its lower one. Both counts
-    only move the safe way as domains shrink, so entailment holds for the rest of the subtree. Values outside
-    the cover are not constrained, and are not counted.
+    Returns whether each assignment of the domains satisfies the constraint: for each value, the variables that can take
+    it are within its upper capacity, and those fixed to it meet its lower one. Both counts only improve as domains
+    narrow. The values outside the cover are not counted.
 
     :param domains: the domains of the variables
     :type domains: NDArray
@@ -559,9 +543,8 @@ def _is_entailed(domains: NDArray, parameters: NDArray, m: int, possible: NDArra
 @njit(cache=True)
 def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     r"""
-    This propagator (Global Cardinality Constraint) enforces that
-    :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j.
-    It is adapted from "An efficient bounds consistency algorithm for the global cardinality constraint".
+    Enforces :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j (the global cardinality constraint). Adapted from
+    "An efficient bounds consistency algorithm for the global cardinality constraint".
 
     :param domains: the domains of the variables
     :type domains: NDArray
@@ -704,9 +687,8 @@ def skip_zero_capacities(domains: NDArray, parameters: NDArray, m: int) -> int:
 @njit(cache=True, inline="always")
 def gcc_capacity(parameters: NDArray, m: int, n: int, value: int, upper: bool) -> int:
     """
-    Returns the lower, or upper, capacity of a value. A value outside the values of the constraint has the lower
-    capacity 0 and the upper capacity n, which no variable can fill, so the explanations stay correct for any such
-    value.
+    Returns the lower or upper capacity of a value. A value outside the cover has a lower capacity of 0 and an upper
+    capacity of n, so the explanations stay correct for it.
 
     :param parameters: the first value, then the m lower capacities, then the m upper capacities
     :type parameters: NDArray
@@ -731,8 +713,8 @@ def gcc_capacity(parameters: NDArray, m: int, n: int, value: int, upper: bool) -
 @njit(cache=True, inline="always")
 def gcc_explain_full(domains: NDArray, x: int, a: int, b: int, needed: int, row: int, out: NDArray) -> int:
     """
-    Writes [y >= a] and [y <= b] for the first variables other than x whose domain is inside [a, b], when there are
-    at least needed of them: they fill the upper capacity of [a, b].
+    Writes [y >= a] and [y <= b] for the first variables other than x with a domain in [a, b], when there are at least
+    needed of them: they fill the upper capacity of [a, b].
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -774,8 +756,8 @@ def gcc_explain_full(domains: NDArray, x: int, a: int, b: int, needed: int, row:
 @njit(cache=True, inline="always")
 def gcc_explain_short(domains: NDArray, x: int, a: int, b: int, needed: int, row: int, out: NDArray) -> int:
     """
-    Writes, for each variable other than x that cannot take a value in [a, b], why it cannot, when at most needed - 1
-    other variables can: the lower capacity of [a, b] then needs x.
+    Writes why each variable other than x cannot take a value in [a, b], when at most needed - 1 other variables can:
+    the lower capacity of [a, b] then needs x.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

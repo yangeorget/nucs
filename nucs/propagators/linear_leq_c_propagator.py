@@ -55,11 +55,10 @@ def get_complexity_linear_leq_c(n: int, parameters: NDArray) -> int:
 
 def get_state_linear_leq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
+    Returns the size of the state block: the change report cell.
 
-    The cell is untrailed, and could not be anything else: it describes the call that has just happened,
-    not the node, so there is nothing about it to restore. The engine pre-sets it to 1 and reads it back
-    once, between the call and the write-back it decides.
+    It is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
+    after.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -203,8 +202,8 @@ def linear_constant(parameters: NDArray, terms: int) -> int:
 @njit(cache=True, inline="always")
 def linear_slack(domains: NDArray, parameters: NDArray, terms: int, sign: int, var_idx: int) -> int:
     """
-    Returns sign * c minus the smallest value of sum(sign * a_i * x_i) over the terms other than var_idx: the room
-    that the side sum(sign * a_i * x_i) <= sign * c leaves to the term var_idx, negative when the side fails.
+    Returns sign * c minus the smallest value of sum(sign * a_i * x_i) over the other terms: the room that the side
+    leaves to term var_idx, negative when the side fails.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -241,15 +240,14 @@ def explain_linear(
     out: NDArray,
 ) -> int:
     """
-    Explains a literal, or a failure, of sum(a_i * x_i) <= c, >= c or = c (design/proposals/lcg.md, 5.2).
+    Explains a literal or a failure of sum(a_i * x_i) <= c, >= c or = c (design/proposals/lcg.md, 5.2).
 
-    The side sum(s * a_i * x_i) <= s * c (s is 1 or -1) bounds each term by the smallest values of the other terms:
-    the explanation is [x_i >= min_i] for s * a_i > 0, and [x_i <= max_i] for s * a_i < 0, for each other term with a
-    factor. For a literal, s is the side that bounds the variable in the direction of the literal; for a failure, it is
-    the side that the bounds violate.
+    The side sum(s * a_i * x_i) <= s * c bounds each term by the smallest values of the other terms: [x_i >= min_i] for
+    s * a_i > 0, [x_i <= max_i] for s * a_i < 0. For a literal, s is the side that bounds the variable in its direction;
+    for a failure, the violated side.
 
-    This is correct only when the bounds that the call read force the literal, or the failure. The loop of
-    linear_eq_c can use a bound that the call changed (5.2): then the explanation falls back to the naive one.
+    This needs the bounds that the call read to force the literal: when the loop of linear_eq_c uses a changed bound,
+    the explanation is the naive one.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

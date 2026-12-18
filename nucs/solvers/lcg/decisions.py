@@ -52,8 +52,7 @@ def decision_literal(
     Returns the literal of a decision of a domain heuristic, and writes the second literal of an interior EQ in
     pending_lit.
 
-    An EQ value at or outside a bound of the domain gives one literal, at that bound, as branch does when it clamps the
-    value: min_cost returns -1 when no value of the domain has a positive cost.
+    An EQ value at or outside a bound gives one literal at that bound, as branch clamps the value.
 
     :param domain_min: the min of the domain of the variable
     :type domain_min: int
@@ -121,9 +120,8 @@ def decide(
     """
     Applies a decision literal on a new choice point.
 
-    The choice point records the undo trail position, where a backjump to its level restores to, and the choice point
-    above it gets the same mark, because it is where the search is about to work. Unlike branch, it parks no
-    alternative: the learned clause gives the next branch.
+    The choice point records the undo trail position for a backjump, and the choice point above gets the same mark.
+    Unlike branch, it parks no alternative: the learned clause gives the next branch.
 
     :param state: all the backtrackable state
     :type state: NDArray

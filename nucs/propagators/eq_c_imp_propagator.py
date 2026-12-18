@@ -61,11 +61,9 @@ def get_triggers_eq_c_imp(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_eq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x = c` for a constant c.
+    Implements the half reification :math:`b \\rightarrow x = c` for a constant c.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x = c`, this only enforces the equality when b is true
-    and the contrapositive (b becomes false when x = c is impossible); it never forces b true on entailment nor
-    removes c from x when b is false, so it wakes and filters strictly less.
+    It enforces x = c when b is true, and b false when x = c is impossible; it never forces b true or removes c from x.
 
     :param domains: the domains of the variables, b is the first domain, x the second
     :type domains: NDArray

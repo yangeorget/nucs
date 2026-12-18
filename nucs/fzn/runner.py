@@ -77,8 +77,7 @@ def run(
     """
     Solves the model and writes the FlatZinc solution stream.
 
-    Everything the FlatZinc interface defines -- solutions, the terminators and the statistics comments --
-    goes to ``out``; stderr is left to the caller for genuine diagnostics.
+    All the output that the FlatZinc interface defines goes to ``out``; stderr is for diagnostics.
 
     :param model: the built model
     :type model: FznModel
@@ -187,15 +186,12 @@ def run(
 
 def _interrupt_on_sigterm(solver: TreeSearchSolver) -> None:
     """
-    Makes SIGTERM interrupt the search, so that the run still prints its best solution, its terminator and
-    its statistics.
+    Makes SIGTERM interrupt the search, so that the run still prints its best solution, its terminator and its
+    statistics.
 
-    That is how MiniZinc enforces its time limit: SIGTERM about a second after the limit, SIGKILL a second
-    later. Left to the default action, SIGTERM kills the process with nothing printed. A Python handler alone
-    would not do either: it runs only once the main thread is back in the interpreter, which a search in
-    compiled code may not be before SIGKILL. The wakeup fd is written by the C-level handler as soon as the
-    signal arrives, so a thread blocked on it interrupts the solver at once; the Python handler, whenever it
-    runs, merely does the same.
+    MiniZinc sends SIGTERM about a second after its limit, then SIGKILL a second later. A Python handler runs only when
+    the main thread is back in the interpreter, which a compiled search may not be in time. The C-level handler writes
+    the wakeup fd at once, so a thread that waits on it interrupts the solver at once.
 
     :param solver: the solver to interrupt
     :type solver: TreeSearchSolver
@@ -226,22 +222,16 @@ def _run_optimize(
     timeout: float | None,
 ) -> None:
     """
-    Prints the optimum of an optimization problem, or the whole sequence of improving solutions.
+    Prints the optimum, or all the better solutions.
 
-    The FlatZinc interface prints only the optimal solution by default; ``-a`` and ``-i`` are what ask for
-    the intermediate ones. When they are given, each improving solution is printed as soon as it is found
-    and the last of them is the optimum. The search-complete marker is printed once the optimum has been
-    proven, and the unsatisfiable marker when no solution exists at all.
+    By default, only the optimum is printed; ``-a`` and ``-i`` ask for each better solution as it is found. The
+    search-complete marker comes when the optimum is proven, the unsatisfiable marker when there is no solution.
 
-    A time limit also turns streaming on, whatever the flags say. Printing only at the end is safe exactly
-    when the search is allowed to finish; under a deadline it is not, because the run may be ended from
-    outside -- MiniZinc enforces its own limit with SIGTERM, then SIGKILL -- and a kill that lands before the
-    end would lose a best solution that had never been printed. Streaming costs nothing there: MiniZinc keeps
-    the last solution it received.
+    A time limit also prints each solution: MiniZinc can kill the run before the end, and an unprinted best solution
+    would be lost.
 
-    The search runs in ``OPTIM_PRUNE`` mode: the tightened objective bound is applied to the choice points
-    and the search resumes where it was, instead of restarting from the initial domains after every
-    improving solution.
+    The search runs in ``OPTIM_PRUNE`` mode: the bound is applied to the choice points, and the search resumes where it
+    was.
 
     :param model: the built model
     :type model: FznModel
@@ -364,15 +354,13 @@ def _run_satisfy(
 
 def _print_statistics(solver: TreeSearchSolver, out: TextIO, init_time: float) -> None:
     """
-    Prints solver statistics as MiniZinc-style comment lines on the solution stream.
+    Prints the statistics as MiniZinc comment lines on stdout.
 
-    The FlatZinc interface puts statistics on standard output as comments, not on stderr: written anywhere
-    else, ``minizinc -s --solver nucs`` never sees them. This single block comes after the search, which the
-    specification allows as concluding output.
+    The FlatZinc interface reads them on stdout: ``minizinc -s --solver nucs`` does not see stderr. The block comes
+    after the search.
 
-    The block starts with the statistics that the FlatZinc specification names, which the tools of MiniZinc read for
-    each solver: nodes are the choices, and failures are the conflicts of LcgSolver or the failed propagator calls of
-    BacktrackSolver; the times are in seconds. The counters of NuCS follow, with their own names.
+    The standard statistics come first: nodes are the choices, failures are the conflicts of LcgSolver or the failed
+    propagator calls of BacktrackSolver, times are in seconds. The NuCS counters follow.
 
     :param solver: the solver
     :type solver: TreeSearchSolver

@@ -11,24 +11,19 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Warms the Numba JIT cache for all of NuCS's @njit code.
+Warms the Numba cache for all the @njit code of NuCS.
 
-Run once with NUMBA_CACHE_DIR pointing at a persistent directory (e.g. at Docker build time) so that every
-propagator, every explain function, every variable/value heuristic and the consistency algorithm are compiled and
-cached ahead of time, and no JIT happens at solve time.
+Run it once with NUMBA_CACHE_DIR on a persistent directory (for example when the Docker image is built), so that no JIT
+occurs at solve time.
 
-The solver does not call these functions directly: it compiles each one for a fixed explicit signature via
-``_get_wrapper_address`` (so it can dispatch through a function pointer). Numba keys cached artifacts by
-function *and* signature, so the warm-up MUST compile with those same explicit signatures -- calling the
-functions with example arrays would infer a different (e.g. C-contiguous) signature and the cache would miss
-at run time. We therefore compile each function exactly as :class:`BacktrackSolver` and :class:`LcgSolver` do.
+The solver compiles each propagator, explain function, heuristic and consistency algorithm for an explicit signature
+(``_get_wrapper_address``), and Numba keys the cache by function and signature: so the warm-up compiles them with the
+same signatures as the solvers. A call with example arrays would infer another signature, and the cache would miss.
 
-The rest is compiled by solves: the search loops of the two solvers, and the functions that the solvers call from
-Python. Some of these run only at an event: a solution, a restart, the growth of a store, the reduction of the
-learned clauses (after REDUCTION_FIRST conflicts). The FlatZinc runner solves small models in each mode of fzn-nucs,
-and a pigeonhole model gives LcgSolver more than 15,000 conflicts. A function that only an event calls, and that
-the warm-up does not reach, compiles in the timed run that reaches it: tests/scripts/test_warm_cache.py checks the
-modes of fzn-nucs, and compare_solvers.py notes each run that adds a file to the cache.
+Solves compile the rest: the search loops, and the functions that the solvers call from Python. Some run only at an
+event (a solution, a restart, a growth, a clause reduction), so the runner solves small models in each mode of fzn-nucs,
+and a pigeonhole model gives LcgSolver 15,000 conflicts. tests/scripts/test_warm_cache.py checks the modes of fzn-nucs,
+and compare_solvers.py notes each run that adds a file to the cache.
 """
 
 import io
@@ -78,8 +73,8 @@ FZN_MODES: list[tuple[bool, bool, bool | None]] = [  # all_solutions, free_searc
 
 def warm() -> None:
     """
-    Compiles and caches every propagator, explain function, heuristic and consistency algorithm with the solver's
-    signatures, then the search loops and their helpers by solves in each mode of fzn-nucs.
+    Compiles every propagator, explain function, heuristic and consistency algorithm with the signatures of the solvers,
+    then the search loops and their helpers by solves in each mode of fzn-nucs.
     """
     # compile each function for the signature that the solvers use (see TreeSearchSolver.__init__ and
     # LcgSolver.__init__)

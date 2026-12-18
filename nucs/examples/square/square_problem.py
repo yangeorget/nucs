@@ -22,16 +22,11 @@ from nucs.solvers.searches import Search
 
 class SquarePlacementProblem(Problem):
     """
-    The perfect square placement problem (CSPLIB problem #9).
+    The perfect square placement problem (CSPLIB #9, https://www.csplib.org/Problems/prob009/).
 
-    A set of squares of given integer sizes must be packed, edges parallel to the border and without overlap,
-    into a ``width`` by ``height`` master rectangle (a square when ``width == height``). The model has one
-    bottom-left corner ``(x_i, y_i)`` per square; the squares are kept disjoint by a global diffn constraint,
-    and two redundant cumulative constraints make the projection on each axis tight: scanning along x, the
-    squares covering a column must fit within the height, and symmetrically along y within the width. These
-    redundant resource constraints are what make the model propagate strongly.
-
-    CSPLIB problem #9 - https://www.csplib.org/Problems/prob009/
+    Squares of given sizes are packed with no overlap into a ``width`` by ``height`` rectangle. One corner ``(x_i,
+    y_i)`` per square; a diffn constraint keeps the squares disjoint, and two redundant cumulative constraints, one per
+    axis, make the propagation strong.
     """
 
     def __init__(self, width: int, height: int, sizes: list[int]) -> None:
@@ -66,13 +61,9 @@ class SquarePlacementProblem(Problem):
 
     def recommended_searches(self) -> list[Search]:
         """
-        Returns the recommended search for this problem.
-
-        It fills the master left to right then bottom to top: a first search places the x coordinates, a second
-        the y coordinates, each time choosing the square that can go leftmost (resp. lowest) and committing it
-        to that position (smallest-minimal-value variable heuristic with the min_value domain heuristic). The
-        cumulative constraints make this packing order propagate strongly. Pass it to a solver with
-        ``BacktrackSolver(problem, searches=problem.recommended_searches())``.
+        Returns the recommended search: the x coordinates first, then the y coordinates, each time the square that can
+        go leftmost (or lowest) at that position (smallest min with min_value). Use ``BacktrackSolver(problem,
+        searches=problem.recommended_searches())``.
 
         :return: a two-search sequential search, x coordinates then y coordinates
         :rtype: List[Search]

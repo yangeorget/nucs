@@ -61,10 +61,8 @@ def compute_domains_member_reif(domains: NDArray, parameters: NDArray, prop_stat
     """
     Implements :math:`b <=> x \\in \\{a_0, ..., a_{n-1}\\}`.
 
-    Domains are intervals, so filtering is bound-consistent: the allowed values that x can still take form a
-    window of the parameters, and only that window's ends can move a bound. Holes between allowed values
-    cannot be represented and are therefore left in place, which is also why b is only decided once the
-    window is empty (x is never in the set) or covers x's whole interval (x is always in it).
+    The filtering is bound consistent: only the ends of the window of allowed values can move a bound, and the holes
+    stay. So b is decided only when the window is empty, or covers the interval of x.
 
     :param domains: the domains of the variables, b is the first domain, x is the second domain
     :type domains: NDArray

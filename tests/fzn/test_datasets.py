@@ -13,10 +13,9 @@
 """
 Keeps the targets of the models in ``datasets/fzn`` true.
 
-Each model declares, as ``% nucs-target: NAME``, the propagator that it exists to measure. Nothing else reads this
-line, so it can become false with no error: since 6f1bd933, ``value_precede_chain`` posts one
-``VALUE_PRECEDE_CHAIN``, and ``value_precede_colouring`` kept the target ``VALUE_PRECEDE``, which it no longer posts.
-The benchmark then showed 0 calls on its target, and nothing failed.
+Each model declares the propagator that it measures (``% nucs-target: NAME``). Nothing else reads this line, so it can
+become false silently: ``value_precede_colouring`` kept the target ``VALUE_PRECEDE`` after it stopped posting it, and
+the benchmark showed 0 calls.
 """
 
 import os

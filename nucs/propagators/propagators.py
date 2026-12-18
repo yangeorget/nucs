@@ -942,11 +942,10 @@ ALG_VALUE_PRECEDE_CHAIN = register_propagator(
 @njit(cache=True, inline="always")
 def watchers(triggers_offsets: NDArray, variable: int) -> tuple[int, int]:
     """
-    Returns the slice of triggers that holds every propagator that watches a variable, each once, in increasing order.
+    Returns the slice of triggers with each propagator that watches a variable, once, in increasing order.
 
-    A propagator is listed under each (variable, event mask) that its trigger on the variable intersects, and the mask of
-    all the events intersects every trigger that is not empty. A propagator that never wakes on the variable, such as a
-    linear constraint where its coefficient is 0, is not in the slice.
+    The mask of all the events meets each non-empty trigger. A propagator that never wakes on the variable, such as a
+    linear constraint with a zero coefficient, is not in the slice.
 
     :param triggers_offsets: the offsets of each (variable, event mask) slice of triggers
     :type triggers_offsets: NDArray

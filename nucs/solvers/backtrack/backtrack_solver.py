@@ -11,8 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-BacktrackSolver and its compiled search loop: one call of the loop searches for one solution, and stops early when
-an array it cannot grow runs out of room, when it must restart, or when it is interrupted.
+BacktrackSolver and its compiled search loop: one call of the loop searches for one solution, and stops early when an
+array is full, at a restart, or at an interruption.
 """
 
 import logging
@@ -224,20 +224,14 @@ def run_search_loop(
     variable_searches: NDArray,
 ) -> tuple[int, NDArray | None]:
     """
-    Searches for one solution, stopping early when an array it cannot grow runs out of room.
+    Searches for one solution, and stops early when an array that it cannot grow is full.
 
-    It returns before the end of the search because the undo trail and the choice point stack belong to the
-    caller: when either fills up, the returned status names it and no solution comes back, for _next_solution
-    to grow that array and call again. Nothing of the search is lost in between.
+    The undo trail and the choice point stack belong to the caller: when one is full, the status names it, and
+    _next_solution grows it and calls again with no loss. The status is a return value because only the Python caller
+    reads it: None alone cannot tell "the search is over" from "grow an array".
 
-    The status is returned rather than written into a one-cell array because nothing inside @njit reads
-    it -- it is the reason the loop stopped, and only the Python caller acts on it. A solution alone
-    cannot carry that reason: None means both "the search is over" and "grow an array and call me again".
-
-    Expects the propagation queue to already hold the propagators that need to run: the callers enqueue
-    all the propagators (buckets_init) before the first call, and rely on backtrack to schedule the
-    propagators affected by a parked alternative, or by the objective bound it re-applies, between subsequent
-    calls.
+    The queue must already hold the propagators to run: the callers call buckets_init before the first call, and
+    backtrack schedules the propagators of an alternative or of the objective bound between calls.
 
     :param statistics: a Numpy array of statistics
     :type statistics: NDArray

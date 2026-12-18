@@ -49,26 +49,15 @@ STATE_LIVE = 3
 
 def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: a live-tuple sparse set, the change report and a scratch copy of
-    the bounds.
+    Returns the size of the state block: a sparse set of the live tuples, the change report and a scratch copy of the
+    bounds.
 
-    A tuple that no longer fits inside the domains can never fit again, because domains only narrow, so the
-    set of tuples still worth testing shrinks monotonically down a branch. Keeping it means the scan costs
-    the tuples still alive rather than every tuple in the table, which is simple tabular reduction and what
-    Gecode's and Choco's table propagators do.
+    Domains only narrow, so a tuple that leaves never comes back: the scan costs the live tuples only (simple tabular
+    reduction, as in Gecode and Choco). Only the count of the removed tuples is trailed: a removed tuple is swapped past
+    the live prefix, so restoring the count restores the set.
 
-    Only the *count* of ruled-out tuples is trailed; the permutation itself is a hint. Removing a tuple swaps
-    it past the end of the live prefix, and every swap stays inside the window the choice point handed down,
-    so restoring the count restores the *set* however a sibling branch reordered it. A backtrack therefore
-    revives exactly the tuples it should, without the permutation being saved.
-
-    Unlike an active-variable prefix over a linear constraint -- which measured slower, because indirecting
-    to skip a multiply-add costs more than the multiply-add -- skipping a tuple here skips a loop over the
-    columns, so the indirection is amortised over the width of the table.
-
-    After the permutation, two hint cells for each variable hold the bounds of the valid tuples during a call. Each call
-    writes them before it reads them, so their content between two calls is of no importance. A new array at each call
-    cost 8% of the solve time of spot5, where relation makes 86% of the calls.
+    The hint cells after the permutation hold the bounds of the valid tuples during a call. A new array at each call
+    cost 8% of the time of spot5.
 
     :param n: the number of variables
     :type n: int

@@ -395,12 +395,10 @@ def update_domains_with_reasons(
     prop_idx: int,
 ) -> tuple[bool, int, int]:
     """
-    Applies a propagator's computed prop_domains as update_domains does, and adds a row to the implication trail for
-    each bound that moves, with the propagator as its reason and the index of the variable among the variables of the
-    propagator: when the propagator has the variable twice, the index tells which copy moved the bound.
+    Applies prop_domains as update_domains does, and adds a row for each moved bound, with the propagator as its reason
+    and the index of the copy that moved it.
 
-    The propagator call adds no row before its write-back, so the number of rows at the start of the write-back is the
-    first row of the call: the REASON_POS of each of its rows.
+    The call adds no row before its write-back, so the trail size at the start is the REASON_POS of all its rows.
 
     :param skip_prop_idx: the propagator whose domains these are when it is idempotent, so that its own writes do
                           not schedule it again; -1 when it is not, so that it is rescheduled like any other
@@ -517,12 +515,12 @@ def update_domains_of_copies_with_reasons(
     prop_idx: int,
 ) -> tuple[bool, bool, int, int]:
     """
-    Applies the computed prop_domains of a propagator that has a variable more than once, as update_domains_of_copies
-    does, and adds a row to the implication trail for each bound that moves, as update_domains_with_reasons does.
+    Applies prop_domains for a propagator that has a variable more than once, as update_domains_of_copies does, and adds
+    a row for each moved bound.
 
-    Each copy is intersected with the current bounds, so each row is a strict narrowing, and its ITRAIL_REASON_VAR_IDX
-    is the copy whose write moved the bound. When the intersection is empty, the rows that the earlier copies wrote
-    stay: each one is a sound narrowing of the call. The caller explains the failure at the first row of the call.
+    Each copy is intersected with the current bounds, so each row is a strict narrowing, by the copy in
+    ITRAIL_REASON_VAR_IDX. On an empty intersection, the earlier rows stay: each is a sound narrowing. The caller
+    explains the failure at the first row of the call.
 
     :param skip_prop_idx: the propagator whose domains these are when it is idempotent, so that its own writes
                           schedule it again only when its copies disagree; -1 when it is not, so that it is

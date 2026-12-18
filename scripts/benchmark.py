@@ -102,11 +102,9 @@ CHOICEPOINT_ARRAYS = (
 
 def _choicepoint_bytes(solver: BacktrackSolver) -> int:
     """
-    Returns the bytes the solver preallocates for backtrackable search state.
+    Returns the bytes that the solver allocates for the backtrackable search state.
 
-    RSS alone understates it: np.empty reserves address space that only becomes resident as the search
-    deepens, so a model that never goes deep never pays for the ceiling it nevertheless imposes. This is
-    the number the memory argument is actually about.
+    RSS shows less: np.empty reserves address space that becomes resident only when the search goes deep.
 
     :param solver: the solver
     :type solver: BacktrackSolver

@@ -151,9 +151,8 @@ class TestConflictAnalysisCompilation:
     )
     def test_compiled_body_has_no_refcount_calls(self, function: Callable, name: str) -> None:
         """
-        Checks that a function of the analysis holds no refcount call once compiled. No SIGN_* gives its signature, so a
-        direct call of the analysis compiles it first and gives the signature: a solve does not, since the search loop
-        that it loads from the cache holds its own copy of the analysis.
+        Checks that a function of the analysis has no refcount call once compiled. A direct call compiles it and gives
+        the signature: a solve loads the search loop, with its own copy of the analysis, from the cache.
         """
         problem, (w, v, x, u, y) = worked_example_problem()
         rows = [

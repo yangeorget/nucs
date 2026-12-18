@@ -37,17 +37,14 @@ def dom_wdeg_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses the unbound variable with the smallest ratio of its domain size to its weighted degree
-    (dom/wdeg, Boussemart et al. 2004, as in Choco; with a weight decay, Gecode's AFC).
+    Chooses the unbound variable with the smallest ratio of domain size to weighted degree (dom/wdeg, Boussemart et al.
+    2004, as in Choco; with a decay, the AFC of Gecode).
 
-    The weighted degree of a variable is the sum of the weights of the live propagators that watch it (see watchers):
-    a propagator that never wakes on the variable cannot fail because of it. A propagator is live when it
-    is not entailed and has an unbound variable other than this one: a propagator that can no longer fail on a
-    decision about this variable says nothing about it. A variable with no live propagator is chosen only when no
-    other variable is left, by smallest domain. Ties go to the first variable in decision order.
+    The weighted degree is the sum of the weights of the live propagators that watch the variable (see watchers). A
+    propagator is live when it is not entailed and has another unbound variable. A variable with no live propagator is
+    chosen only when no other is left, by smallest domain. Ties go to the first variable.
 
-    The cost is the number of propagators of the unbound decision variables, plus one scan of each of these
-    propagators, since its liveness is computed once.
+    Each propagator is scanned once, for its liveness.
 
     :param decision_variables: the decision variables
     :type decision_variables: NDArray

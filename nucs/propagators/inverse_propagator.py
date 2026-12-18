@@ -71,12 +71,10 @@ def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: N
     """
     Channels two inverse arrays next and prev of equal length: prev[j] = i iff next[i] = j.
 
-    Each array's values are the node labels of the *other* array's index set, and the two index sets are
-    numbered independently: next's i-th variable stands for node ``next_offset + i`` of prev's numbering and
-    prev's j-th for node ``prev_offset + j`` of next's. Both default to 0, so the plain 0-based channelling
-    needs no parameter; supplying the offsets lets a differently numbered pair (two 1-based MiniZinc arrays,
-    say) be channelled without shifting every variable into an auxiliary one. Both arrays are first trimmed
-    to their node labels, which is what bounds the indices this propagator derives from their values.
+    The values of each array are the labels of the index set of the other array: variable i of next is node
+    ``next_offset + i`` of prev, and variable j of prev is node ``prev_offset + j`` of next. Both offsets default to 0;
+    they let two 1-based MiniZinc arrays be channelled with no auxiliary variable. Both arrays are first trimmed to
+    their labels.
 
     :param domains: the domains of the variables, the next variables then the prev variables
     :type domains: NDArray

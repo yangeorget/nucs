@@ -87,11 +87,10 @@ def annotation_of(mzn: Path, key: str) -> str | None:
 
 def target_of(mzn: Path) -> str | None:
     """
-    Returns the propagator a model exists to exercise, declared in it as ``% nucs-target: NAME``.
+    Returns the propagator that a model measures, declared as ``% nucs-target: NAME``.
 
-    A model is worth keeping only if it actually calls the propagator it was written for, and the hottest
-    three are often the reifications and linear terms FlatZinc lowers everything else into. Declaring the
-    target is what lets the report say whether the model still earns its place.
+    The top three propagators are often the reifications and linear terms of the lowering, so the report needs the
+    target to tell whether the model still calls it.
 
     :param mzn: the model to read
     :type mzn: Path
@@ -104,8 +103,8 @@ def target_of(mzn: Path) -> str | None:
 
 def compile_model(mzn: Path, rebuild: bool = False) -> Path:
     """
-    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source. The cached
-    FlatZinc is out of date when the model, its data or a file of the library is newer.
+    Compiles a model to FlatZinc with the globals library of NuCS, and caches it next to the source. The cache is stale
+    when the model, its data or a library file is newer.
 
     :param mzn: the model to compile
     :type mzn: Path
@@ -137,7 +136,7 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
 def library_dir() -> Path:
     """
     Returns the globals library that ``minizinc --solver nucs`` reads: the mznlib of the registered NuCS, which can be
-    the library of another checkout than this one.
+    in another checkout.
 
     :return: the directory of the library
     :rtype: Path
@@ -152,11 +151,10 @@ def library_dir() -> Path:
 
 def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bool = False) -> dict[str, Any]:
     """
-    Solves one compiled model and returns its statistics, including the per-propagator call counts.
+    Solves one compiled model and returns its statistics, with the calls of each propagator.
 
-    The time is that of the search only, and the result gives the events of the JIT in it (see jit_activity.py).
-    Without warm_up, the first solve of a process loads the search loop from the Numba cache, or compiles it when the
-    cache is cold, and the time includes that work.
+    The time is that of the search, and the result gives its JIT events (see jit_activity.py). Without warm_up, the time
+    of the first solve includes a load or a compilation of the search loop.
 
     :param fzn: the compiled FlatZinc to solve
     :type fzn: Path

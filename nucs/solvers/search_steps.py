@@ -11,13 +11,12 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The steps of one node of the search, which the search loops share: the run_search_loop of BacktrackSolver
-(backtrack/backtrack_solver.py) and the run_search_loop of LcgSolver (lcg/lcg_solver.py).
+The steps of one node of the search, which the two search loops share.
 
-The steps are the search policy: when the search stops, which variable it branches on, and what it records after a
-failure and after a decision. The two loops differ only in how they decide, propagate and backtrack.
+The steps are the search policy: when the search stops, the variable to branch on, and what it records after a failure
+and a decision. The loops differ only in how they decide, propagate and backtrack.
 
-Each step is always inlined, so that the loop that calls it compiles as one function.
+Each step is inlined, so that each loop compiles as one function.
 """
 
 from numba import njit  # type: ignore
@@ -52,11 +51,11 @@ def stop_status(
     max_choicepoint: int,
 ) -> int:
     """
-    Returns why the search must stop before the propagation of a node, or SOLVER_RUNNING when it can go on.
+    Returns why the search must stop before the propagation of a node, or SOLVER_RUNNING.
 
-    The checks come before the state is touched: an interruption first, then the restart limit, so that the state the
-    solver restarts from is not a half-done one, then the room of the arrays. The arrays belong to the caller, so the
-    search stops for the solver to grow one, and does not overrun it: with boundscheck off, that is what would happen.
+    An interruption first, then the restart limit, so that the solver never restarts from a half-done state, then the
+    room of the arrays: the search stops for the solver to grow an array, because with boundscheck off it would write
+    past it.
 
     :param interruption: the cells of the interrupter, see INTERRUPTION_*
     :type interruption: NDArray
@@ -109,10 +108,9 @@ def select_variable(
     """
     Returns the variable to branch on, and the search that owns it.
 
-    The searches are sequential: the first search that still has an unbound decision variable owns the decision, and
-    chooses the variable with its own variable heuristic. With last-conflict (Lecoutre et al. 2009), the variable of
-    the last refuted decision, while it is unbound, takes the decision from the heuristic of the search that owns it.
-    The searches before that search have no unbound variable left, so this keeps the order of the searches.
+    The searches are sequential: the first search with an unbound decision variable chooses with its own heuristic. With
+    last-conflict (Lecoutre et al. 2009), the variable of the last refuted decision, while unbound, takes the decision
+    of the search that owns it; the earlier searches have no unbound variable, so the order of the searches stays.
 
     :param domains: the domains of the variables
     :type domains: NDArray
@@ -183,10 +181,10 @@ def select_variable(
 @njit(cache=True, inline="always")
 def record_failure(search_control: NDArray) -> None:
     """
-    Counts a failure, and makes the variable of the last decision the conflict variable of last-conflict.
+    Counts a failure, and makes the variable of the last decision the conflict variable.
 
-    A failure that follows a refutation keeps the conflict variable: after x fails on all its values, the search
-    refutes an earlier decision on y, and x must then be tried first, to test y.
+    A failure after a refutation keeps the conflict variable: after x fails on all its values, the search refutes an
+    earlier decision on y, and must then try x first.
 
     :param search_control: the control of the search, see SEARCH_CONTROL_*
     :type search_control: NDArray

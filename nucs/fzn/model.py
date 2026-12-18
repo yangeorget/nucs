@@ -11,11 +11,10 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The :class:`FznModel` turns a list of parsed FlatZinc statements into a NuCS :class:`Problem`.
+The :class:`FznModel` turns the parsed FlatZinc statements into a NuCS :class:`Problem`.
 
-It maintains an ordered symbol table mapping FlatZinc identifiers to NuCS variable indices or constants,
-allocates one NuCS variable per class of always-equal FlatZinc variables, and dispatches each constraint
-through the builtin registry.
+It keeps a symbol table from FlatZinc names to NuCS variables or constants, allocates one NuCS variable per class of
+equal variables, and posts each constraint through the builtin registry.
 """
 
 from dataclasses import dataclass
@@ -66,8 +65,7 @@ class OutputPlan:
     """
     The output items of a model, with their terms resolved once.
 
-    Each term of an output item is a NuCS variable or a constant. The plan keeps all the terms in one array, so that the
-    values of a solution come from one gather, not from one lookup in the symbol table for each term.
+    All the terms are in one array, so that the values of a solution come from one gather.
     """
 
     def __init__(self, items: list[OutputItem], terms: list[tuple[int, int]]) -> None:
@@ -133,13 +131,11 @@ class FznModel:
 
     def build(self, statements: list[Statement]) -> "FznModel":
         """
-        Builds the model from parsed statements: a declaration pass, an aliasing pass, the allocation of one
-        NuCS variable per equality class, then a constraint pass.
+        Builds the model: a declaration pass, an aliasing pass, one NuCS variable per equality class, then a constraint
+        pass.
 
-        The declaration pass only records variables, because ``bool2int``/``bool_eq``/``int_eq`` state that
-        two of them are always equal: a bounds solver represents such a pair as a single variable, so
-        allocating eagerly would waste both a variable and the propagator channelling it. The aliasing pass
-        therefore runs first and collapses those constraints into equality classes.
+        ``bool2int``, ``bool_eq`` and ``int_eq`` state that two variables are equal, and one variable is cheaper than
+        two plus a propagator: so the aliasing pass runs before the allocation.
 
         :param statements: the parsed statements
         :type statements: List[Statement]
@@ -234,12 +230,11 @@ class FznModel:
 
     def _absorb_aliases(self, constraints: list[Constraint]) -> list[Constraint]:
         """
-        Merges the equality classes of every constraint stating that two declared variables are equal, and
-        returns the constraints that remain to be posted.
+        Merges the equality classes of the constraints that state two declared variables equal, and returns the other
+        constraints.
 
-        A constraint is only absorbed when both operands are declared variables -- an operand fixed to a
-        constant is left to its regular handler -- and when their domains intersect, so an unsatisfiable
-        equality is reported by propagation rather than silently dropped.
+        Only two declared variables with intersecting domains are merged: a constant goes to its handler, and an
+        unsatisfiable equality is left to the propagation.
 
         :param constraints: the parsed constraints
         :type constraints: List[Constraint]
@@ -257,17 +252,11 @@ class FznModel:
 
     def _alias_operands(self, constraint: Constraint) -> tuple[str, str] | None:
         """
-        Returns the two declared variable names a constraint states to be always equal, or None when it
-        states no such thing.
+        Returns the two declared names that a constraint states equal, or None.
 
-        Besides ``bool2int`` / ``bool_eq`` / ``int_eq``, this recognises ``int_lin_eq([1, -1], [x, y], 0)``
-        (and the negated coefficient order), which is how MiniZinc writes x = y whenever it could not
-        collapse the two variables itself while flattening.
-
-        A non-zero right-hand side is deliberately not absorbed: ``x - y = c`` makes y an *offset* of x,
-        which an equality class cannot express -- representing it would need a view mechanism NuCS does not
-        have. Only operands that are both declared variables qualify; a constant one is left to the regular
-        handler.
+        This includes ``int_lin_eq([1, -1], [x, y], 0)`` (in both orders), which MiniZinc writes when it could not merge
+        the variables. A non-zero right-hand side makes y an offset of x, which a class cannot express. A constant
+        operand goes to the regular handler.
 
         :param constraint: the parsed constraint
         :type constraint: Constraint
@@ -555,10 +544,9 @@ class FznModel:
 
 def _intersect_values(values: list[int] | None, other: list[int] | None, lo: int, hi: int) -> list[int] | None:
     """
-    Intersects two lists of allowed values, restricted to the interval lo..hi.
+    Intersects two lists of allowed values in the interval lo..hi.
 
-    A None list means every value of the interval is allowed. The interval is never materialised, so an
-    unbounded domain (whose interval spans the whole default range) stays cheap.
+    None means all the values of the interval; the interval is never built, so an unbounded domain stays cheap.
 
     :param values: the allowed values, or None
     :type values: Optional[List[int]]

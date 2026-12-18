@@ -192,23 +192,13 @@ class Problem:
         """
         Initializes the offsets and the propagator variables and parameters.
 
-        Propagator specific data lives in global arrays; propagator p owns the slice
-        offsets[p, col]:offsets[p + 1, col] of each. The slices are contiguous, so one offset per propagator
-        suffices: one row per propagator plus a closing row holding the totals.
+        Propagator p owns the slice offsets[p, col]:offsets[p + 1, col] of each global array; a closing row holds the
+        totals.
 
-        The OFFSETS_STATE column is filled the same way. But unlike the other two columns, it holds absolute
-        indices into the solver's state array, not 0-based indices. Propagator state starts after the domains
-        and the entailment flags, at 2 * domain_nb + propagator_nb. This method can compute that base, so it
-        starts the column at it. Thus bc_algorithm slices state[offsets[p, OFFSETS_STATE]:offsets[p + 1,
-        OFFSETS_STATE]] directly, as it does for propagator_variables and propagator_parameters. No extra
-        argument for the base is necessary.
-
-        The OFFSETS_STATE_HINT column splits the state block of each propagator in two. It holds the absolute
-        index where the untrailed hint suffix of propagator p starts. Thus the trailed prefix of p is
-        [offsets[p, OFFSETS_STATE], offsets[p, OFFSETS_STATE_HINT]). The trailing loop of bc_algorithm reads
-        both bounds from the offsets row that it has already loaded. This value is a column, not an array of
-        its own, because this table is for per-propagator widths. An array of its own would add a second
-        cache line on the per-call path. It would also add a fourth argument to SIGN_CONSISTENCY_ALG.
+        OFFSETS_STATE holds absolute indices in the state array, from 2 * domain_nb + propagator_nb, so that
+        bc_algorithm slices the state directly. OFFSETS_STATE_HINT is where the untrailed hint suffix of each block
+        starts: the trailed prefix is [offsets[p, OFFSETS_STATE], offsets[p, OFFSETS_STATE_HINT]). It is a column, so
+        that the call loads one row and SIGN_CONSISTENCY_ALG keeps its arguments.
         """
         logger.debug("Initializing offsets")
         self.offsets = np.zeros((self.propagator_nb + 1, OFFSETS_WIDTH), dtype=np.uint32)
@@ -247,13 +237,12 @@ class Problem:
 
     def init_triggers(self) -> None:
         """
-        Initializes the triggers, mapping each (variable, event) pair to the propagators to schedule.
+        Initializes the triggers: the propagators to schedule for each (variable, event).
 
-        A dense (domain_nb, EVENT_MASK_NB, propagator_nb) array would be mostly empty (and huge), so the map
-        is stored in CSR form: triggers is the flat list of propagators and triggers_offsets delimits, for
-        each (variable, event), its slice -- offsets[variable * EVENT_MASK_NB + event] up to the next offset.
+        A dense array would be huge and mostly empty, so the map is CSR: triggers is the flat list, and triggers_offsets
+        gives the slice of each (variable, event).
 
-        Requires propagator_infos, the offsets and the propagator variables and parameters to be initialized.
+        It needs propagator_infos, the offsets and the propagator variables and parameters.
         """
         logger.debug("Initializing triggers")
         # only the algorithms of the problem, so that the init cost depends on the problem
@@ -308,11 +297,10 @@ class Problem:
 @njit(cache=True)
 def compute_priority(complexity: int) -> int:
     """
-    Returns the index of the priority bucket a propagator of a given complexity belongs to.
+    Returns the priority bucket of a propagator of a given complexity.
 
-    The index is ceil(floor(log2(complexity)) / BUCKET_FACTOR), clamped to [0, BUCKET_NB - 1]; a complexity
-    of 1 or less lands in bucket 0. With a factor of 1 that is plain floor(log2(complexity)), which is what
-    this used to compute.
+    ceil(floor(log2(complexity)) / BUCKET_FACTOR), clamped to [0, BUCKET_NB - 1]; a complexity of 1 or less goes to
+    bucket 0.
 
     :param complexity: the time complexity of the propagator
     :type complexity: int
@@ -386,8 +374,8 @@ def fill_triggers(
     get_triggers_addrs: NDArray,
 ) -> None:
     """
-    Fills the flat CSR triggers array, writing each propagator into the slice of every (variable, event) it
-    triggers; cursors holds, per (variable, event), the next write position (initialized to the slice start).
+    Fills the CSR triggers: each propagator goes into the slice of each (variable, event) that it triggers on; cursors
+    holds the next write position of each slice.
 
     :param triggers: the flat triggers array to fill
     :type triggers: NDArray
@@ -438,13 +426,11 @@ def variable_trigger(
     copies: int,
 ) -> int:
     """
-    Returns the events of a variable that call a propagator again, for the variable at an index of the propagator.
+    Returns the events of the variable at an index of a propagator that call the propagator again.
 
-    A propagator is in the slice of a (variable, event) pair at most once. When the propagator has a variable more
-    than once (INFO_COPIES), its copies can have different watchers: linear_leq_c on [x, y, x] with the
-    coefficients [0, 1, 1] watches nothing on the first copy, and MAX on the last one. The variable then gets the union
-    of the watchers of all its copies, at its first copy, and the other copies get no event. A propagator that has no
-    copies needs no scan.
+    A propagator is at most once in the slice of a (variable, event). When it has a variable twice (INFO_COPIES), the
+    copies can have different watchers (linear_leq_c on [x, y, x] with [0, 1, 1] watches nothing on the first copy): the
+    first copy gets the union, and the other copies get no event.
 
     :param trigger_fct: the get_triggers function of the propagator
     :type trigger_fct: Callable

@@ -76,11 +76,10 @@ class TestGCC(PropagatorTest):
         ],
     )
     def test_a_vacuous_gcc_is_not_posted(self, n: int, parameters: list[int]) -> None:
-        """A gcc that no assignment can violate is a property of the parameters, so it never becomes a
-        propagator at all.
+        """
+        A gcc that no assignment can violate is not posted.
 
-        MiniZinc emits these in quantity: global_cardinality_low_up leaves the values outside its cover
-        unconstrained, so a cover whose own capacities do not bite makes the whole constraint vacuous.
+        MiniZinc emits many: global_cardinality_low_up leaves the values outside its cover free.
         """
         assert is_vacuous_gcc(n, parameters, [(0, n - 1)] * n)
         problem = Problem([(0, n - 1)] * n)
@@ -101,8 +100,9 @@ class TestGCC(PropagatorTest):
         assert problem.propagator_nb == 1
 
     def test_a_binding_capacity_is_not_treated_as_vacuous(self) -> None:
-        """An upper capacity below the number of variables still binds, so the guard must not fire: the
-        constraint stays active and keeps filtering."""
+        """
+        An upper capacity below the number of variables binds: the constraint is posted and filters.
+        """
         self.assert_compute_domains(
             compute_domains_gcc,
             [(0, 1), (0, 1), 0],  # at most 2 of the 3 variables per value, one already fixed to 0

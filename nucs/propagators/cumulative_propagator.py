@@ -62,13 +62,11 @@ def get_triggers_cumulative(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Raises the earliest start times by timetabling on a cumulative resource.
+    Raises the earliest starts by timetabling.
 
-    The compulsory part of a task is the interval ``[lst, est + p)`` it must occupy whatever its start; over
-    that interval it consumes ``h`` units. The sum of the compulsory parts is the resource profile. If the
-    profile ever exceeds the capacity the resource is overloaded. Otherwise a task may not overlap any instant
-    where the profile of the *other* tasks would leave less than its own height free, so its earliest start is
-    pushed past every such forbidden region.
+    The compulsory part of a task is ``[lst, est + p)``, where it uses ``h`` units whatever its start; their sum is the
+    profile. A profile above the capacity is an overload. Else a task cannot overlap an instant where the profile of the
+    other tasks leaves less than its height, so its earliest start moves past these instants.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -143,19 +141,15 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
 @njit(cache=True)
 def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Filters both start bounds by energetic reasoning on a cumulative resource.
+    Filters the two start bounds by energetic reasoning.
 
-    Over an interval ``[t1, t2)`` a task must spend, whatever its start, a minimum energy
-    ``h * max(0, min(t2 - t1, p, ect - t1, t2 - lst))``. If the tasks' minimum energies exceed
-    ``capacity * (t2 - t1)`` the interval is overloaded. Otherwise, letting ``avail`` be the energy an interval
-    leaves for a task once the others' minima are placed, a task that would consume more than ``avail`` when
-    left-shifted (started at ``est``) cannot start that early -- its earliest start is raised to
-    ``t2 - avail // h`` -- and symmetrically its latest start is lowered to ``t1 + avail // h - p``.
+    Over ``[t1, t2)`` a task uses at least ``h * max(0, min(t2 - t1, p, ect - t1, t2 - lst))``. When the sum is above
+    ``capacity * (t2 - t1)``, the interval is overloaded. Else, with ``avail`` the energy left for a task, a task that
+    uses more than ``avail`` when started at ``est`` gets the earliest start ``t2 - avail // h``, and the latest start
+    ``t1 + avail // h - p`` on the other side.
 
-    Each deduction is sound for any interval, so a subset of intervals only weakens filtering, never soundness.
-    The intervals scanned are the pairs ``(t1, t2)``, ``t1 < t2``, with ``t1`` an earliest start, latest start
-    or earliest completion and ``t2`` an earliest completion, latest completion or latest start -- the standard
-    ``O(n^2)`` set (not the full energetic-reasoning interval set, so filtering is strong but not complete).
+    Each deduction is sound for any interval. The intervals are the standard ``O(n^2)`` set of pairs: strong, but not
+    complete.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -254,13 +248,10 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
 @njit(cache=True)
 def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Runs timetabling and energetic reasoning on the start bounds until a full sweep changes nothing.
+    Runs timetabling and energetic reasoning on the start bounds until a sweep changes nothing.
 
-    Timetabling raises starts so that no task overlaps an instant already saturated by the other tasks'
-    compulsory parts (and lowers latest starts by mirroring time); energetic reasoning then, over a quadratic
-    set of intervals, compares each task's minimum mandatory energy against the capacity. Neither rule is
-    idempotent, so a single sweep is not a fixpoint either; the propagator is registered as non-idempotent and
-    the engine reschedules it after any sweep that changed a bound.
+    Neither rule is idempotent, so a sweep is not a fixpoint: the propagator is declared non-idempotent, and the engine
+    calls it again after a change.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -302,9 +293,8 @@ def is_vacuous_cumulative(n: int, parameters: Sequence[int], domains: Sequence[t
     """
     Returns whether the parameters make the constraint vacuous, whatever the domains.
 
-    The resource usage at any instant is at most the sum of every demand, so a capacity that already covers
-    that sum can never be exceeded, whatever the starts. Tasks of zero duration never occupy any instant, so
-    a problem made only of those leaves the usage at 0 everywhere, which a non-negative capacity covers.
+    A capacity that covers the sum of all the demands can never be exceeded. Tasks of zero duration use no instant, so
+    they need only a non-negative capacity.
 
     :param n: the number of variables, one start per task
     :type n: int
@@ -325,14 +315,12 @@ def is_vacuous_cumulative(n: int, parameters: Sequence[int], domains: Sequence[t
 @njit(cache=True)
 def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the cumulative constraint: tasks with start times ``domains`` run for constant durations and
-    consume constant amounts of a resource of fixed capacity; at no instant may the total consumption of the
-    tasks in progress exceed the capacity.
+    Implements the cumulative constraint: tasks with start times ``domains``, constant durations and constant demands;
+    at no instant can the tasks in progress use more than the capacity.
 
-    Filtering combines timetabling and energetic reasoning (see :func:`_filter_starts`). Both rules are
-    incomplete, so the propagator may stay consistent on an infeasible instance -- that is sound.
+    Timetabling and energetic reasoning (see :func:`_filter_starts`) are incomplete, so the propagator can stay
+    consistent on an infeasible instance.
 
-    The parameters pack, in order, the ``n`` durations, then the ``n`` demands (heights), then the capacity:
     ``parameters = [p_0, ..., p_{n-1}, h_0, ..., h_{n-1}, capacity]``.
 
     :param domains: the domains of the start-time variables, one per task
@@ -415,8 +403,8 @@ def is_vacuous_cumulative_var(n: int, parameters: Sequence[int], domains: Sequen
     """
     Returns whether the parameters make the variable-duration constraint vacuous, whatever the domains.
 
-    As for the constant-duration variant, a capacity covering the sum of every demand can never be exceeded.
-    The durations are variables here, so the zero-duration case is not a static property and is not tested.
+    A capacity that covers the sum of all the demands can never be exceeded. The durations are variables, so zero
+    durations are not tested.
 
     :param n: the number of variables, one start and one duration per task
     :type n: int
@@ -435,13 +423,11 @@ def is_vacuous_cumulative_var(n: int, parameters: Sequence[int], domains: Sequen
 @njit(cache=True)
 def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the cumulative constraint with variable durations and constant demands and capacity.
+    Implements the cumulative constraint with variable durations, constant demands and a constant capacity.
 
-    The first ``n`` domains are the start-time variables and the next ``n`` are the duration variables;
-    ``parameters = [h_0, ..., h_{n-1}, capacity]``. The compulsory-part and energetic reasoning use each task's
-    minimum duration, which is sound (a task is guaranteed to run at least that long), and only the start bounds
-    are filtered. When every start and every duration is fixed the minimum duration equals the real one, so a
-    ground assignment is checked exactly.
+    The first ``n`` domains are the starts, the next ``n`` the durations; ``parameters = [h_0, ..., h_{n-1},
+    capacity]``. The reasoning uses the minimum durations, which is sound, and filters only the starts. With all the
+    starts and durations fixed, the check is exact.
 
     :param domains: the domains of the start variables then the duration variables
     :type domains: NDArray

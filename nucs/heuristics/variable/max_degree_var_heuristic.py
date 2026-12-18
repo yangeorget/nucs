@@ -31,12 +31,11 @@ def max_degree_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses the unbound variable with the largest degree (the FlatZinc selector occurrence, Gecode's
-    INT_VAR_DEGREE_MAX).
+    Chooses the unbound variable with the largest degree (the FlatZinc selector occurrence, INT_VAR_DEGREE_MAX of
+    Gecode).
 
-    The degree of a variable is the number of the propagators that watch it (see watchers) and are not entailed. Thus
-    it decreases during the search, as in Gecode, where an entailed propagator is removed. Ties go to the first
-    variable in decision order.
+    The degree is the number of the propagators that watch the variable and are not entailed, so it decreases during the
+    search, as in Gecode. Ties go to the first variable.
 
     :param decision_variables: the decision variables
     :type decision_variables: NDArray

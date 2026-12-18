@@ -52,11 +52,10 @@ def addresses_from_functions(
     functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
 ) -> NDArray:
     """
-    Returns the compiled-wrapper addresses of the given functions.
+    Returns the compiled-wrapper addresses of the functions.
 
-    Resolving an address forces Numba to materialize the compiled code, which is costly: when used is provided,
-    only those indices are resolved and the remaining slots share the address of the filler function
-    (which is never called but keeps the table indexable by any function index).
+    Resolving an address compiles the code, which costs: with used, only these indices are resolved, and the others get
+    the address of the filler function, which is never called.
 
     :param functions: the functions
     :type functions: List[Callable]
@@ -85,13 +84,11 @@ def build_function_ptrs(
     functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
 ) -> Any:
     """
-    Materializes a typed list of function pointers of the given Numba FunctionType.
+    Builds a typed list of function pointers of a Numba FunctionType.
 
-    Resolving a function object to its compiled-wrapper address is an interpreter-side operation, so it is
-    done here in plain Python; the jitted :func:`build_function_ptrs_from_addresses` then rebuilds the first-class function pointers
-    from those addresses. Built once at solver init so the inner loops avoid rebuilding it on every call.
-    When used is provided, only those indices are resolved (see :func:`addresses_from_functions`).
-    Under NUMBA_DISABLE_JIT, the functions are plain Python functions, and the table is a plain list of them.
+    The addresses are resolved in Python, then the jitted :func:`build_function_ptrs_from_addresses` makes the pointers,
+    once at solver init. With used, only these indices are resolved (see :func:`addresses_from_functions`). Under
+    NUMBA_DISABLE_JIT, the table is a list of the Python functions.
     """
     if NUMBA_DISABLE_JIT:
         return list(functions)

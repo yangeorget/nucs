@@ -59,14 +59,12 @@ def get_triggers_diffn(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_diffn(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the 2D diffn (non-overlapping rectangles) constraint. Rectangle i has its bottom-left corner
-    at ``(x_i, y_i)`` and constant size ``(dx_i, dy_i)``; no two rectangles overlap, i.e. for all i != j at
-    least one of ``x_i + dx_i <= x_j``, ``x_j + dx_j <= x_i``, ``y_i + dy_i <= y_j``, ``y_j + dy_j <= y_i``
-    holds.
+    Implements the 2D diffn constraint: rectangle i has its bottom-left corner at ``(x_i, y_i)`` and the constant size
+    ``(dx_i, dy_i)``, and no two rectangles overlap.
 
-    The first n variables are the x coordinates, the next n are the y coordinates. Filtering is pairwise: a
-    pair that can no longer be separated along x (resp. y) must be separated along y (resp. x); when only one
-    separation direction remains feasible it is enforced by tightening the coordinate bounds.
+    The first n variables are the x coordinates, the next n the y coordinates. The filtering is pairwise: a pair that
+    cannot be separated along x must be separated along y, and the reverse; when only one direction is left, it is
+    enforced on the bounds.
 
     :param domains: the domains of the variables, the n x coordinates then the n y coordinates
     :type domains: NDArray

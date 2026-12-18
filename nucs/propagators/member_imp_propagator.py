@@ -61,11 +61,10 @@ def get_triggers_member_imp(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_member_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x \\in \\{a_0, ..., a_{n-1}\\}`.
+    Implements the half reification :math:`b \\rightarrow x \\in \\{a_0, ..., a_{n-1}\\}`.
 
-    Unlike the fully-reified ``member_reif``, this only snaps x's bounds onto the allowed values when b is true
-    and applies the contrapositive (b becomes false when no allowed value is left in x's range); it never forces
-    b true when x is always in the set nor pushes x off the allowed values when b is false.
+    When b is true, the bounds of x move to the allowed values; b becomes false when no allowed value is left. It never
+    forces b true or removes the allowed values from x.
 
     :param domains: the domains of the variables, b is the first domain, x is the second domain
     :type domains: NDArray

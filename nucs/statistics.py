@@ -11,10 +11,10 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The statistics array: its layout, the labels it is reported under, and how it is read back.
+The statistics array: its layout, its labels, and how it is read.
 
-One int64 array carries everything the solver counts, so that a jitted function can bump a counter with a
-single store and the whole of it crosses into nopython mode as one argument.
+One int64 array holds all the counters, so that jitted code increments a counter with one store and passes all of them
+as one argument.
 """
 
 from collections.abc import Sequence
@@ -96,15 +96,11 @@ def statistics_init(algorithm_nb: int) -> NDArray:
 
 def statistics_as_dictionary(statistics: NDArray, algorithm_names: Sequence[str]) -> dict[str, int]:
     """
-    Returns the statistics as a dictionary, labelled and with the per-algorithm tail broken out.
+    Returns the statistics as a labelled dictionary, with the counters of each algorithm.
 
-    Beyond the global counters, the dictionary breaks the two filtering counters down per propagator
-    algorithm, restricted to the algorithms that ran at least once so that the breakdown stays readable.
-    Each entry is suffixed with the algorithm name, so a breakdown sorts next to the total it partitions.
-
-    A call that prunes nothing still costs a bucket pop, a gather of its variables' domains into the
-    scratch buffer, an indirect call and a write-back, so a high no-change share on a given algorithm is
-    where wasted propagation is concentrated.
+    The two filtering counters are also given per algorithm that ran, with the algorithm name as a suffix. A call that
+    prunes nothing still costs a pop, a gather, an indirect call and a write-back: a high no-change share shows wasted
+    propagation.
 
     :param statistics: the statistics array
     :type statistics: NDArray
@@ -155,11 +151,10 @@ def lcg_statistics_init(algorithm_nb: int) -> NDArray:
 
 def lcg_statistics_as_dictionary(lcg_statistics: NDArray, algorithm_names: Sequence[str]) -> dict[str, int]:
     """
-    Returns the statistics of the learning as a dictionary, labelled and with the per-algorithm tail broken out.
+    Returns the statistics of the learning as a labelled dictionary, with the counters of each algorithm.
 
-    The explanations of the propagators are given in total, then for each algorithm that the analysis asked at least
-    once, with the name of the algorithm as a suffix. An algorithm with many explanations is the first candidate for an
-    exact explain function (design/proposals/lcg.md, Part 5).
+    The explanations are given in total, then per algorithm that the analysis asked. An algorithm with many explanations
+    is the first candidate for an exact explain function (design/proposals/lcg.md, Part 5).
 
     :param lcg_statistics: the statistics array of the learning
     :type lcg_statistics: NDArray

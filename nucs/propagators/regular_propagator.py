@@ -54,14 +54,10 @@ STATE_REACH = 2  # the forward marks, then the backward ones, (length + 1) * (q_
 
 def get_state_regular(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the change-report cell, a call stamp, and the two
-    layered-graph reachability tables this propagator used to allocate with np.zeros on every call.
+    Returns the size of the state block: the change report, a call stamp and the two reachability tables.
 
-    The tables are marked rather than cleared. Each call takes the next stamp and writes it where it used
-    to write a 1; a cell holding any other stamp reads as unreachable, so the O(length * q) clearing a
-    fresh np.zeros used to provide for free is not needed at all -- which is the larger half of what the
-    allocation was costing. The whole block is an untrailed hint: a stale mark is one that does not match
-    the current stamp, so staleness is what makes the scheme work rather than something to restore.
+    The tables are stamped, not cleared: each call takes the next stamp, and a cell with another stamp reads as
+    unreachable. The block is an untrailed hint.
 
     :param n: the number of variables in the sequence
     :type n: int
@@ -97,14 +93,9 @@ def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tupl
     """
     Returns whether the automaton and the initial domains make the constraint vacuous.
 
-    An automaton whose transition function is total and whose every state accepts reads any word over its
-    alphabet into an accepting state, so it rejects nothing. That alone is not enough: the propagator also
-    keeps each variable inside the alphabet, dropping any value outside 1..S, so it still filters when a
-    domain reaches beyond it. The domains are therefore required to lie within the alphabet already -- which
-    holds for the whole search, since domains only shrink.
-
-    Accepting states are required of every state rather than of the reachable ones only, which is sufficient
-    and costs a single pass.
+    A total transition function with only accepting states rejects nothing, but the propagator also keeps each variable
+    in 1..S: so the domains must already be in the alphabet. Requiring all the states to accept is sufficient and costs
+    one pass.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -137,18 +128,14 @@ def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tupl
 @njit(cache=True)
 def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the regular constraint: the sequence of variables must be accepted by a deterministic finite
-    automaton.
+    Implements the regular constraint: a deterministic finite automaton accepts the sequence of variables.
 
-    ``parameters = [Q, S, q0, d_0, ..., d_{Q*S-1}, a_0, ..., a_{Q-1}]`` where Q is the number of states
-    (numbered 1..Q), S the number of symbols (the values 1..S), q0 the initial state, ``d[(q-1)*S + (v-1)]``
-    the state reached from state q on symbol v (0 meaning no transition), and ``a[q-1]`` whether state q is
-    accepting.
+    ``parameters = [Q, S, q0, d_0, ..., d_{Q*S-1}, a_0, ..., a_{Q-1}]``: Q states (1..Q), S symbols (1..S), the initial
+    state q0, ``d[(q-1)*S + (v-1)]`` the state after q on v (0 for none), and ``a[q-1]`` whether q accepts.
 
-    Filtering follows Pesant's layered graph: a forward pass computes the states reachable at each position and
-    a backward pass the states from which acceptance is still reachable; a symbol is kept only when some
-    forward-reachable state reads it into a state that can still accept. On the interval domains only a bound
-    can be pruned, which is exact for a binary alphabet (no interior value to remove).
+    The filtering follows the layered graph of Pesant: a forward pass gives the reachable states, a backward pass the
+    states that can still accept; a symbol stays when a reachable state reads it into such a state. Only a bound can be
+    pruned, which is exact for a binary alphabet.
 
     :param domains: the domains of the sequence variables
     :type domains: NDArray
@@ -301,9 +288,9 @@ def regular_predecessors(parameters: NDArray, pred_start: NDArray, pred_fill: ND
 @njit(cache=True, inline="always")
 def regular_distances(parameters: NDArray, pred_start: NDArray, pred: NDArray, queue: NDArray, dist: NDArray) -> None:
     """
-    Computes, for each state, the length of the shortest word from the initial state to it, and from it to an
-    accepting state, over the whole alphabet. A state farther than j from the initial state is unreachable at the
-    layer j whatever the bounds are, thus an explanation needs no literal to keep it dead.
+    Computes, for each state, the length of the shortest word from the initial state to it, and from it to an accepting
+    state. A state farther than j from the initial state is unreachable at layer j whatever the bounds, so an
+    explanation needs no literal for it.
 
     :param parameters: the DFA description
     :type parameters: NDArray
@@ -365,9 +352,9 @@ def mark_regular_reachable(
     reach: NDArray,
 ) -> None:
     """
-    Marks the states that the initial state reaches at the layers 0 to fwd_end, and the states that reach an accepting
-    state from the layers bwd_start to n, with the bounds that the call read, as the propagator does. The marks of a
-    layer come from the list of the marked states of the layer next to it.
+    Marks the states that the initial state reaches at layers 0 to fwd_end, and the states that reach acceptance from
+    layers bwd_start to n, with the bounds that the call read. The marks of a layer come from the marked states of the
+    next layer.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -506,13 +493,11 @@ def write_regular_cuts_before(
     out: NDArray,
 ) -> int:
     """
-    Writes the literals of the layers before i that keep the dead states of the layer i unreachable.
+    Writes the literals of the layers before i that keep the dead states of layer i unreachable.
 
-    At each layer j, an edge into a dead state from a reachable state must be cut by a literal on x_j: its symbol is
-    out of the bounds of x_j, else the dead state would be reachable. Each other edge into a dead state comes from an
-    unreachable state, which becomes dead at the layer j, unless the literal cuts the edge already, or unless it is
-    on no accepted word at the layer j (is_regular_far). The initial state is reachable, thus no dead state is left at
-    the layer 0. Each layer walks only the edges into the dead states.
+    At each layer j, an edge from a reachable state into a dead state must be cut by a literal on x_j. Each other edge
+    into a dead state comes from an unreachable state, which becomes dead at layer j, unless the literal already cuts
+    the edge or the state is on no accepted word (is_regular_far). Each layer walks only the edges into the dead states.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -597,14 +582,12 @@ def write_regular_cuts_after(
     out: NDArray,
 ) -> int:
     """
-    Writes the literals of the layers from i that keep the dead states of the layer i from an accepting state at the
-    layer n.
+    Writes the literals of the layers from i that keep the dead states of layer i from acceptance at layer n.
 
-    At each layer j, an edge from a dead state into a state that reaches acceptance must be cut by a literal on x_j:
-    its symbol is out of the bounds of x_j, else the dead state would reach acceptance. Each other edge from a dead
-    state goes into a state that does not reach acceptance, which becomes dead at the layer j + 1, unless the literal
-    cuts the edge already, or unless it is on no accepted word at the layer j + 1 (is_regular_far). The dead states of
-    the layer n are not accepting. Each layer walks only the edges from the dead states.
+    At each layer j, an edge from a dead state into a state that reaches acceptance must be cut by a literal on x_j.
+    Each other edge from a dead state goes into a state that does not reach acceptance, which becomes dead at layer j +
+    1, unless the literal already cuts the edge or the state is on no accepted word (is_regular_far). Each layer walks
+    only the edges from the dead states.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

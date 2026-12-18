@@ -23,13 +23,12 @@ def saved_value_dom_heuristic(
     """
     Chooses the saved value of the variable, or the bound nearest to it (phase saving, adapted to bounds).
 
-    The saved value is the value of the variable in the last solution, or, in LcgSolver, when a backjump or a restart
-    last unbound it (design/proposals/lcg.md, 6.2). Inside the domain, the decision is x = value; below or above it,
-    x = the nearest bound. Without a saved value, the heuristic splits the domain at its middle, and explores the
-    lower half first.
+    The saved value is the value in the last solution, or, in LcgSolver, when a backjump or a restart last unbound the
+    variable (design/proposals/lcg.md, 6.2). Inside the domain, the decision is x = value; outside, x = the nearest
+    bound. With no saved value, it splits the domain at its middle, lower half first.
 
-    On the objective variable, this tries the smallest improvement first: after a solution of value v, a
-    minimization bounds the objective by v - 1, the nearest bound to v.
+    On the objective, this tries the smallest improvement first: after a solution v, the bound v - 1 is the nearest
+    bound.
 
     :param domains: the domains
     :type domains: NDArray

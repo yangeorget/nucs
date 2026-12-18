@@ -45,10 +45,10 @@ EXPLAIN_WORK_CAP = 1 << 18
 
 def _table_shape(parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the (rows, columns) of the suffix reachability table this propagator can need.
+    Returns the (rows, columns) of the suffix reachability table.
 
-    Both dimensions are already bounded by the caps the exact reasoning runs under, and the column count is
-    bounded again by the weights actually posted, so a small instance reserves a small table.
+    The caps of the exact reasoning bound both, and the posted weights bound the columns: a small instance gets a small
+    table.
 
     :param parameters: the bin offset followed by the item weights
     :type parameters: Sequence[int]
@@ -63,17 +63,13 @@ def _table_shape(parameters: Sequence[int]) -> tuple[int, int]:
 
 def get_state_bin_packing_load(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the suffix reachability table the item rule needs.
+    Returns the size of the state block: the suffix reachability table of the item rule.
 
-    The item rule asks, for each candidate in turn, whether the *other* candidates can still fill the bin,
-    and was answering it by rebuilding the whole subset-sum without that candidate -- O(nc^2 * total) for a
-    bin, and on the model in datasets/fzn 1.67 billion inner iterations. Reachability without candidate t is
-    the subsets of those before t combined with the subsets of those after it, so one pass from the right
-    records every suffix and one running prefix covers the rest: O(nc * total) for the whole rule.
+    The item rule asks, for each candidate, if the other candidates can still fill the bin. A rebuild per candidate cost
+    O(nc^2 * total), 1.67 billion iterations on the model of datasets/fzn; one pass from the right and a running prefix
+    give O(nc * total).
 
-    The table is an untrailed hint, rebuilt from the domains on every call; it is state only in the sense
-    that the memory persists. At the caps the exact reasoning runs under it is at most (48 + 2) * 4097
-    cells, and usually far less, since the column count follows the weights actually posted.
+    The table is an untrailed hint, built again at each call. At the caps it is at most (48 + 2) * 4097 cells.
 
     :param n: the number of variables, the loads followed by the items
     :type n: int
@@ -107,8 +103,7 @@ def get_complexity_bin_packing_load(n: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def get_triggers_bin_packing_load(n: int, variable: int, parameters: NDArray) -> int:
     """
-    Wakes on every bound change: bin bounds define the required/possible load and load bounds drive the
-    reverse pruning of the bins.
+    Wakes on each bound change: the bins give the loads, and the loads prune the bins.
 
     :param n: the number of variables
     :type n: int
@@ -126,9 +121,9 @@ def get_triggers_bin_packing_load(n: int, variable: int, parameters: NDArray) ->
 @njit(cache=True)
 def _reach(weights: NDArray, count: int, skip: int, total: int) -> NDArray:
     """
-    Builds the subset-sum reachability of ``weights[0:count]`` (optionally skipping index ``skip``).
+    Builds the subset-sum reachability of ``weights[0:count]``, with the option to skip index ``skip``.
 
-    ``result[s]`` is 1 iff some subset of the selected weights sums to ``s``.
+    ``result[s]`` is 1 iff a subset of the weights sums to ``s``.
 
     :param weights: the candidate weights
     :type weights: NDArray
@@ -157,11 +152,10 @@ def _reach(weights: NDArray, count: int, skip: int, total: int) -> NDArray:
 @njit(cache=True)
 def _any_split(prefix: NDArray, counts: NDArray, lo: int, hi: int, total: int, without_total: int) -> bool:
     """
-    Returns whether some subset of the candidates other than one reaches a sum in ``[lo, hi]``.
+    Returns whether a subset of the candidates other than one reaches a sum in ``[lo, hi]``.
 
-    Those subsets are exactly a subset of the candidates before it plus one of those after, so the question
-    is whether any reachable prefix sum ``a`` leaves ``[lo - a, hi - a]`` reachable in the suffix. ``counts``
-    is the suffix's running count, which makes each of those tests a subtraction.
+    Such a subset is a prefix subset plus a suffix subset: test whether a prefix sum ``a`` leaves ``[lo - a, hi - a]``
+    reachable in the suffix. ``counts`` makes each test a subtraction.
 
     :param prefix: reachability of the candidates before the excluded one, as 0/1 by sum
     :type prefix: NDArray
@@ -468,8 +462,8 @@ def bin_proves(
     parameters: NDArray, status: NDArray, load_lo: int, load_hi: int, query: int, t: int, bound: int, reach: NDArray
 ) -> bool:
     """
-    Returns whether one bin proves a query by exact subset-sum reasoning: no sum of the candidates other than t
-    gives a load in the window of the query.
+    Returns whether one bin proves a query by exact subset-sum reasoning: no sum of the candidates other than t gives a
+    load in the window of the query.
 
     :param parameters: the bin offset then the item weights
     :type parameters: NDArray
@@ -515,8 +509,7 @@ def bin_proves(
 @njit(cache=True, inline="always")
 def need_bound(need: NDArray, var: int, side: int, value: int) -> None:
     """
-    Records that the explanation needs [var >= value] or [var <= value], and keeps the stronger of two bounds of the
-    same side.
+    Records that the explanation needs [var >= value] or [var <= value], and keeps the stronger bound of a side.
 
     :param need: the bounds that the explanation needs, one row for each variable
     :type need: NDArray
@@ -549,10 +542,9 @@ def explain_bin(
     """
     Explains a query by the bin j alone, when it proves the query from the bounds that the call read.
 
-    The explanation starts from the bounds of the load and from the status of each item, then removes each of them
-    that the bin does not need: a bound of the load becomes 0 or the total weight, which the constraint implies, and
-    an item in or out becomes a candidate. An item in needs its two bounds, an item out the bound that excludes the
-    bin, as weak as it can be.
+    The explanation starts from the load bounds and the item statuses, then removes each one that the bin does not need:
+    a load bound becomes 0 or the total weight, and an item in or out becomes a candidate. An item in needs its two
+    bounds, an item out the weakest bound that excludes the bin.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -633,8 +625,8 @@ def bin_load_bounds(
     domains: NDArray, parameters: NDArray, weight_sum: int, k: int, status: NDArray, reach: NDArray
 ) -> tuple[int, int]:
     """
-    Returns the smallest and the largest load of the bin k that the bin alone proves: the loads, within the bounds of
-    the load, that the items in the bin and a subset of its candidates give.
+    Returns the smallest and the largest load of bin k that the bin alone proves: the loads, within the load bounds, of
+    the items in the bin plus a subset of its candidates.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -686,10 +678,9 @@ def explain_channeling(
     need: NDArray,
 ) -> bool:
     """
-    Explains a bound of the load j, or a failure (j = -1), by the total weight: when each item is in a bin, the loads
-    add up to the total weight. The explanation needs the bounds of the items that keep them in the bins, and one
-    bound of each other load: the bound that its bin alone proves (bin_load_bounds), with the explanation of that bin.
-    The propagator also adds up the loads after each bin made them stronger.
+    Explains a bound of load j, or a failure (j = -1), by the total weight: when each item is in a bin, the loads add up
+    to the total weight. It needs the item bounds that keep them in the bins, and for each other load the bound that its
+    bin alone proves (bin_load_bounds), with its explanation.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

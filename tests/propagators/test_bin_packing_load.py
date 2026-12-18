@@ -236,8 +236,9 @@ class TestBinPackingLoad(PropagatorTest):
         self.assert_explain(compute_domains_bin_packing_load, domains, parameters, literal, expected_rows)
 
     def test_soundness_against_brute_force(self) -> None:
-        """Fuzz: the propagator must never drop a value that appears in some solution, nor report
-        inconsistency when a solution exists (checked against exhaustive enumeration)."""
+        """
+        The propagator never drops a solution value, and never fails when a solution exists (against an enumeration).
+        """
         rng = random.Random(20260814)
         for _ in range(4000):
             bin_nb = rng.randint(1, 3)

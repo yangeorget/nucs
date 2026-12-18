@@ -29,9 +29,8 @@ STATE_REPORT = 0  # the change report
 
 def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
     """
-    Returns the parameters of the propagator for a chain of distinct values: the chain length k, the smallest
-    chain value, the k chain values, then the chain index of every value from the smallest to the largest chain
-    value (-1 for a value outside the chain).
+    Returns the parameters of the propagator for a chain of distinct values: the length k, the smallest chain value, the
+    k values, then the chain index of each value from the smallest to the largest chain value (-1 outside the chain).
 
     :param chain: the values c[0], c[1], ..., in the order their first occurrences must follow
     :type chain: Sequence[int]
@@ -63,9 +62,7 @@ def get_complexity_value_precede_chain(n: int, parameters: NDArray) -> int:
 
 def get_state_value_precede_chain(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
-
-    The cell is untrailed: it describes the call that has just happened, not the node.
+    Returns the size of the state block: the change report cell, untrailed.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -99,13 +96,12 @@ def get_triggers_value_precede_chain(n: int, variable: int, parameters: NDArray)
 @njit(cache=True)
 def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements value_precede_chain: the first occurrences of c[0], c[1], ..., c[k-1] in x come in that order
-    (a value may not occur at all, but then no later chain value occurs either). Values outside the chain are free.
+    Implements value_precede_chain: the first occurrences of c[0], ..., c[k-1] in x come in this order (a value can be
+    missing, but then no later chain value occurs). Other values are free.
 
-    One forward pass keeps r, the highest chain index such that c[0], ..., c[r] can occur in order in the prefix
-    before position i (a greedy subsequence match, which is optimal). Position i then cannot take c[m] for any
-    m >= r + 2, which prunes its bounds; r grows by at most one per position, so the pass stops as soon as r
-    reaches k - 1. Pruning position i only affects later positions, so one pass is a fixpoint.
+    One forward pass keeps r, the highest chain index such that c[0], ..., c[r] can occur in order before position i (a
+    greedy match). Position i cannot take c[m] for m >= r + 2. r grows by at most one per position, and pruning i
+    affects only later positions, so one pass is a fixpoint.
 
     :param domains: the domains of the variables (the array x)
     :type domains: NDArray

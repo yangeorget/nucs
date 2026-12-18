@@ -16,8 +16,8 @@ from nucs.propagators.propagators import ALG_CIRCUIT_CHAINS
 
 class CircuitProblem(PermutationProblem):
     """
-    A model for circuits: the successors and the predecessors are each a permutation forming a single circuit,
-    enforced by CIRCUIT_CHAINS.
+    A model for circuits: the successors and the predecessors are permutations that form one circuit, with
+    CIRCUIT_CHAINS.
     """
 
     def __init__(self, n: int):

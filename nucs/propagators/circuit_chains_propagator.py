@@ -51,11 +51,10 @@ def get_complexity_circuit_chains(n: int, parameters: NDArray) -> int:
 
 def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: scratch space for the fixed predecessors, the chain starts
-    and the nodes the chain walks have visited, which compute_domains_circuit_chains would otherwise allocate on
-    every call.
+    Returns the size of the state block: scratch space for the fixed predecessors, the chain starts and the visited
+    nodes.
 
-    Every cell is fully overwritten before it is read, so the whole block is untrailed scratch.
+    Each cell is written before it is read, so the block is untrailed scratch.
 
     :param n: the number of variables
     :type n: int
@@ -71,8 +70,8 @@ def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, in
 @njit(cache=True)
 def get_triggers_circuit_chains(n: int, variable: int, parameters: NDArray) -> int:
     """
-    Returns the triggers for this propagator: a bound can land on a label the fixed successors rule out without any
-    successor becoming fixed, so every bound change counts.
+    Returns the triggers: a bound can land on an excluded label with no new fixed successor, so each bound change
+    counts.
 
     :param n: the number of variables
     :type n: int
@@ -180,10 +179,10 @@ def scan_fixed_successors(
     domains: NDArray, offset: int, fixed_pred: NDArray, chain_start: NDArray, visited: NDArray
 ) -> tuple[int, int, int]:
     """
-    Finds the fixed predecessor of each node and the start of each fixed chain, or the fixed successors that make
-    the box fail or make the circuit complete.
+    Finds the fixed predecessor of each node and the start of each fixed chain, or the fixed successors that make the
+    box fail or complete the circuit.
 
-    The propagator and its explanation use this scan, so that the two see the same rules.
+    The propagator and its explanation use this scan, so that they see the same rules.
 
     :param domains: the domains of the successors, inside [offset, offset + n - 1]
     :type domains: NDArray
@@ -344,10 +343,9 @@ def _explain_circuit_chains_by_deletion(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, by deletion, as explain_mul_eq does: from the bounds that the call read, each
-    bound in turn is widened to the bound of int32, and stays widened when one call of the propagator on the box still
-    fails, or still sets the literal. The call itself is the test, thus the loop of the propagator in one call needs
-    no special case. It calls the propagator 2n times.
+    Explains a literal or a failure by deletion, as explain_mul_eq does: each bound in turn is widened to the int32
+    bound, and stays widened when one call of the propagator on the box still fails or sets the literal. It calls the
+    propagator 2n times.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -458,8 +456,8 @@ def _write_exclusions(
     row: int,
 ) -> int:
     """
-    Writes why each label in [first, last] cannot follow node i: the literals that fix the predecessor of the label,
-    or that fix the chain from the label to i.
+    Writes why each label in [first, last] cannot follow node i: the literals that fix the predecessor of the label, or
+    that fix the chain from the label to i.
 
     :param domains: the bounds that the call read, which give the values of the literals
     :type domains: NDArray

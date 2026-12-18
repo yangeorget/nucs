@@ -29,11 +29,10 @@ from nucs.numpy_helper import flatten_arrays
 @dataclass(frozen=True)
 class Search:
     """
-    One search: the decision variables to branch on, the variable heuristic that picks the next of them, and
-    the domain heuristic that reduces it (each with optional parameters). A :class:`BacktrackSolver` runs a
-    list of these as a sequential search -- the nested searches are explored in order, each search staying
-    active until all of its decision variables are bound. A search is frozen: to change one, make a new one with
-    :func:`dataclasses.replace`.
+    One search: the decision variables, the variable heuristic that chooses the next one, and the domain heuristic that
+    splits it (each with optional parameters). A :class:`BacktrackSolver` runs a list of searches in order; each search
+    stays active until all its decision variables are bound. A search is frozen: use :func:`dataclasses.replace` to
+    change one.
     """
 
     decision_variables: Iterable[int] | None = None
@@ -50,8 +49,8 @@ SEARCHES_DEFAULT: tuple[Search, ...] = (Search(),)
 @dataclass(frozen=True)
 class FlatSearches:
     """
-    A list of searches as the compiled search reads it: each ragged per-search list is flattened into its
-    concatenation and the CSR offsets that delimit the part of each search.
+    A list of searches as the compiled search reads it: the lists of all the searches, concatenated, with the CSR
+    offsets of each search.
     """
 
     decision_variables: NDArray
@@ -137,9 +136,9 @@ def format_params_shape(shape: NDArray) -> str:
 
 def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches:
     """
-    Flattens a sequence of searches into the arrays that the compiled search reads.
+    Flattens the searches into the arrays that the compiled search reads.
 
-    A search whose decision variables are None branches on every variable of the problem.
+    A search with no decision variables branches on all the variables.
 
     :param searches: the searches, in the order of the sequential search
     :type searches: Sequence[Search]

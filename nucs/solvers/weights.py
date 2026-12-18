@@ -84,9 +84,8 @@ def weights_add(weights: NDArray, idx: int) -> None:
     """
     Adds the increment to one weight.
 
-    The weight stays below the limit of the rescale: with a growth g above 1, a weight is at most the sum of the past
-    increments and its start value, that is at most g / (g - 1) times the increment plus 1; with a growth of 1, it is a
-    count.
+    The weight stays below the rescale limit: with a growth g above 1, it is at most g / (g - 1) times the increment
+    plus 1; with a growth of 1, it is a count.
 
     :param weights: the weights, followed by the increment and its growth
     :type weights: NDArray

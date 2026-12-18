@@ -26,14 +26,11 @@ from nucs.propagators.propagators import (
 
 class BACPProblem(Problem):
     """
-    The Balanced Academic Curriculum Problem.
+    The Balanced Academic Curriculum Problem (CSPLIB #30, https://www.csplib.org/Problems/prob030/).
 
-    CSPLIB problem #30 - https://www.csplib.org/Problems/prob030/
-
-    n_courses are assigned to n_periods. Each course has a load.
-    For each period, the number of courses and the total load are bounded.
-    A prerequisite [a, b] means course b is a prerequisite of course a, so b is taken in an earlier period than a.
-    The objective is to minimize the maximum load over all periods.
+    Courses with loads are assigned to periods; each period has bounds on its number of courses and on its load. A
+    prerequisite [a, b] means that course b comes in an earlier period than course a. The objective is to minimize the
+    largest load.
     """
 
     def __init__(self, dataset: dict) -> None:

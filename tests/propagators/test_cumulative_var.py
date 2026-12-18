@@ -57,8 +57,9 @@ class TestCumulativeVar(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        """Fuzz: the propagator must never drop a value that appears in some solution, nor report
-        inconsistency when a solution exists (checked against exhaustive enumeration)."""
+        """
+        The propagator never drops a solution value, and never fails when a solution exists (against an enumeration).
+        """
         rng = random.Random(20260814)
         for _ in range(2000):
             n = rng.randint(1, 3)

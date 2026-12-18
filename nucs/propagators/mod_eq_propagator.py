@@ -59,8 +59,8 @@ def get_triggers_mod_eq(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_mod_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x \\bmod y = z` with truncated division (the remainder takes the sign of the
-    dividend x), i.e. the FlatZinc/MiniZinc ``int_mod`` semantics.
+    Implements :math:`x \\bmod y = z` with truncated division (the remainder has the sign of x), as ``int_mod`` of
+    FlatZinc.
 
     :param domains: the domains of the variables, x is the first domain, y the second, z the third
     :type domains: NDArray

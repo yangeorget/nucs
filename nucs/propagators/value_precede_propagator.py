@@ -59,13 +59,12 @@ def get_triggers_value_precede(n: int, variable: int, parameters: NDArray) -> in
 @njit(cache=True)
 def compute_domains_value_precede(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements value precedence: whenever some x_i equals t, an earlier x_j equals s. Equivalently, the
-    first occurrence of s comes before the first occurrence of t (or t does not occur).
+    Implements value precedence: when an x_i equals t, an earlier x_j equals s; the first s comes before the first t, or
+    t does not occur.
 
-    The value t is forbidden in the prefix up to and including the first position whose domain still allows
-    s (no s can occur strictly before it). Interior occurrences of t cannot be removed from NuCS interval
-    domains, but such a violation is detected as soon as the variable is fixed to t. For the same reason, a fixed s
-    entails the constraint only when no position before it can still be t.
+    t is forbidden up to the first position that still allows s. An interior t cannot be removed from an interval
+    domain, but the violation is found when the variable is fixed to t. For the same reason, a fixed s entails the
+    constraint only when no earlier position can be t.
 
     :param domains: the domains of the variables (the array x)
     :type domains: NDArray

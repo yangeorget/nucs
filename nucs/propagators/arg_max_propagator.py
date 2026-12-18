@@ -212,16 +212,11 @@ def find_largest_max(domains: NDArray, is_max: bool, lo: int, hi: int) -> tuple[
 @njit(cache=True, inline="always")
 def compute_domains_arg_extremum(domains: NDArray, parameters: NDArray, is_max: bool) -> int:
     """
-    Filters the index of the first maximum (arg_max), or of the first minimum (arg_min) through the negation of all
-    the values. The result is bounds consistent.
+    Filters the index of the first maximum (arg_max), or of the first minimum (arg_min) through the negation of the
+    values. The result is bounds consistent.
 
-    One pass is idempotent. The caps do not change an index that can be the first maximum: such an x_i before the
-    first candidate with u is already below u, and no candidate is above u. Thus the caps change only the x_j out of
-    the index bounds. When the index is fixed, its minimum becomes the largest minimum, and the index stays a
-    candidate.
-
-    The only failure is a box with no candidate. A cap cannot empty a domain: an x_j with a minimum above u makes
-    the largest minimum a larger than u, and then no candidate can reach a.
+    One pass is idempotent: the caps change only the x_j outside the index bounds, and a fixed index stays a candidate.
+    The only failure is a box with no candidate: a cap cannot empty a domain.
 
     :param domains: the domains of the variables: the x_i, then the index
     :type domains: NDArray
@@ -272,10 +267,9 @@ def write_index_reason(
     row: int,
 ) -> int:
     """
-    Writes the literals that keep the position of the index from p to q: the bounds of the index, and, for each
-    position between these bounds and [p, q], literals that make the position unable to be the first maximum. The
-    witness of these positions is x_first, which also reaches first_min. With p > q, the literals keep the index out
-    of all the positions.
+    Writes the literals that keep the index in [p, q]: the bounds of the index, and for each position between these
+    bounds and [p, q], the literals that stop it from being the first maximum, with x_first as the witness. With p > q,
+    the index is kept out of all the positions.
 
     :param domains: the bounds that the call read: the x_i, then the index
     :type domains: NDArray

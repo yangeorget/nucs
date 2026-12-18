@@ -11,10 +11,9 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-End-to-end tests driving the real ``minizinc`` binary with the NuCS solver.
+End-to-end tests with the ``minizinc`` binary and the NuCS solver.
 
-These are skipped unless ``minizinc`` is on PATH (or pointed to by the ``MINIZINC`` env var); they are the
-first-milestone gate and are meant to be run on a machine with MiniZinc installed.
+Skipped unless ``minizinc`` is on PATH (or in the ``MINIZINC`` variable).
 """
 
 import itertools
@@ -265,7 +264,7 @@ def _compile_to_fzn(model: str, tmp_path) -> str:  # type: ignore[no-untyped-def
 def _compile(model: str, tmp_path) -> subprocess.CompletedProcess[str]:  # type: ignore[no-untyped-def]
     """
     Compiles a MiniZinc model to FlatZinc with the NuCS solver of this checkout (MZN_SOLVER_PATH: the CI does not
-    register it), and returns the process, with the FlatZinc on stdout and the messages of MiniZinc on stderr.
+    register it), and returns the process: the FlatZinc on stdout, the messages on stderr.
     """
     assert MINIZINC is not None
     model_path = tmp_path / "model.mzn"
@@ -330,8 +329,7 @@ def _predicates(path: str) -> list[tuple[str, str, bool]]:
     """
     Returns the name, the parameters and whether there is a body, for each predicate of a MiniZinc file.
 
-    The parameters end at the parenthesis that closes the first one, and annotations can come before the ";" of a
-    declaration or the "=" of a body.
+    The parameters end at the parenthesis that closes the first one; annotations can come before the ";" or the "=".
     """
     with open(path) as file:
         text = re.sub(r"%[^\n]*", "", file.read())
@@ -559,9 +557,10 @@ def test_global_stays_native(name, tmp_path) -> None:  # type: ignore[no-untyped
 
 
 def test_circuit_non_one_based_index_with_wide_domain(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """circuit over an index set 2..5 whose declared domain (-100..100) is wider than the node set: the
-    fzn_circuit library rebases successor values to the index set, so the solution is a circuit on 2..5
-    (not the garbage negative values produced when the offset was guessed from the variable domain)."""
+    """
+    circuit over the index set 2..5 with a wider domain (-100..100): the library rebases the values to the index set, so
+    the solution is a circuit on 2..5.
+    """
     out = _solve(
         "array[2..5] of var -100..100: c;\nconstraint circuit(c);\n"
         "solve :: int_search(c, input_order, indomain_min, complete) satisfy;",
@@ -572,8 +571,10 @@ def test_circuit_non_one_based_index_with_wide_domain(tmp_path) -> None:  # type
 
 
 def test_subcircuit_non_one_based_index_with_wide_domain(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """subcircuit over an index set 2..5 with a wide declared domain: like circuit, successor values are
-    rebased to the node set, so self-loops and the sub-circuit stay within 2..5."""
+    """
+    subcircuit over the index set 2..5 with a wide domain: the values are rebased, so the self-loops and the sub-circuit
+    stay in 2..5.
+    """
     out = _solve(
         "array[2..5] of var -100..100: c;\nconstraint subcircuit(c);\n"
         "solve :: int_search(c, input_order, indomain_min, complete) satisfy;",
@@ -584,9 +585,10 @@ def test_subcircuit_non_one_based_index_with_wide_domain(tmp_path) -> None:  # t
 
 
 def test_inverse_non_one_based_index_with_wide_domain(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """inverse over index sets 2..4 whose declared domains (-100..100) are wider than the node sets: the
-    fzn_inverse library rebases each array's values to the other's index set, so g is the genuine inverse of
-    f on nodes 2..4 (not garbage from an offset guessed off the variable domain)."""
+    """
+    inverse over the index sets 2..4 with wider domains: each array is rebased to the index set of the other, so g is
+    the inverse of f on 2..4.
+    """
     out = _solve(
         "array[2..4] of var -100..100: f;\narray[2..4] of var -100..100: g;\n"
         "constraint inverse(f, g);\nconstraint f[2] = 3;\nconstraint f[3] = 4;\nconstraint f[4] = 2;\n"
@@ -598,8 +600,9 @@ def test_inverse_non_one_based_index_with_wide_domain(tmp_path) -> None:  # type
 
 
 def test_positive_context_is_half_reified(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """Comparisons and memberships used only positively -- here as disjuncts -- flatten to the half-reified
-    builtins, not to the fully-reified ones."""
+    """
+    Comparisons and memberships used only positively (here as disjuncts) flatten to the half-reified builtins.
+    """
     fzn = _compile_to_fzn(
         "var 0..9: x; var 0..9: y;\n"
         "constraint (x < y) \\/ (x != 3) \\/ (x + 2 * y != 7) \\/ (x in {1, 3, 5}) \\/ (y in 2..6);",
@@ -611,11 +614,11 @@ def test_positive_context_is_half_reified(tmp_path) -> None:  # type: ignore[no-
 
 
 def test_every_redefinition_file_is_covered() -> None:
-    """Fails when a kept-global redefinition exists in the library but no test exercises it.
+    """
+    Fails when a kept-global file of the library has no test.
 
-    Only the per-global ``fzn_*.mzn`` native-predicate files are kept-globals; ``redefinitions.mzn`` is a
-    catch-all auto-included file (it supplies overloads, e.g. the non-optional strictly_decreasing), not a
-    kept global, so it is excluded.
+    Only the ``fzn_*.mzn`` files are kept globals; ``redefinitions.mzn`` is an auto-included catch-all, so it is
+    excluded.
     """
     on_disk = {f for f in os.listdir(GLOBALS_LIB) if f.startswith("fzn_") and f.endswith(".mzn")}
     covered = {entry[2] for entry in KEPT_GLOBALS.values()}
@@ -625,13 +628,12 @@ def test_every_redefinition_file_is_covered() -> None:
 @pytest.mark.skipif(MINIZINC is None, reason="needs the standard library of an installed minizinc")
 def test_every_int_and_bool_builtin_of_minizinc_is_supported() -> None:
     """
-    Fails when MiniZinc can emit an integer or Boolean FlatZinc builtin that NuCS can not solve.
+    Fails when MiniZinc can emit an integer or Boolean builtin that NuCS cannot solve.
 
-    The builtins are the predicates that std/flatzinc_builtins.mzn declares with no body: MiniZinc never decomposes them.
-    NuCS supports one when BUILTINS has a handler for it, or when the NuCS library or a redefinition file of MiniZinc
-    that the NuCS library does not hide defines it with a body. Without the definitions of int_pow and array_bool_xor,
-    this test names them: both stopped fzn-nucs with =====ERROR=====. A handler can still refuse some forms of its
-    builtin, as int_div did with a variable divisor: the count tests of the builtins cover that.
+    The builtins are the predicates with no body in std/flatzinc_builtins.mzn. NuCS supports one when BUILTINS has a
+    handler, or when a library file defines it with a body. This test found int_pow and array_bool_xor, which stopped
+    fzn-nucs with =====ERROR=====. A handler can still refuse some forms (as int_div with a variable divisor did): the
+    count tests cover that.
     """
     std = os.path.join(_stdlib_dir(), "std")
     builtins = sorted(
@@ -659,8 +661,8 @@ def test_every_int_and_bool_builtin_of_minizinc_is_supported() -> None:
 
 def test_every_native_predicate_of_the_library_has_a_handler() -> None:
     """
-    Each predicate that the NuCS library declares with no body, so that MiniZinc keeps it in the FlatZinc, has a
-    handler in BUILTINS: the kept globals of the fzn_*.mzn files, and the half-reified builtins of redefinitions.mzn.
+    Each predicate with no body in the NuCS library has a handler in BUILTINS: the kept globals and the half-reified
+    builtins of redefinitions.mzn.
     """
     declared = {
         name
@@ -681,8 +683,8 @@ def test_native_predicate_is_dispatched(name) -> None:  # type: ignore[no-untype
 
 def test_compiling_with_the_globals_prints_no_warning(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """
-    The NuCS library loads with no warning. Its overload of strictly_decreasing named its parameter x, and those of
-    MiniZinc name it xs: each compile that included globals.mzn printed a warning about the names.
+    The NuCS library loads with no warning: its strictly_decreasing named its parameter x where MiniZinc names it xs,
+    and each compile printed a warning.
     """
     result = _compile("array[1..4] of var 1..9: x; constraint strictly_decreasing(x);", tmp_path)
     assert "Warning" not in result.stderr, result.stderr
@@ -690,41 +692,47 @@ def test_compiling_with_the_globals_prints_no_warning(tmp_path) -> None:  # type
 
 
 def test_strictly_decreasing_reaches_native_strictly_increasing(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """The redefinitions.mzn non-optional overload routes strictly_decreasing to NuCS's native
-    strictly_increasing propagator (over the reversed array) instead of an int_lin_le decomposition chain."""
+    """
+    strictly_decreasing reaches the native strictly_increasing propagator (on the reversed array), not an int_lin_le
+    chain.
+    """
     fzn = _compile_to_fzn("array[1..4] of var 0..9: x; constraint strictly_decreasing(x);", tmp_path)
     assert "constraint fzn_strictly_increasing_int(" in fzn
     assert "int_lin_le" not in fzn
 
 
 def test_set_variable_is_decomposed_into_bools(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """The nosets.mzn include rewrites a var set into an array of var bool, so no var set reaches NuCS
-    (which has no set variables); the model flattens instead of failing with 'domain set is not supported'."""
+    """
+    nosets.mzn rewrites a var set into an array of var bool, so no var set reaches NuCS and the model flattens.
+    """
     fzn = _compile_to_fzn("var set of 1..4: s; constraint 2 in s; constraint card(s) = 2;", tmp_path)
     assert "var set" not in fzn
     assert "var bool" in fzn
 
 
 def test_max_reaches_native_array_int_maximum(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """The redefinitions-2.0.mzn body-less declaration keeps the n-ary max native (NuCS's MAX_EQ propagator)
-    instead of decomposing it into a chain of binary int_max constraints with one introduced variable each."""
+    """
+    The n-ary max stays native (MAX_EQ), not a chain of binary int_max with a new variable each.
+    """
     fzn = _compile_to_fzn("array[1..4] of var 0..9: x; var int: m = max(x);", tmp_path)
     assert "constraint array_int_maximum(" in fzn
     assert "constraint int_max(" not in fzn
 
 
 def test_min_reaches_native_array_int_minimum(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """The redefinitions-2.0.mzn body-less declaration keeps the n-ary min native (NuCS's MIN_EQ propagator)
-    instead of decomposing it into a chain of binary int_min constraints with one introduced variable each."""
+    """
+    The n-ary min stays native (MIN_EQ), not a chain of binary int_min with a new variable each.
+    """
     fzn = _compile_to_fzn("array[1..4] of var 0..9: x; var int: m = min(x);", tmp_path)
     assert "constraint array_int_minimum(" in fzn
     assert "constraint int_min(" not in fzn
 
 
 def test_bin_packing_load_non_one_based_bins(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """bin_packing_load whose load array is indexed from 0: flattening reindexes load to 1..n but leaves the
-    bin *values* on the model's own labels, so the propagator's bin offset has to come from the globals
-    library. Assuming 1 made every such model unsatisfiable."""
+    """
+    bin_packing_load with a 0-based load array: flattening reindexes load to 1..n but not the bin values, so the library
+    gives the offset. Assuming 1 made each such model unsatisfiable.
+    """
     out = _solve(
         "array[0..2] of var 0..9: load;\narray[1..4] of var 0..2: bin;\n"
         "constraint bin_packing_load(load, bin, [3, 2, 2, 1]);\n"
@@ -743,26 +751,28 @@ def test_bin_packing_load_non_one_based_bins(tmp_path) -> None:  # type: ignore[
 )
 def test_arg_extremum_non_one_based_index(base, function, domain, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
     """
-    arg_max and arg_min over an index set that does not start at 1. Flattening gives the array the index set 1..n,
-    but the index keeps the value of the model, so the library gives the first index to the propagator. The count
-    is that of the arrays whose first extremum is the second element: 8 for 3 values in 0..2, 2 for 3 booleans.
+    arg_max and arg_min over an index set that does not start at 1: the library gives the first index to the propagator.
+    The count: 8 for 3 values in 0..2, 2 for 3 booleans.
     """
     model = f"array[{base}..{base + 2}] of var {domain}: x;\nconstraint {function}(x) = {base + 1};"
     assert _count_solutions(model, tmp_path) == count
 
 
 def test_cumulative_variable_demands_over_long_horizon(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """cumulative with variable demands falls back to a decomposition. Over a horizon beyond 5000 it must be the
-    task-indexed one, as in the standard library: the time-indexed one posts a sum per time unit, which kept
-    test-scheduling from flattening in 600 s."""
+    """
+    cumulative with variable demands uses a decomposition; past a horizon of 5000 it must be the task-indexed one, as in
+    the standard library: the time-indexed one kept test-scheduling from flattening in 600 s.
+    """
     model = "array[1..3] of var 0..9000: s; array[1..3] of var 0..1: r;\nconstraint cumulative(s, [5, 5, 5], r, 1);\n"
     fzn = _compile_to_fzn(model, tmp_path)
     assert fzn.count("constraint ") < 60, f"a per-time-unit decomposition was posted:\n{fzn[:2000]}"
 
 
 def test_cumulative_variable_demands_counts_solutions(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """The task-indexed decomposition keeps exactly the solutions of cumulative: two unit-duration tasks on a
-    capacity-1 resource overlap only when one of them has demand 0."""
+    """
+    The task-indexed decomposition keeps the solutions of cumulative: two unit tasks on a capacity of 1 overlap only
+    when a demand is 0.
+    """
     model = "array[1..2] of var 0..2: s; array[1..2] of var 0..1: r;\nconstraint cumulative(s, [1, 1], r, 1);"
     count = sum(
         1 for s0, s1, r0, r1 in itertools.product(range(3), range(3), range(2), range(2)) if s0 != s1 or r0 + r1 <= 1
@@ -774,8 +784,10 @@ def test_cumulative_variable_demands_counts_solutions(tmp_path) -> None:  # type
 def test_cumulative_variable_demands_over_long_horizon_counts_solutions(  # type: ignore[no-untyped-def]
     second_start, count, tmp_path
 ) -> None:
-    """The task-indexed decomposition keeps exactly the solutions of cumulative: tasks starting together share
-    the capacity-1 resource only when one has demand 0, and tasks that do not overlap never compete."""
+    """
+    The task-indexed decomposition keeps the solutions of cumulative: tasks that start together share a capacity of 1
+    only when a demand is 0, and tasks that do not overlap never compete.
+    """
     model = (
         "array[1..2] of var 0..9000: s; array[1..2] of var 0..1: r;\n"
         f"constraint cumulative(s, [5, 5], r, 1);\nconstraint s[1] = 7000 /\\ s[2] = {second_start};"
@@ -784,9 +796,10 @@ def test_cumulative_variable_demands_over_long_horizon_counts_solutions(  # type
 
 
 def test_diffn_non_one_based_index(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """diffn over an index set that does not start at 1: the fixed-size arrays the library builds are read at
-    that index set, so they must be coerced to it -- an array comprehension is 1-based, and indexing it out of
-    range made the whole constraint undefined, hence false."""
+    """
+    diffn over an index set that does not start at 1: the arrays of the library must have this index set, because an
+    out-of-range index made the constraint false.
+    """
     out = _solve(
         "array[0..1] of var 0..3: x;\narray[0..1] of var 0..3: y;\n"
         "constraint diffn(x, y, array1d(0..1, [2, 2]), array1d(0..1, [2, 2]));\n"
@@ -811,10 +824,11 @@ def test_diffn_non_one_based_index(tmp_path) -> None:  # type: ignore[no-untyped
     ],
 )
 def test_graph_global_needs_no_shift_variables(model, constraint, variable_nb, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    """circuit, subcircuit and inverse carry their node numbering as a propagator parameter, so the
-    successor arrays reach the propagators as they are -- under any index set, and even when the declared
-    domains are wider than the node set. Rebasing them used to cost one auxiliary variable and one offset
-    propagator per node, which is what this pins down: the model holds exactly the declared variables."""
+    """
+    circuit, subcircuit and inverse take the node numbering as a parameter, so the arrays reach the propagators as they
+    are, under any index set. The model holds exactly the declared variables (a rebase cost one variable and one
+    propagator per node).
+    """
     fzn = _compile_to_fzn(model + f" constraint {constraint};", tmp_path)
     problem = build_model(parse(fzn)).problem
     assert len(problem.domains) == variable_nb

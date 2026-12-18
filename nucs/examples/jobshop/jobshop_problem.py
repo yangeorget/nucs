@@ -21,19 +21,15 @@ class JobShopProblem(Problem):
     """
     The Job-Shop Scheduling Problem.
 
-    There are n jobs and m machines. Each job is a chain of m operations that must run in order; operation k
-    of a job runs on a given machine for a given duration. Each machine processes one operation at a time.
-    The objective is to minimize the makespan (the completion time of the last operation).
+    n jobs, m machines: each job is a chain of m operations in order, each on a machine for a duration, and a machine
+    runs one operation at a time. The objective is to minimize the makespan.
 
-    The model has one start-time variable per operation, one completion-time variable per job and a makespan
-    variable. Operations of the same job are chained by precedence constraints, the operations of each machine
-    are constrained by a global disjunctive (no-overlap) constraint, and the makespan is the maximum of the
-    job completion times (so it is fully determined once the start times are bound).
+    One start variable per operation, one completion variable per job and a makespan variable: precedences chain the
+    operations of a job, a disjunctive constraint orders each machine, and the makespan is the maximum of the
+    completions.
 
-    Instances follow the OR-Library format: ``jobs[j]`` is the list of ``[machine, duration]`` operations of
-    job j, in processing order.
-
-    :meth:`recommended_searches` returns the search to drive a :class:`BacktrackSolver` with.
+    The instances use the OR-Library format: ``jobs[j]`` is the list of ``[machine, duration]`` of job j, in order.
+    :meth:`recommended_searches` gives the search for a :class:`BacktrackSolver`.
     """
 
     def __init__(self, jobs: list[list[list[int]]], horizon: int | None = None) -> None:
@@ -97,11 +93,8 @@ class JobShopProblem(Problem):
 
     def resource_params(self) -> list[list[int]]:
         """
-        Returns the ``(machine, duration)`` of each start-time variable, in variable-index order.
-
-        This is the parameter array consumed by the critical-resource variable heuristic: it tells the
-        heuristic which machine every task belongs to and how long it runs, so it can focus branching on one
-        critical machine at a time.
+        Returns the ``(machine, duration)`` of each start variable, in variable order: the parameters of the
+        critical-resource heuristic.
 
         :return: one ``[machine, duration]`` row per start-time variable
         :rtype: List[List[int]]
@@ -110,17 +103,14 @@ class JobShopProblem(Problem):
 
     def recommended_searches(self) -> list[Search]:
         """
-        Returns the recommended search for this problem.
+        Returns the recommended search: Set Times on the start variables.
 
-        It branches only on the start times, with the Set Times scheme: it selects the unbound task that can start
-        soonest (the min_earliest_start variable heuristic), then either starts it at its earliest start or
-        postpones it (the min_value domain heuristic). On the instances of datasets/examples/jobshop, it proves the
-        optimum of la01 and la05 in a few milliseconds and finds a first schedule of la31 in 300 choices. The
-        critical-resource heuristic, which sequences one machine at a time, needs 449 ms for la01 in OPTIM_RESET
-        mode and does not prove it in 10 seconds in OPTIM_PRUNE mode, and it finds no schedule of la31 in 30
-        seconds; but in 10 seconds it finds a better schedule of mt10 (1032 against 1089). The search keeps the
-        parameters of the critical-resource heuristic, so that ``--var-heuristic CRITICAL_RESOURCE`` selects it. Pass
-        it to a solver with ``BacktrackSolver(problem, searches=problem.recommended_searches())``.
+        It selects the unbound task that can start first (min_earliest_start), then starts it at its earliest start or
+        postpones it (min_value). It proves the optimum of la01 and la05 in a few milliseconds and finds a schedule of
+        la31 in 300 choices; the critical-resource heuristic does not prove la01 in 10 s in OPTIM_PRUNE and finds no
+        la31 schedule in 30 s, but finds a better mt10 schedule in 10 s (1032 against 1089). The parameters of the
+        critical-resource heuristic stay, so ``--var-heuristic CRITICAL_RESOURCE`` selects it. Use
+        ``BacktrackSolver(problem, searches=problem.recommended_searches())``.
 
         :return: a single-search sequential search
         :rtype: List[Search]

@@ -61,11 +61,9 @@ def get_triggers_neq_imp(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_neq_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x \\neq y`.
+    Implements the half reification :math:`b \\rightarrow x \\neq y`.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x \\neq y`, this only enforces the disequality when b is
-    true and the contrapositive (b becomes false when x = y is forced); it never forces b true on entailment nor
-    equates x and y when b is false, so it wakes and filters strictly less.
+    It enforces x != y when b is true, and b false when x = y is forced; it never forces b true or makes x and y equal.
 
     :param domains: the domains of the variables, b is the first domain, x the second, y the third
     :type domains: NDArray

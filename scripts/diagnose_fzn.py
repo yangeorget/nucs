@@ -91,8 +91,10 @@ def _print_histogram(counter: "collections.Counter[str]", top: int) -> None:
 
 
 def _solve_worker(problem, model, queue) -> None:  # type: ignore[no-untyped-def]
-    """Solves to the first solution / optimum and reports stats on the queue. Run in a child process so it can
-    be hard-killed on timeout (the search runs in compiled code and ignores in-process signals)."""
+    """
+    Solves to the first solution or the optimum, and puts the statistics on the queue. A child process, so that it can
+    be killed: the compiled search ignores signals.
+    """
     solver = BacktrackSolver(problem, log_level="ERROR")
     if model.solve.kind in ("minimize", "maximize"):
         objective_var = model.var_index_of(model.solve.objective)
@@ -114,9 +116,10 @@ def _solve_worker(problem, model, queue) -> None:  # type: ignore[no-untyped-def
 
 
 def _solve_with_timeout(problem, model, seconds: int) -> None:  # type: ignore[no-untyped-def]
-    """Runs the solve in a forked child and hard-kills it after the timeout. With ``fork`` the child inherits
-    the built model and the warm JIT cache (no recompile); on timeout it is terminated, so no NuCS stats are
-    available -- the search was still running in compiled code."""
+    """
+    Runs the solve in a forked child and kills it at the timeout. The child inherits the model and the warm JIT cache;
+    after a kill, there are no NuCS statistics.
+    """
     ctx = mp.get_context("fork")
     queue = ctx.Queue()
     process = ctx.Process(target=_solve_worker, args=(problem, model, queue))

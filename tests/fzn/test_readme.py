@@ -11,10 +11,9 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Keeps ``nucs/fzn/README.md`` honest: its two generated listings must match what the code actually does.
+Keeps ``nucs/fzn/README.md`` true: its two generated listings must match the code.
 
-The builtin list drifted badly before (14 names documented against 97 registered), which is exactly the
-kind of rot a test catches for free.
+The builtin list once had 14 names for 97 registered builtins.
 """
 
 import os

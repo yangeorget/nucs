@@ -60,8 +60,7 @@ def get_triggers_neq_c_reif(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_neq_c_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`b \\Leftrightarrow x \\neq c` for a constant c (the specialization of ``int_ne_reif``
-    when one operand is constant, mirroring ``eq_c_reif``).
+    Implements :math:`b \\Leftrightarrow x \\neq c` for a constant c (``int_ne_reif`` with a constant operand).
 
     :param domains: the domains of the variables, b is the first domain, x the second
     :type domains: NDArray

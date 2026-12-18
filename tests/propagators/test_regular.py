@@ -77,9 +77,10 @@ class TestRegular(PropagatorTest):
         self.assert_compute_domains(compute_domains_regular, domains, parameters, consistency_result, expected_domains)
 
     def test_binary_is_domain_consistent(self) -> None:
-        """Fuzz over random binary-alphabet DFAs: on a binary alphabet the interval domains lose nothing, so the
-        propagator is exactly domain-consistent -- each variable must end up as the set of values that appear in
-        some accepted word, and an unsatisfiable instance must be detected."""
+        """
+        Random DFAs on a binary alphabet, where intervals lose nothing: the propagator is domain consistent, so each
+        variable keeps exactly the values of the accepted words, and an unsatisfiable instance fails.
+        """
         rng = random.Random(20260814)
         for _ in range(4000):
             q_nb = rng.randint(1, 4)
@@ -218,10 +219,10 @@ class TestRegular(PropagatorTest):
         ],
     )
     def test_regular_vacuity(self, parameters: list[int], domains: list[tuple[int, int]], vacuous: bool) -> None:
-        """An automaton rejecting nothing is vacuous only once the domains sit inside its alphabet.
+        """
+        An automaton that rejects nothing is vacuous only when the domains are in its alphabet.
 
-        The propagator keeps each variable within 1..S, so an all-accepting automaton still filters a domain
-        that reaches outside it -- which is what stops this from being a parameters-only guard.
+        The propagator keeps each variable in 1..S, so it still filters a wider domain.
         """
         assert is_vacuous_regular(len(domains), parameters, domains) is vacuous
         problem = Problem(list(domains))

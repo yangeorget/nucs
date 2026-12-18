@@ -57,21 +57,10 @@ def choicepoint_init(
     """
     Initializes the choice points.
 
-    utrail_indices has to be cleared rather than left to invalidate itself: the guard reads utrail_indices[cell_idx] as
-    an undo trail index, and a position left over from a previous search can fall inside the new live range and
-    suppress a write that needed trailing.
-
-    The trailed prefix of every propagator's state block is cleared for the same reason the domains are
-    rewritten: this drops the undo trail, so whatever those cells hold is about to become unrecoverable, and what
-    they hold is the invariant of the node the previous search stopped at, not of the root. Zero is what a
-    block is worth at the root -- it is what the solver allocates and what every propagator reads as cold --
-    so clearing is the whole restore. The untrailed hint suffixes are deliberately left alone: a hint is
-    valid from any node by contract, and clearing them would throw away the warm sort permutations
-    alldifferent and gcc have built up, which is the one thing an optimization restart should keep.
-
-    The prefixes are cleared per propagator rather than as one range because a block is laid out
-    [trailed | hint] and the blocks are contiguous, so the trailed cells are interleaved with the hint
-    cells they must not touch. This runs once per restart, off any hot path.
+    utrail_indices must be cleared: an old index can fall in the new live range and skip a write that needs trailing.
+    The trailed prefix of each state block is cleared, because the undo trail is dropped and zero is the root value of a
+    block. The hint suffixes stay: a hint is valid at any node, and the warm permutations of alldifferent and gcc are
+    worth keeping. The prefixes are cleared one by one, because they are interleaved with the hints.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -132,10 +121,9 @@ def park_alternative(choicepoints: NDArray, choicepoint: int, mark: int, variabl
 @njit(cache=True, inline="always")
 def bounds_after_tightening(domain_min: int, domain_max: int, bound: int, value: int) -> tuple[int, int]:
     """
-    Returns a domain once one of its bounds is tightened to a value.
+    Returns a domain after one of its bounds is tightened to a value.
 
-    A value that does not tighten the bound leaves it as it is. The domain that this returns can be empty: the
-    caller decides what an empty domain means.
+    A value that does not tighten the bound leaves it. The result can be empty: the caller decides what that means.
 
     :param domain_min: the min of the domain
     :type domain_min: int
@@ -167,24 +155,17 @@ def branch(
     value: int,
 ) -> int:
     """
-    Applies a decision: explores one branch and parks the alternatives for the search to resume.
+    Applies a decision: explores one branch and parks the alternatives.
 
-    A push copies nothing. It records the undo trail position -- so that returning to this choice point is a matter of
-    replaying the undo log back to it -- and the alternative to apply on arrival, which is always a
-    single-bound tightening, hence monotone and idempotent, hence safe to re-apply.
+    A push copies nothing: it records the undo trail position and the alternative to apply on return, a single-bound
+    tightening, which is safe to apply again. Only the explored branch is written.
 
-    Only the explored branch is written. The alternatives stay parked, which is the point: the domains of
-    a branch the search has not taken yet do not exist anywhere.
+    The alternatives are parked on the choice points below the explored one, deepest first, so that backtrack meets them
+    in that order; DECISION_EQ parks two. The choice point above gets the same mark, because the search works there
+    next.
 
-    The parked alternatives are recorded on the choice points below the explored one, deepest first, so that
-    backtracking meets them in that order. DECISION_EQ is the ternary case and parks two of them.
-
-    The one above the deepest parked alternative gets the same mark, because it is where the search is about
-    to work and every write it makes has to be undone back to here.
-
-    An EQ value outside the domain is clamped into it rather than applied as written. min_cost returns -1
-    when no value in the domain has a positive cost; clamping keeps the split a partition of the domain,
-    which is what makes the enumeration complete.
+    An EQ value outside the domain is clamped into it (min_cost returns -1 when no value has a positive cost): the split
+    stays a partition, so the enumeration is complete.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -272,16 +253,11 @@ def tighten_objective(
     bound: int,
 ) -> int:
     """
-    Applies a branch-and-bound bound to one choice point, wiping it out when nothing improving is left.
+    Applies a branch-and-bound bound to one choice point, and empties it when no better solution is left.
 
-    The bound is not backtrackable: it holds for the whole remaining search, so backtrack re-applies it to
-    each choice point as the search resumes it rather than writing it into them all when it is found. The
-    tightening is monotone and idempotent, so re-applying it to an already-tightened choice point is a no-op.
-
-    OPTIM_RESET calls this at the root instead, with a mark of 0, once per improving solution. The clamp
-    against the domain is redundant there -- the domains are the initial ones and value is a value some
-    solution reached, so it lies inside them -- but it costs one comparison on a path that runs once per
-    solution, and it is what keeps this function safe against its callers rather than dependent on them.
+    The bound holds for all the remaining search: backtrack applies it to each choice point that the search resumes. The
+    tightening is monotone and idempotent, so a second application does nothing. OPTIM_RESET calls this at the root with
+    a mark of 0; the clamp is redundant there, but it keeps the function safe for all callers.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -333,16 +309,12 @@ def backtrack(
     """
     Backtracks to the deepest choice point that can still hold a solution.
 
-    Popping a choice point is replaying the undo log back to its mark, then applying the alternative it
-    parked -- through the same write barrier as any other write, so that the alternative is itself
-    undone when the search later backtracks past this choice point.
+    A pop replays the undo log back to the mark, then applies the parked alternative through the write barrier, so that
+    a later backtrack undoes it. The undo also reactivates the entailed propagators: the entailment flags are cells of
+    the state.
 
-    The undo reactivates the propagators entailed below this choice point as it goes: an entailment flag is a
-    cell of the same state array as a domain bound, so there is nothing separate left to unwind.
-
-    When optimizing, the objective bound is re-applied to the choice point being resumed; one it wipes out
-    can no longer hold an improving solution, so the search keeps popping. This is why none of them ever has
-    to be pruned in advance.
+    When optimizing, the objective bound is applied again to the resumed choice point; a choice point that it empties
+    cannot hold a better solution, and the search pops again.
 
     :param statistics: the statistics array
     :type statistics: NDArray

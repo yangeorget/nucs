@@ -66,26 +66,14 @@ STATE_REPORT = 2  # the first hint cell
 
 def get_state_lexleq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: where the scan left off, and the change report.
+    Returns the size of the state block: where the scan stopped, and the change report.
 
-    q is the length of the prefix over which x_i = y_i has been enforced. State 1's loop below does that
-    by tightening both bounds onto one value, so a counted index is *ground* on both sides -- which makes
-    the prefix monotone within a branch, and q trailed rather than a hint: a backtrack ungrounds the tail
-    of it. Resuming the scan at q rather than at 0 is not merely sound but silent, since the loop over an
-    already-equal prefix tests a condition that still holds and applies two tightenings that are no-ops.
+    q is the length of the prefix where x_i = y_i is enforced: these positions are ground on both sides, so the prefix
+    is monotone in a branch and q is trailed. r is trailed for the same reason (Carlsson and Beldiceanu: "in state 2,
+    any letter before pos. beta is ignored").
 
-    r is carried for the same reason: state 2 advances it only over positions where all four bounds are
-    equal, so its prefix is ground on both sides too. Carlsson and Beldiceanu, who this implementation is
-    transcribed from, put it as "in state 2, any letter before pos. beta is ignored; this is safe, for the
-    ignored letters will all be =".
-
-    s is *not* carried, and that is a difference between NuCS's engine and the one the paper assumes. The
-    paper also skips past s in states 3 and 4, on the grounds that a position before it which has become
-    decisive will arrive as its own pending propagation event: "the pending event will lead to just that,
-    when it is processed". NuCS coalesces events instead -- a propagator is woken once however many of its
-    variables moved, and sees all of it on entry -- so there is no later event to rely on, and skipping
-    those positions would lose the transition. The conditions there (x_i max == y_i min, x_i min ==
-    y_i max) are not monotone under narrowing either, which is the same fact from the other side.
+    s is not trailed. The paper skips past s because a later event will report a position before it; the NuCS engine
+    wakes a propagator once for all its changes, so there is no later event, and the conditions at s are not monotone.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -101,12 +89,10 @@ def get_state_lexleq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 @njit(cache=True, inline="always")
 def tighten_max(row: NDArray, value: int, prop_state: NDArray) -> None:
     """
-    Narrows a domain's max, and records with the engine that something was written.
+    Narrows the max of a domain, and records that the propagator wrote.
 
-    The filtering here is spread over four mutually recursive functions, so the change is reported by
-    *setting* the cell at each write rather than by threading a flag back through the returns:
-    compute_domains_lexleq clears the cell on the way in -- overriding the 1 the engine pre-set -- and any
-    write raises it again. That is the same answer, and it survives any control flow.
+    The filtering has four mutually recursive functions, so each write sets the report cell, which
+    compute_domains_lexleq clears first.
 
     :param row: the domain to narrow
     :type row: NDArray

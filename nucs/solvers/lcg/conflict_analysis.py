@@ -157,10 +157,8 @@ def first_row(itrail: NDArray, itrail_last: NDArray, var_side: int, value: int) 
     """
     Returns the first row of the chain of a bound that makes a literal true.
 
-    The chain goes down from the last row of the bound, and the bound only gets tighter along the path. Thus the rows
-    that make the literal true are a segment at the top of the chain, and the answer is the lowest row of the segment.
-    The search jumps over the segment (ITRAIL_JUMP) when the target of the jump is still in it: its cost is O(log n) for
-    a segment of n rows (design/proposals/lcg.md, 4.9).
+    The bound only gets tighter along the path, so these rows are a segment at the top of the chain. The search jumps
+    over the segment (ITRAIL_JUMP): O(log n) for n rows (design/proposals/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -203,12 +201,11 @@ def mark_literal(
     """
     Adds a literal of an explanation to the nogood of the analysis.
 
-    The literal is dropped when the row that made it true first has level 0 or REASON_ROOT: it holds for the rest of
-    the search. Else it merges with the marked literal of the same bound: the stronger of the two stays marked.
+    The literal is dropped when its first row has level 0 or REASON_ROOT. Else it merges with the marked literal of the
+    same bound, and the stronger one stays.
 
-    The literal must be true at pos, and not at the root: explanation_literals already removes the literals that are
-    true at the root. Thus a literal with no first row, or with a first row at pos or above, comes from a wrong
-    explanation. To drop it would make the clause too strong, and it could remove solutions: the call refuses it.
+    The literal must be true at pos: a literal with no first row, or a first row at or above pos, comes from a wrong
+    explanation. The call refuses it, because dropping it could remove solutions.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -281,10 +278,9 @@ def explain_and_mark(
     level: int,
 ) -> tuple[int, int, bool]:
     """
-    Explains a literal that a propagator call set, or the failure of a call, and adds the literals of the explanation
-    to the nogood of the analysis.
+    Explains a literal that a propagator call set, or the failure of a call, and marks the literals of the explanation.
 
-    It stops at the first literal of the explanation that was not true at pos (see mark_literal).
+    It stops at the first literal that was not true at pos (see mark_literal).
 
     :param lcg_statistics: the statistics array of the learning, see STATS_LCG_*
     :type lcg_statistics: NDArray
@@ -390,11 +386,11 @@ def explain_clause_and_mark(
     level: int,
 ) -> tuple[int, int, bool]:
     """
-    Explains a literal that a clause set, or the failure of a clause, and adds the literals of the explanation to the
-    nogood of the analysis: the negations of the other literals of the clause.
+    Explains a literal that a clause set, or the failure of a clause, and marks the negations of the other literals of
+    the clause.
 
-    The negation of a literal that is false at the root is true at the root, so it is dropped, as explanation_literals
-    drops such a literal. It stops at the first literal that was not true at pos (see mark_literal).
+    A negation that is true at the root is dropped. It stops at the first literal that was not true at pos (see
+    mark_literal).
 
     :param lcg_statistics: the statistics array of the learning, see STATS_LCG_*
     :type lcg_statistics: NDArray
@@ -456,8 +452,7 @@ def mark_decisions(
     marked: NDArray,
 ) -> tuple[int, bool]:
     """
-    Marks the decisions on the path, the nogood of a conflict of kind CONFLICT_DECISIONS: the rows with
-    REASON_DECISION, one for each level.
+    Marks the decisions on the path, the nogood of CONFLICT_DECISIONS: the REASON_DECISION rows, one per level.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -521,16 +516,14 @@ def analyze_conflict(
     variable_activity: NDArray,
 ) -> tuple[int, int, int, int]:
     """
-    Analyzes a conflict, and returns the learned clause: the 1UIP analysis of design/proposals/lcg.md 4.5. The conflict
-    is the failure of a propagator call or of a clause, a literal that must not hold, or the decisions of the path.
+    Analyzes a conflict and returns the learned clause (the 1UIP analysis of design/proposals/lcg.md 4.5). The conflict
+    is a failed propagator call or clause, a literal that must not hold, or the decisions of the path.
 
-    The learned clause is the negation of the final nogood. When the analysis finds a UIP, the negation of the UIP is
-    the first literal of the clause, and the assertion level is the highest level of the other literals, 0 when there
-    is none. An empty clause means that no solution is left.
+    The clause is the negation of the final nogood. With a UIP, its negation is the first literal, and the assertion
+    level is the highest level of the other literals (0 when none). An empty clause means that no solution is left.
 
-    When an explanation gives a literal that was not true when its call read the bounds, the explanation is wrong, and
-    the analysis gives no clause: it returns -1 literals, and the row whose explanation is wrong, or the number of
-    rows in use for the explanation of the failure.
+    When an explanation literal was not true when the call read the bounds, there is no clause: it returns -1 literals,
+    and the row of the wrong explanation (or the number of rows, for the failure).
 
     :param lcg_statistics: the statistics array of the learning, see STATS_LCG_*
     :type lcg_statistics: NDArray
@@ -807,12 +800,10 @@ def analyze_conflict(
 @njit(cache=True, inline="always")
 def bump_activities(variable_activity: NDArray, marks: NDArray, marked: NDArray, marked_nb: int) -> None:
     """
-    Raises the activity of each variable that the analysis marked, once, then grows the increment once: the conflict
-    counts once (design/proposals/lcg.md, 6.1).
+    Raises the activity of each marked variable once, then grows the increment once (design/proposals/lcg.md, 6.1).
 
-    The marked bounds are those of the final nogood and those that the walk replaced with their explanation
-    (MARK_DONE): all the variables of the conflict, as the analysis of MiniSat bumps them. A variable with its two
-    bounds on the stack is raised by its lower bound only.
+    The marked bounds are those of the final nogood and those that the walk replaced, as in MiniSat. A variable with its
+    two bounds marked is raised once.
 
     :param variable_activity: the activity of each variable, followed by the increment and its growth
     :type variable_activity: NDArray
@@ -868,7 +859,7 @@ def clause_log_add(
     """
     Adds a learned clause to the log of the debug mode.
 
-    The caller makes sure that the clause fits: nothing here tests the size of the log.
+    The caller makes sure that the clause fits.
 
     :param clause_log: the literals of the logged clauses, one row [LIT_VAR_SIDE, LIT_VALUE] for each
     :type clause_log: NDArray

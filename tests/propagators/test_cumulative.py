@@ -111,8 +111,9 @@ class TestCumulative(PropagatorTest):
         ],
     )
     def test_a_vacuous_cumulative_is_not_posted(self, n: int, parameters: list[int]) -> None:
-        """A capacity that already covers the sum of every demand cannot be exceeded, whatever the starts,
-        so the constraint is settled by its parameters alone and never becomes a propagator."""
+        """
+        A capacity that covers the sum of all the demands cannot be exceeded, so the constraint is not posted.
+        """
         assert is_vacuous_cumulative(n, parameters, [(0, 4)] * n)
         problem = Problem([(0, 4)] * n)
         problem.add_propagator(ALG_CUMULATIVE, range(n), parameters)
@@ -156,10 +157,10 @@ class TestCumulative(PropagatorTest):
     def test_dropping_a_vacuous_propagator_preserves_the_solutions(
         self, alg: int, n: int, parameters: list[int], domains: list[tuple[int, int]]
     ) -> None:
-        """Not posting the propagator must leave exactly the solutions that running it would have left.
+        """
+        A vacuous propagator that is not posted leaves the same solutions as one that runs.
 
-        This is the property the whole mechanism rests on, and it is what ruled a disjunctive guard out:
-        NuCS's disjunctive is the strict one, where a zero-duration task still may not fall inside another.
+        This ruled out a guard for disjunctive: it is strict, and a zero-duration task cannot fall inside another.
         """
         dropped = Problem(list(domains))
         dropped.add_propagator(alg, range(n), parameters)
@@ -198,8 +199,8 @@ def _energetic_without_the_skip(
     est: np.ndarray, lst: np.ndarray, p: np.ndarray, h: np.ndarray, n: int, capacity: int
 ) -> bool:
     """
-    Applies the energetic reasoning of _filter_energetic as written before the skip of the loose intervals: the
-    reference of test_filter_energetic_against_the_rule_without_the_skip.
+    Applies the energetic reasoning of _filter_energetic without the skip of the loose intervals: the reference of
+    test_filter_energetic_against_the_rule_without_the_skip.
     """
     lefts = sorted({t for i in range(n) for t in (est[i], lst[i], est[i] + p[i])})
     rights = sorted({t for i in range(n) for t in (est[i] + p[i], lst[i] + p[i], lst[i])})

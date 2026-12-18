@@ -87,9 +87,9 @@ class TreeSearchSolver(Solver):
     """
     The base class of the solvers that explore a search tree: BacktrackSolver and LcgSolver.
 
-    It holds what the two solvers share: the state, the undo trail, the stack of choice points, the searches, the
-    restarts, the optimization modes, the failure weights and the time accounting. A subclass gives only the compiled search
-    loop, through _run_search_loop: this is where the two solvers differ.
+    It holds the parts that the two solvers share: the state, the trails, the choice points, the searches, the restarts,
+    the optimization modes, the failure weights and the time accounting. A subclass gives only the compiled search loop
+    (_run_search_loop).
     """
 
     def __init__(
@@ -219,8 +219,7 @@ class TreeSearchSolver(Solver):
 
     def _backtrack_after_solution(self, _solution: NDArray) -> bool:
         """
-        Moves the enumeration on from a solution, and stops the restarts: a restart would find the solutions
-        emitted so far again.
+        Moves the enumeration on from a solution, and stops the restarts: a restart would find the same solutions again.
 
         :param _solution: the solution just found, unused here
         :type _solution: NDArray
@@ -248,14 +247,11 @@ class TreeSearchSolver(Solver):
 
     def _iterate_solutions(self, advance: Callable[[NDArray], bool], timeout: float | None) -> Iterator[NDArray]:
         """
-        Iterates over the solutions, leaving it to the caller to say how the search moves on from each one.
+        Iterates over the solutions; the caller gives how the search moves on from each one.
 
-        That is the only thing enumerating and optimizing do differently: one backtracks to the deepest
-        choice point that can still hold a solution, the other tightens the objective and either prunes the
-        choice points or restarts from the root. Everything around it is the same search, and getting it
-        the same twice is what this avoids -- in particular the elapsed time, which is accounted by
-        stopping the clock at each solution and starting it again once the consumer hands control back, so
-        that what the consumer does with a solution is not charged to the solver.
+        An enumeration backtracks; an optimization tightens the objective and prunes the choice points or restarts from
+        the root. The clock stops at each solution and starts again when the consumer gives control back, so the work of
+        the consumer is not counted as solver time.
 
         :param advance: called with each solution once the consumer is done with it, returning whether the
                         search can continue
@@ -335,8 +331,8 @@ class TreeSearchSolver(Solver):
 
     def _restart(self) -> bool:
         """
-        Restarts from the root: draws the failure limit of the next descent, resets to the root, applies the bound of
-        the objective, and fixes the variables of a new neighborhood.
+        Restarts from the root: draws the failure limit of the next descent, resets to the root, applies the objective
+        bound and fixes a new neighborhood.
 
         :return: false when the root cannot hold a better solution, which proves the best solution so far optimal
         :rtype: bool
@@ -353,8 +349,8 @@ class TreeSearchSolver(Solver):
 
     def _fix_neighborhood(self) -> None:
         """
-        Fixes the variables of a new neighborhood at the root, after _tighten_objective_at_root, when the solver has a
-        neighborhood and the optimization has a best solution.
+        Fixes the variables of a new neighborhood at the root, when the solver has a neighborhood and the optimization
+        has a best solution.
         """
         if self.neighborhood is None or self.bb[BB_VARIABLE] < 0:
             return
@@ -374,18 +370,18 @@ class TreeSearchSolver(Solver):
 
     def _grow_choicepoints(self) -> None:
         """
-        Doubles the stack of the choice points. A subclass that keeps an array with one cell for each choice point
-        makes it grow here.
+        Doubles the stack of the choice points. A subclass that has an array with one cell per choice point grows it
+        here.
         """
         self.choicepoints = double_rows(self.choicepoints)
         logger.info(f"The stack of choice points grew to a maximal height of {len(self.choicepoints)}")
 
     def _reset_to_root(self) -> None:
         """
-        Resets the search to the root: the initial domains, no choice point, every propagator in the queue, and the
-        search control that counts from the root -- the failures of the descent and the conflict variable.
+        Resets the search to the root: the initial domains, no choice point, all the propagators in the queue, and the
+        search control of the descent.
 
-        What the search learned stays: the propagator weights are not reset.
+        The propagator weights stay.
         """
         self.search_control[SEARCH_CONTROL_FAILURE_NB] = 0
         self.search_control[SEARCH_CONTROL_CONFLICT_VARIABLE] = -1
@@ -408,10 +404,10 @@ class TreeSearchSolver(Solver):
 
     def _tighten_objective_at_root(self) -> bool:
         """
-        Applies the bound of the best solution so far at the root, after _reset_to_root, when the objective is armed.
+        Applies the bound of the best solution so far at the root, when the objective is armed.
 
-        The objective is tightened with a mark of 0, since the reset undoes every tightening above it: what this
-        writes is undone only by the next reset. Its events schedule nobody, since every propagator is in the queue.
+        The bound is written with a mark of 0, so only the next reset undoes it. Its events schedule nobody: all the
+        propagators are in the queue.
 
         :return: false when the root cannot hold a better solution, which proves the best solution so far optimal
         :rtype: bool
@@ -438,17 +434,14 @@ class TreeSearchSolver(Solver):
 
     def _start_search(self) -> None:
         """
-        A hook that the solver calls at the start of each search: an enumeration, an optimization, or a search for one
-        solution, before it sets the root.
+        A hook that the solver calls at the start of each search, before it sets the root.
 
-        A subclass that keeps what one search learned, and that is valid only in that search, forgets it here. The
-        default does nothing.
+        A subclass forgets here what is valid only in one search. The default does nothing.
         """
 
     def _record_root(self) -> None:
         """
-        A hook that the solver calls each time it sets the root: after _reset_to_root, and after it applies the bound
-        of the best objective at the root. No propagation has run on the root yet.
+        A hook that the solver calls each time it sets the root, before any propagation.
 
         A subclass that keeps its own record of the bound changes builds it again here. The default does nothing.
         """
@@ -475,18 +468,18 @@ class TreeSearchSolver(Solver):
 
     def interrupt(self) -> None:
         """
-        Stops the search at its next node, as if its budget had run out: the iteration ends and
-        :attr:`interrupted` is set. The interruption is final, every later search stops at once too.
+        Stops the search at its next node, as if its budget ran out: the iteration ends and :attr:`interrupted` is set.
+        All the later searches also stop.
 
-        Safe to call from another thread or from a signal handler: it takes no lock, it only writes a cell that
-        the compiled search reads, and the search loop releases the GIL so that such a thread gets to run.
+        Safe from another thread or a signal handler: it only writes a cell that the compiled search reads, and the
+        search loop releases the GIL.
         """
         self.interrupter.interrupt()
 
     def _advance_after_optimum(self, variable: int, value: int, bound: int, mode: str) -> bool:
         """
-        After emitting a local optimum, prepares the solver for the next improving solution: either resets to
-        the initial domains (OPTIM_RESET) or prunes the choice points, then refixes the objective bound.
+        Prepares the solver for the next better solution: resets to the initial domains (OPTIM_RESET) or prunes the
+        choice points, then sets the objective bound again.
 
         :param variable: the variable being optimized
         :type variable: int
@@ -605,10 +598,9 @@ def stack_height(domain_nb: int) -> int:
 
 def double_rows(array: NDArray) -> NDArray:
     """
-    Returns a copy of an array with twice its rows, for the undo trail or the stack of choice points when it is full.
+    Returns a copy of an array with twice its rows.
 
-    The rows that follow the copy are not initialized: the search writes each row of these arrays before it reads
-    it, and the rows it has written are all in the copy.
+    The new rows are not initialized: the search writes each row before it reads it.
 
     :param array: the array, which keeps its type and the shape of its rows
     :type array: NDArray
@@ -623,11 +615,9 @@ def double_rows(array: NDArray) -> NDArray:
 
 def allocate_domain_buffer(offsets: NDArray) -> NDArray:
     """
-    Allocates a reusable scratch buffer for prop_domains to avoid one allocation per propagator call.
+    Allocates a scratch buffer for prop_domains, so that a propagator call does not allocate.
 
-    Sized to the largest propagator arity (which can exceed domain_nb when a propagator
-    references the same variable twice, e.g. count_eq).
-    Allocated once at solver init and threaded through the consistency algorithms.
+    Its size is the largest propagator arity, which can exceed domain_nb when a propagator has a variable twice.
 
     :param offsets: the CSR offsets delimiting each propagator's slice of propagator_variables
     :type offsets: NDArray

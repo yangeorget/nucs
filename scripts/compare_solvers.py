@@ -347,8 +347,8 @@ def run_one(
 
 def compiled_nb() -> int:
     """
-    Returns the number of the compiled functions in the Numba cache of this checkout: Numba writes one .nbc file for
-    each function and signature that it compiles.
+    Returns the number of compiled functions in the Numba cache of this checkout: one .nbc file per function and
+    signature.
 
     :return: the number of the compiled functions
     :rtype: int
@@ -360,8 +360,8 @@ def kill_tree(pid: int) -> None:
     """
     Kills a process, its descendants and their process groups.
 
-    MiniZinc starts its solver in a process group of its own: a kill of the group of minizinc does not stop the
-    solver, which then runs until its own deadline and slows down the next runs.
+    MiniZinc starts its solver in its own process group: a kill of the group of minizinc does not stop the solver, which
+    then slows down the next runs.
 
     :param pid: the process
     :type pid: int

@@ -120,12 +120,12 @@ def explain_reified_eq(
     domains: NDArray, b_true_means_eq: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of a reification of x = y or x != y (design/proposals/lcg.md, 5.1): b <-> x = y,
-    b <-> x != y, and their half reifications, whose inferences are a part of these.
+    Explains a literal or a failure of b <-> x = y, b <-> x != y and their half reifications (design/proposals/lcg.md,
+    5.1).
 
-    The domains are b, x, then y. When b means x = y, the call narrows x and y to their intersection, or fails on
-    two disjoint domains. When b means x != y, the call moves the bound of one variable that is the value of the
-    other, fixed variable, or fails on two variables fixed to the same value. When b is free, the call fixes b.
+    The domains are b, x, then y. When b means x = y, the call intersects x and y or fails; when b means x != y, it
+    moves the bound of one variable that is the value of the other, fixed variable, or fails; when b is free, it fixes
+    b.
 
     :param domains: the bounds of b, x and y when the call read them
     :type domains: NDArray

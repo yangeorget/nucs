@@ -13,10 +13,9 @@
 """
 Counts the work of the Numba JIT during a timed region, so that a benchmark can tell when its time includes it.
 
-Numba takes its compiler lock for each compilation and for each load of a function from the cache. Both happen at
-the first call of a jitted function in a process, also with a warm cache: the first solve of a process loads the
-search loop (about 5 ms on queens 8), and with a cold cache it compiles it (1.3 s). A region with no event of the
-lock did no JIT work, so its time is the time of the search alone.
+Numba takes its compiler lock for each compilation and each load from the cache. Both occur at the first call of a
+jitted function in a process, also with a warm cache: about 5 ms to load the search loop on queens 8, 1.3 s to compile
+it. A region with no lock event did no JIT work.
 """
 
 from collections.abc import Iterator

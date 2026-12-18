@@ -79,8 +79,8 @@ def prod_hull(xl: int, xu: int, yl: int, yu: int) -> tuple[int, int]:
 @njit(cache=True)
 def div_lo(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     """
-    Returns ceil(min(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a
-    denominator interval that does not contain 0. Since ceil is non-decreasing, ceil(min) = min(ceil).
+    Returns ceil(min(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a denominator interval
+    without 0. ceil is monotone, so ceil(min) = min(ceil).
 
     :return: the rounded-up lower quotient bound
     :rtype: int
@@ -94,8 +94,8 @@ def div_lo(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
 @njit(cache=True)
 def div_hi(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     """
-    Returns floor(max(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a
-    denominator interval that does not contain 0. Since floor is non-decreasing, floor(max) = max(floor).
+    Returns floor(max(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a denominator
+    interval without 0. floor is monotone, so floor(max) = max(floor).
 
     :return: the rounded-down upper quotient bound
     :rtype: int
@@ -217,11 +217,9 @@ def mul_eq_forces(box: NDArray, work: NDArray, empty: NDArray, var_idx: int, sid
 @njit(cache=True)
 def explain_mul_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of x * y = z (design/proposals/lcg.md, 5.3) by deletion: from the six bounds
-    that the call read, each bound in turn is widened to the bound of int32, and stays widened when the propagator,
-    run on the box, still forces the literal. The bounds that are left are the explanation: no bound of it can be
-    removed. The propagator itself is the test, so the loop inside a call needs no special case, and no explanation
-    falls back to the naive one.
+    Explains a literal or a failure of x * y = z (design/proposals/lcg.md, 5.3) by deletion: each of the six bounds in
+    turn is widened to the int32 bound, and stays widened when the propagator on the box still forces the literal. No
+    remaining bound can be removed, and no explanation falls back to the naive one.
 
     :param domains: the bounds that the call read: x, y, z
     :type domains: NDArray

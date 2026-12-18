@@ -67,12 +67,10 @@ def get_complexity_disjunctive(n: int, parameters: NDArray) -> int:
 
 def get_state_disjunctive(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: a cold flag, then the sort permutations of both directions,
-    kept from one call to the next so that each sort starts from the order the previous call left, which bounds
-    moving a little between calls barely changes.
+    Returns the size of the state block: a cold flag, then the sort permutations of the two directions, so that each
+    sort starts from the previous order.
 
-    The permutations are untrailed: any permutation is a valid starting point, so a backtrack only makes the next
-    sort do more work.
+    The permutations are untrailed: any permutation is a valid start.
 
     :param n: the number of variables
     :type n: int
@@ -152,7 +150,7 @@ def _rank(est: NDArray, n: int, perm: NDArray, keys: NDArray, rank: NDArray) -> 
 def _theta_set(size: int, leaf: int, sp: NDArray, ect: NDArray, duration: int, completion: int) -> None:
     """
     Sets a leaf of a Theta-tree and updates its ancestors: a node holds the total duration of its tasks and their
-    earliest completion time, ``ect = max(ect_right, ect_left + sp_right)``.
+    earliest completion, ``ect = max(ect_right, ect_left + sp_right)``.
 
     :param size: the number of leaves, a power of 2
     :type size: int
@@ -199,9 +197,8 @@ def _theta_clear(size: int, sp: NDArray, ect: NDArray) -> None:
 @njit(cache=True)
 def _lambda_pull(k: int, sp: NDArray, ect: NDArray, spb: NDArray, ectb: NDArray, rsp: NDArray, rect: NDArray) -> None:
     """
-    Updates a node of a Theta-Lambda tree from its children: the Theta part as in a Theta-tree, and the largest total
-    duration and earliest completion reachable by adding at most one gray (Lambda) task, with the gray task
-    responsible for each.
+    Updates a node of a Theta-Lambda tree from its children: the Theta part, and the largest duration and earliest
+    completion with at most one gray (Lambda) task, with the gray task of each.
 
     :param k: the node
     :type k: int
@@ -316,13 +313,11 @@ def _edge_finding(
     rect: NDArray,
 ) -> bool:
     """
-    Overload checking and edge finding, in O(n log n) with Vilim's Theta-Lambda tree: raises the earliest starts.
+    Overload checking and edge finding in O(n log n) with the Theta-Lambda tree of Vilim: raises the earliest starts.
 
-    With Theta the tasks that complete by some latest completion time L, the resource is overloaded when Theta
-    cannot complete by L, and a task t that may complete later must follow all of Theta, so start at ECT(Theta),
-    when Theta and t together cannot complete by L. Taking the windows L by decreasing value, the tasks completing
-    after L are gray, and the gray task responsible for the largest completion time is updated and dropped until
-    no gray task overflows L.
+    With Theta the tasks that complete by L, the resource is overloaded when Theta cannot complete by L. A task t that
+    cannot complete with Theta by L follows Theta, so it starts at ECT(Theta). The windows L are taken by decreasing
+    value.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -405,12 +400,10 @@ def _not_last(
     ect: NDArray,
 ) -> None:
     """
-    Not-last, in O(n log n) with a Theta-tree, as Vilim formulates it and Gecode implements it: lowers the latest
-    completion times.
+    Not-last in O(n log n) with a Theta-tree, as Vilim and Gecode: lowers the latest completions.
 
-    Taking the tasks i by latest completion, Theta collects the tasks whose latest start is below lct_i. When the
-    tasks of Theta other than i cannot all complete before i's latest start, i is not last among them, so it must
-    complete by the largest latest start in Theta. The tasks inserted on the way get the same test against Theta.
+    The tasks i are taken by latest completion. When the other tasks of Theta cannot all complete before the latest
+    start of i, i is not last, so it completes by the largest latest start in Theta.
 
     :param est: the earliest start times
     :type est: NDArray
@@ -490,11 +483,10 @@ def _detectable_precedences(
     ect: NDArray,
 ) -> None:
     """
-    Detectable precedences, in O(n log n) with a Theta-tree: raises the earliest start times.
+    Detectable precedences in O(n log n) with a Theta-tree: raises the earliest starts.
 
-    A precedence i before j is detectable when j cannot run before i, i.e. when i's latest start is below j's
-    earliest completion. Taking the tasks j by earliest completion, Theta collects the tasks whose latest start is
-    below it, and j starts no earlier than the earliest completion of Theta without j.
+    i is before j when the latest start of i is below the earliest completion of j. With the tasks j by earliest
+    completion, j starts at the earliest completion of Theta without j at the soonest.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -556,15 +548,12 @@ def _detectable_precedences(
 @njit(cache=True)
 def compute_domains_disjunctive(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the disjunctive (unary resource) constraint: tasks with start times ``domains`` and constant
-    durations ``parameters`` must not overlap in time, i.e. for all i != j either ``s_i + p_i <= s_j`` or
-    ``s_j + p_j <= s_i``.
+    Implements the disjunctive (unary resource) constraint: tasks with start times ``domains`` and constant durations
+    ``parameters`` do not overlap.
 
-    Filtering combines overload checking, edge finding, not-first/not-last and detectable precedences, each in
-    O(n log n) with Vilim's Theta-trees as Gecode does, and each run on the tasks then on their time-mirrored image
-    (``est' = -lct``, ``lct' = -est``) to prune the other bound. One pass does not reach the rules' common fixpoint,
-    so the propagator is not idempotent and the engine calls it again after a pass that changed a bound. Not-last is
-    Gecode's: on jobshop instances under the same search, the trees are Gecode's, failure for failure.
+    The filtering combines overload checking, edge finding, not-first/not-last and detectable precedences, each in O(n
+    log n) with Theta-trees as Gecode, on the tasks and on their mirrored image. One pass is not a fixpoint, so the
+    propagator is not idempotent. On jobshop instances, the trees are those of Gecode, failure for failure.
 
     :param domains: the domains of the start-time variables, one per task
     :type domains: NDArray
@@ -683,7 +672,7 @@ def disjunctive_forces(
 @njit(cache=True, inline="always")
 def write_task_literal(out: NDArray, row: int, k: int, side: int, value: int, mirrored: bool, p_k: int) -> int:
     """
-    Writes [s_k >= value] or [s_k <= value] of the oriented box, as a literal of the start times: in the mirrored box,
+    Writes [s_k >= value] or [s_k <= value] of the oriented box as a literal of the start times: in the mirrored box,
     the start time of k is -s_k - p_k.
 
     :param out: the explanation
@@ -751,10 +740,8 @@ def find_edge_finding(
     est: NDArray, lst: NDArray, p: NDArray, order: NDArray, i: int, v: int
 ) -> tuple[int, int, int, int]:
     """
-    Finds the edge finding with the fewest tasks that gives [s_i >= v]: the tasks of Omega (est >= a, lct <= b) and i
-    (est_i >= a) need more than b - a, thus i is last; the tasks of Omega with est >= a2 then complete by
-    a2 + their durations >= v at least. A window costs O(n): its tasks, taken by decreasing est, give each a2 and its
-    tail in one pass.
+    Finds the edge finding with the fewest tasks that gives [s_i >= v]: Omega (est >= a, lct <= b) and i need more than
+    b - a, so i is last, and the tasks of Omega with est >= a2 complete by a2 + their durations >= v. O(n) per window.
 
     :param est: the earliest start times
     :type est: NDArray
@@ -807,8 +794,8 @@ def find_edge_finding(
 @njit(cache=True, inline="always")
 def find_precedences(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int]:
     """
-    Finds the detectable precedences with the fewest tasks that give [s_i >= v]: each task k with lst_k < est_i + p_i
-    is before i, thus the tasks of them with est >= a2 complete by a2 + their durations >= v at least.
+    Finds the detectable precedences with the fewest tasks that give [s_i >= v]: each task k with lst_k < est_i + p_i is
+    before i, so those with est >= a2 complete by a2 + their durations >= v.
 
     :param est: the earliest start times
     :type est: NDArray
@@ -844,8 +831,8 @@ def find_precedences(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> 
 @njit(cache=True, inline="always")
 def find_not_first(est: NDArray, lst: NDArray, p: NDArray, i: int, v: int) -> tuple[int, int]:
     """
-    Finds the not-first with the fewest tasks that gives [s_i >= v]: the tasks of Omega (lct <= b, est + p >= v) and i
-    do not fit in [est_i, b] if i is first, thus a task of Omega is before i, and completes by v at least.
+    Finds the not-first with the fewest tasks that gives [s_i >= v]: Omega (lct <= b, est + p >= v) and i do not fit in
+    [est_i, b] if i is first, so a task of Omega comes before i and completes by v.
 
     :param est: the earliest start times
     :type est: NDArray
@@ -960,12 +947,9 @@ def explain_disjunctive_by_deletion(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, by deletion, as explain_mul_eq does: from the bounds that the call read, each
-    bound in turn is widened to the bound of int32, and stays widened when one call of the propagator on the box still
-    fails, or still sets the literal. The call itself is the test, thus the chain of the rules in one call needs no
-    special case. The loop is the one of explain_mul_eq with another propagator call (see write_kept_bounds). The box
-    that the call read gives the literal, and each widening that the loop keeps gives it too, thus the box that is left
-    gives it.
+    Explains a literal or a failure by deletion, as explain_mul_eq does: each bound in turn is widened to the int32
+    bound, and stays widened when one call of the propagator still fails or sets the literal. The call is the test, so
+    the chain of the rules needs no special case.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

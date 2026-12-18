@@ -118,8 +118,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def _seed_arg(text: str) -> int:
     """
-    Converts the -r argument, so that a seed out of 0..RANDOM_SEED_MAX is reported as a usage error: the generator of
-    Numba would take it modulo 2^32, and two seeds would give the same search.
+    Converts the -r argument, so that a seed outside 0..RANDOM_SEED_MAX is a usage error: Numba takes the seed modulo
+    2^32, and two seeds would give the same search.
 
     :param text: the argument
     :type text: str

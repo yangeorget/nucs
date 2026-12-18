@@ -102,11 +102,11 @@ def compute_domains_eq_c_reif(domains: NDArray, parameters: NDArray, prop_state:
 @njit(cache=True, inline="always")
 def explain_reified_eq_c(domains: NDArray, c: int, b_true_means_eq: bool, var_idx: int, side: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of a reification of x = c or x != c for a constant c (design/proposals/lcg.md,
-    5.1): b <-> x = c, b <-> x != c, and their half reifications, whose inferences are a part of these.
+    Explains a literal or a failure of b <-> x = c, b <-> x != c and their half reifications (design/proposals/lcg.md,
+    5.1).
 
-    The domains are b, then x. When b means x = c, the call fixes x to c, or fails on an x without c. When b means
-    x != c, the call moves the bound of x that is c, or fails on x = c. When b is free, the call fixes b.
+    The domains are b, then x. When b means x = c, the call fixes x to c or fails; when b means x != c, it moves the
+    bound of x that is c, or fails on x = c; when b is free, it fixes b.
 
     :param domains: the bounds of b and x when the call read them
     :type domains: NDArray

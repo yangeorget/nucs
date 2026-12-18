@@ -180,8 +180,8 @@ def cut_above(
     v_hi: int,
 ) -> tuple[int, bool, int]:
     """
-    Explains why the index idx is cut, when the element is above v: [l_idx >= v_max + 1] and [v <= v_max], or, for a
-    constant element, [v <= l_idx - 1] only, at the weakest value that all the cut indices allow.
+    Explains why index idx is cut when the element is above v: [l_idx >= v_max + 1] and [v <= v_max], or for a constant
+    element only [v <= l_idx - 1], at the weakest value that all the cut indices allow.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -224,8 +224,8 @@ def cut_below(
     v_lo: int,
 ) -> tuple[int, bool, int]:
     """
-    Explains why the index idx is cut, when the element is below v: [l_idx <= v_min - 1] and [v >= v_min], or, for a
-    constant element, [v >= l_idx + 1] only, at the weakest value that all the cut indices allow.
+    Explains why index idx is cut when the element is below v: [l_idx <= v_min - 1] and [v >= v_min], or for a constant
+    element only [v >= l_idx + 1], at the weakest value that all the cut indices allow.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

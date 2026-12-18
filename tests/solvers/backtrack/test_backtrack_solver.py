@@ -62,10 +62,10 @@ from nucs.statistics import (
 
 class TestBacktrackSolver:
     def test_solve_all_algorithm_statistics_partition_the_global_counters(self) -> None:
-        """The per-algorithm counters are a breakdown of the global ones, so they must sum to them.
+        """
+        The counters of the algorithms sum to the global counters.
 
-        This is what makes them usable for a throughput investigation: a no-change share attributed to one
-        algorithm is a share of the whole, not of some separately-counted subset.
+        So a no-change share of an algorithm is a share of the whole.
         """
         problem = Problem([(0, 5)] * 4)
         problem.add_propagator(ALG_ALLDIFFERENT, range(4))
@@ -202,11 +202,10 @@ class TestBacktrackSolver:
         assert statistics[STATS_LBL_SOLVER_CHOICE_DEPTH] == 2
 
     def test_run_search_loop(self) -> None:
-        """The state a solution leaves behind, and what backtracking restores of it.
+        """
+        The state that a solution leaves, and what backtracking restores.
 
-        This used to assert the opposite property: that every choice point kept its own snapshot and that
-        backtracking left them all untouched, because the pointer decrement was the whole of the restore.
-        There is one set of domains now, and backtracking restores it by replaying the undo log.
+        There is one set of domains, and backtracking replays the undo log.
         """
         problem = Problem([(0, 1), (0, 1)])
         solver = BacktrackSolver(problem)
@@ -233,10 +232,9 @@ class TestBacktrackSolver:
         assert solver.domains[1].tolist() == [1, 1]
 
     def test_find_all_the_undo_trail_holds_only_what_the_live_branch_changed(self) -> None:
-        """The undo trail is bounded by the changes on the path, not by domain_nb per node.
-
-        That is the whole claim of trailing over copying, and it is checkable: a live undo trail of a few
-        dozen entries where the copying representation would have written 30 int32 per node.
+        """
+        The undo trail is bounded by the changes on the path, not by domain_nb per node: a few dozen entries where
+        copying would write 30 int32 per node.
         """
         problem = Problem([(0, 9)] * 3)
         solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_SPLIT_LOW)])
@@ -251,12 +249,11 @@ class TestBacktrackSolver:
 
     @pytest.mark.parametrize("offset", [-6, -5, 0, 1])
     def test_find_all_the_undo_trail_grows_rather_than_overruns(self, offset: int) -> None:
-        """An undo trail too small for the search is grown, not overrun -- and the search is not restarted.
+        """
+        An undo trail too small for the search grows, and the search does not restart.
 
-        Parameterized over sizes below and just above the headroom the solver reserves, so that a
-        headroom too small for one step of the search shows up as a wrong answer rather than as luck.
-        The sizes are taken from the headroom rather than written out, so that they stay on that
-        boundary when what the headroom is derived from changes.
+        The sizes are just below and above the reserved headroom, computed from it, so that a too-small headroom gives a
+        wrong answer.
         """
 
         def build() -> Problem:
@@ -275,13 +272,12 @@ class TestBacktrackSolver:
         assert len(solver.utrail_log) > utrail_sz  # it did have to grow
 
     def test_what_the_utrail_headroom_is_derived_from(self) -> None:
-        """The headroom reserves len(state) + STEP_TIGHTENING_NB x TIGHTENING_UTRAIL_ENTRY_NB entries.
+        """
+        The headroom reserves len(state) + STEP_TIGHTENING_NB x TIGHTENING_UTRAIL_ENTRY_NB entries.
 
-        The first term is the write barrier's doing and is checked by the search itself; these two are
-        properties of tighten_at and backtrack, which nothing else would catch going stale. A tightening
-        that gains a fourth trailed cell, or a backtrack that gains a third tightening, has to raise the
-        constant it no longer fits in -- silently overrunning the undo trail is what the reserve exists to
-        prevent, and with boundscheck off it does not raise.
+        The search checks the first term; the second depends on tighten_at and backtrack. A tightening with a fourth
+        trailed cell, or a backtrack with a third tightening, must raise the constant: with boundscheck off, an overrun
+        does not raise.
         """
         solver = BacktrackSolver(Problem([(0, 9), (0, 9)]))
         mark = int(solver.utrail_top[0])
@@ -386,10 +382,9 @@ class TestBacktrackSolver:
     @staticmethod
     def _unsatisfiable_core(easy_nb: int) -> Problem:
         """
-        Easy binary variables under windows x_i + x_{i+1} + x_{i+2} <= 2, which stay live and never fail, then 4
-        variables in [0, 2] which are pairwise different: an unsatisfiable core which bound consistency cannot
-        refute before the search reaches it. Initially the easy variables have the smaller ratio of domain size to
-        degree (2/3 against 3/3), so only the failures can send dom/wdeg to the core.
+        Easy binary variables with windows x_i + x_{i+1} + x_{i+2} <= 2, which never fail, then 4 variables in [0, 2],
+        all different: an unsatisfiable core that bound consistency cannot refute early. The easy variables have the
+        smaller ratio at first (2/3 against 3/3), so only the failures send dom/wdeg to the core.
         """
         problem = Problem([(0, 1)] * easy_nb + [(0, 2)] * 4)
         for i in range(easy_nb - 2):
@@ -600,16 +595,12 @@ class TestBacktrackSolver:
     def test_optimize_prune_and_reset_yield_the_same_optimization_sequence(
         self, dom_heuristic: int, bound: int
     ) -> None:
-        """OPTIM_PRUNE resumes the search where it was instead of restarting, but the improving solutions
-        it reports must be the ones OPTIM_RESET reports -- pruning is an optimization, not a semantics.
+        """
+        OPTIM_PRUNE resumes the search, but must report the same better solutions as OPTIM_RESET.
 
-        Regression test for a hang: OPTIM_PRUNE used to rewrite the tightened bound into every stored
-        choice point and drop one per wipe-out, which assumes the wiped ones are the deepest.
-        A three-way split (DOM_HEURISTIC_MID_VALUE, a DECISION_EQ) makes two choice points siblings
-        holding disjoint objective ranges, so minimizing wiped the shallower one and the count-based drop
-        discarded the survivor. The resulting choice point had an empty domain that no variable heuristic could
-        claim and no propagator noticed, and run_search_loop span forever on an empty queue.
-        Only maximization was covered before, which wipes the deeper choice point first and so never hit it.
+        Regression test for a hang: OPTIM_PRUNE dropped one choice point per wipe-out, which assumes the deepest ones go
+        first. A ternary split (DOM_HEURISTIC_MID_VALUE) makes sibling choice points with disjoint objective ranges, so
+        a minimization dropped the survivor, and the search spun on an empty queue. Only maximization was tested before.
         """
         expected = [
             solution.tolist()

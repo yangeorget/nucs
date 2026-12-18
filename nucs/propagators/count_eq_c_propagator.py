@@ -33,11 +33,10 @@ STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
 
 def get_state_count_eq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: two trailed counters, the change-report cell, and a
-    permutation of the x_i whose live prefix is the ones still undetermined.
+    Returns the size of the state block: two trailed counters, the change report, and a permutation of the x_i whose
+    live prefix holds the undetermined ones.
 
-    Laid out exactly like count_eq's. See get_state_count_eq for why only the size of the live prefix is
-    trailed and why count_max is derived rather than stored.
+    The same layout as count_eq (see get_state_count_eq).
 
     :param n: the number of variables
     :type n: int
@@ -89,7 +88,7 @@ def get_triggers_count_eq_c(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True, inline="always")
 def _compute_domains_count_eq_c_plain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Scans every variable: the plain path, for a propagator too narrow to carry a live set.
+    Scans all the variables: the plain path, for a propagator too narrow for a live set.
 
     Implements :math:`\\sum_i (x_i == a) = c`.
 

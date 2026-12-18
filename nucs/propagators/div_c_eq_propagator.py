@@ -77,12 +77,11 @@ def _tdiv(x: int, m: int) -> int:
 @njit(cache=True)
 def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x \\div c = y` for a constant non-zero divisor c, with truncated division (the quotient
-    is rounded toward zero), i.e. the FlatZinc/MiniZinc ``int_div`` semantics with a fixed divisor.
+    Implements :math:`x \\div c = y` for a constant non-zero c, with truncated division (rounded toward zero), as
+    ``int_div`` of FlatZinc.
 
-    The quotient is monotonic in x for a fixed c, so filtering is bound-consistent in a single pass: y is
-    tightened to the image of x's bounds, then x is pruned back to the preimage of y's bounds. The magnitude
-    of c is used throughout since ``x div c = -(x div |c|)`` for a negative c.
+    The quotient is monotone in x, so one pass is bound consistent: y gets the image of the bounds of x, then x the
+    preimage of the bounds of y. ``x div c = -(x div |c|)`` for a negative c.
 
     :param domains: the domains of the variables, x is the first domain, y the second
     :type domains: NDArray

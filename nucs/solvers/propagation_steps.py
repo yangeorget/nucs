@@ -11,12 +11,10 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The steps of one propagator call, which the propagation loops share: bc_algorithm (backtrack/bc_algorithm.py) and
-lcg_algorithm (lcg/lcg_algorithm.py). One of them, update_propagators, also schedules the propagators that a decision
-or a backtrack wakes.
+The steps of one propagator call, which bc_algorithm and lcg_algorithm share. update_propagators also schedules the
+propagators that a decision or a backtrack wakes.
 
-Each step is always inlined. The two loops are compiled without the reference-counting runtime, and a callee compiled
-on its own would bring the refcounts of whichever context first compiled it (see bc_algorithm).
+Each step is inlined: the two loops are compiled without the refcount runtime (see bc_algorithm).
 """
 
 from numba import njit  # type: ignore
@@ -37,12 +35,10 @@ def gather_domains(
     prop_domains: NDArray, propagator_variables: NDArray, prop_var_start: int, prop_var_end: int, state: NDArray
 ) -> None:
     """
-    Copies the domains of a propagator's variables into its scratch buffer, as scalars.
+    Copies the domains of the variables of a propagator into its scratch buffer, as scalars.
 
-    What this replaces is the row assignment prop_domains[var_idx] = domains[variable], and it is that assignment,
-    not the row view it reads, that costs: it lowers to a generic array copy whose setup dwarfs the eight bytes it
-    moves at the arity of a magic sequence's count constraints. Two scalar stores through the domains view are
-    already most of the win there (90ms -> 59ms); reading the pair out of state takes it to 55ms.
+    A row assignment becomes a generic array copy whose setup costs much more than the eight bytes that it moves: scalar
+    stores took magic sequence from 90 ms to 59 ms, and reading from state to 55 ms.
 
     :param prop_domains: the scratch buffer, sized to the propagator's arity
     :type prop_domains: NDArray
@@ -72,13 +68,10 @@ def utrail_state_prefix(
     prop_state_hint: int,
 ) -> int:
     """
-    Trails the trailed prefix of a propagator's state block before the propagator runs: its entry barrier.
+    Trails the trailed prefix of the state block of a propagator before it runs.
 
-    The prefix is trailed unconditionally (utrail_set no-ops if this choice point already holds a live entry for a
-    cell), so the propagator itself can write its block directly with no undo trail bookkeeping of its own. The cost is
-    one L1 load per trailed cell per call -- zero for a propagator with no trailed state, which today is all of
-    them. The prefix bound comes out of the same offsets row as the block itself, so an empty prefix costs no load
-    the slicing was not making anyway.
+    utrail_set does nothing for a cell already trailed at this choice point, so the propagator can write its block
+    directly. The cost is one load per trailed cell per call.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -108,10 +101,9 @@ def record_entailment(
     entailed: NDArray, utrail_log: NDArray, utrail_indices: NDArray, utrail_sz: int, entailed_idx: int, prop_idx: int
 ) -> int:
     """
-    Sets a propagator's entailment flag, trailing it on the first time only.
+    Sets the entailment flag of a propagator and trails it.
 
-    Entailment needs no positional guard: it is monotonic within a branch, and the test here has just established
-    that the flag is still clear, so it cannot be trailed twice in a choice point.
+    Entailment is monotone in a branch and the flag was clear, so it is trailed at most once per choice point.
 
     :param entailed: whether each propagator is entailed, a view of state
     :type entailed: NDArray
@@ -366,13 +358,10 @@ def schedule_if_copies_disagree(
     propagator_infos: NDArray,
 ) -> None:
     """
-    Schedules an idempotent propagator again when a copy that it wrote is not equal to the bounds that the write-back
-    of its copies leaves.
+    Schedules an idempotent propagator again when a copy that it wrote is not equal to the bounds after the write-back
+    of its copies.
 
-    The write-back of the copies (update_domains_of_copies, and update_domains_of_copies_with_reasons for
-    lcg_algorithm) intersects the copies of a variable. When a copy is wider than this intersection, the propagator
-    has not seen the bounds that it now has, so it must run again, even when it is idempotent. Both write-backs call
-    this function after a write-back that did not fail.
+    The write-back intersects the copies, so a wider copy means that the propagator did not see its new bounds.
 
     :param skip_prop_idx: the propagator whose domains these are when it is idempotent; -1 when it is not, and then
                           nothing is done, because its own writes already scheduled it
@@ -425,9 +414,8 @@ def update_propagators(
     """
     Schedules the propagators that the events on a variable trigger.
 
-    A propagator that is entailed, or already in the queue, is not scheduled. Neither is skip_prop_idx: the
-    propagation loop passes the idempotent propagator whose filtering raised the events, since running it again
-    on its own output would change nothing. Every other caller passes -1.
+    An entailed or queued propagator is not scheduled. Neither is skip_prop_idx: the idempotent propagator that raised
+    the events. The other callers pass -1.
 
     :param triggered_propagators: the propagation queue
     :type triggered_propagators: NDArray

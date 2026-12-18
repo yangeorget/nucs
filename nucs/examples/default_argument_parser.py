@@ -121,10 +121,9 @@ def solver_kwargs_from_args(
     args: Namespace, searches: Sequence[Search] = SEARCHES_DEFAULT, **defaults: Any
 ) -> dict[str, Any]:
     """
-    Builds a dict of BacktrackSolver kwargs, with CLI args overriding the given defaults.
+    Builds the BacktrackSolver kwargs: the command line overrides the given defaults.
 
-    A variable or domain heuristic given on the command line replaces that of every search, which keeps its
-    parameters.
+    A heuristic of the command line replaces that of each search, which keeps its parameters.
 
     :param args: the CLI arguments
     :type args: Namespace

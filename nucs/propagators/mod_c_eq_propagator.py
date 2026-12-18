@@ -60,12 +60,11 @@ def get_triggers_mod_c_eq(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def _res_minmax(a: int, b: int, lo: int, hi: int, m: int) -> tuple[bool, int, int]:
     """
-    Returns ``(found, rmin, rmax)``: the smallest and largest remainder achievable as v % m for some v in the
-    non-negative range [a, b], restricted to the window [lo, hi] (0 <= lo <= hi < m).
+    Returns ``(found, rmin, rmax)``: the smallest and largest v % m for v in the non-negative range [a, b], in the
+    window [lo, hi] (0 <= lo <= hi < m).
 
-    The achievable remainders of [a, b] form the full period when the range spans at least m integers, a
-    single interval [a % m, b % m] when it stays within one block, and otherwise two intervals
-    ([0, b % m] and [a % m, m - 1]) -- the wrap leaves a hole, so the hull would be too loose.
+    The remainders are the full period when the range has at least m values, one interval [a % m, b % m] in one block,
+    else two intervals ([0, b % m] and [a % m, m - 1]): the hull would be too loose.
     """
     if b - a >= m - 1:  # a full period: all the remainders are possible
         return True, lo, hi
@@ -126,11 +125,11 @@ def _last_le(end: int, rl: int, ru: int, m: int) -> int:
 @njit(cache=True)
 def compute_domains_mod_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x \\bmod m = z` for a constant modulus m, with truncated division (the remainder takes
-    the sign of the dividend x), i.e. the FlatZinc/MiniZinc ``int_mod`` semantics with a fixed divisor.
+    Implements :math:`x \\bmod m = z` for a constant m, with truncated division (the remainder has the sign of x), as
+    ``int_mod`` of FlatZinc.
 
-    The remainder is independent of the sign of m, so the modulus magnitude is used throughout and the
-    negative part of x is mirrored onto the non-negative remainder arithmetic. Filtering is bound-consistent.
+    The remainder does not depend on the sign of m, and the negative part of x is mirrored. The filtering is bound
+    consistent.
 
     :param domains: the domains of the variables, x is the first domain, z the second
     :type domains: NDArray

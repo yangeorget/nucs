@@ -11,9 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Registers NuCS as a MiniZinc solver by writing a fully-resolved ``nucs.msc`` into MiniZinc's user solvers
-directory. The version is read from the installed package metadata and the ``executable`` and ``mznlib``
-paths are made absolute, so ``minizinc --solver nucs`` works without any environment variable.
+Registers NuCS as a MiniZinc solver: writes a resolved ``nucs.msc`` into the user solvers directory of MiniZinc, with
+the package version and absolute paths, so ``minizinc --solver nucs`` needs no environment variable.
 """
 
 import json
@@ -33,9 +32,8 @@ def package_version() -> str:
     """
     Returns the NuCS package version.
 
-    When running from a source checkout (an editable install), the version is read directly from
-    ``pyproject.toml`` so it always reflects the current value even if the installed metadata is stale.
-    Otherwise it falls back to the installed package metadata, then to ``0.0.0``.
+    In a source checkout, from ``pyproject.toml``, so that stale metadata does not matter; else from the installed
+    metadata, then ``0.0.0``.
 
     :return: the package version
     :rtype: str
@@ -96,8 +94,7 @@ def user_solvers_dir() -> Path:
 
 def sync_template_msc() -> Path:
     """
-    Updates the version field of the packaged ``nucs.msc`` template to the current package version, so the
-    shipped file does not drift from ``pyproject.toml``. Run from the build script.
+    Sets the version of the packaged ``nucs.msc`` template to the package version. The build script runs it.
 
     :return: the path of the updated template
     :rtype: Path

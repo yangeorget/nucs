@@ -40,10 +40,9 @@ def buckets_create(capacity: int) -> NDArray:
 @njit(cache=True)
 def buckets_init(buckets: NDArray, priorities: NDArray) -> None:
     """
-    Empties the queue, then adds every propagator to it, in the order of their indices within each bucket.
+    Empties the queue, then adds all the propagators, in index order within each bucket.
 
-    The queue can hold anything before: garbage just after buckets_create, or the propagators that a failed descent
-    left behind.
+    The queue can hold anything before: garbage after buckets_create, or what a failed descent left.
 
     :param buckets: the queue
     :type buckets: NDArray
@@ -76,10 +75,9 @@ def buckets_empty(buckets: NDArray, propagator_nb: int) -> None:
 @njit(cache=True, inline="always")
 def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int) -> None:
     """
-    Appends idx at the tail of a bucket, and does nothing if idx is already in the queue.
+    Appends idx at the tail of a bucket; does nothing when idx is already in the queue.
 
-    The caller gives the bucket, not an array of priorities: the propagation loop reads it from the INFO_PRIORITY
-    column of propagator_infos, and the queue does not have to know that array.
+    The caller gives the bucket, so the queue does not need the priorities.
 
     :param buckets: the queue
     :type buckets: NDArray

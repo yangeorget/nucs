@@ -43,11 +43,10 @@ def get_complexity_sum_eq_c(n: int, parameters: NDArray) -> int:
 
 def get_state_sum_eq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
+    Returns the size of the state block: the change report cell.
 
-    The cell is untrailed, and could not be anything else: it describes the call that has just happened,
-    not the node, so there is nothing about it to restore. The engine pre-sets it to 1 and reads it back
-    once, between the call and the write-back it decides.
+    It is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
+    after.
 
     :param n: the number of variables, unused here
     :type n: int

@@ -75,10 +75,10 @@ class TestMemberReif(PropagatorTest):
         consistency_result: int,
         expected_domains: list[list[int]] | None,
     ) -> None:
-        """A single call reaches the propagator's fixpoint: feeding its result back changes nothing.
+        """
+        One call reaches the fixpoint: a second call changes nothing.
 
-        The engine never reschedules a propagator onto itself after it prunes, so anything left on the table
-        by the first call would simply be lost.
+        The engine never calls a propagator again on its own changes.
         """
         if expected_domains is None:
             return
@@ -95,9 +95,10 @@ class TestMemberReif(PropagatorTest):
         [[], [0], [2], [0, 3], [1, 2], [0, 2, 3], [1, 2, 3], [0, 1, 2, 3]],
     )
     def test_soundness_against_brute_force(self, values: list[int]) -> None:
-        """Over every small (b, x) domain pair, the propagator never prunes a value that belongs to a
-        solution, never keeps a state that has none, and only claims entailment when every remaining
-        assignment satisfies the constraint."""
+        """
+        Over all the small (b, x) domain pairs, the propagator never prunes a solution value, never keeps a state with
+        no solution, and claims entailment only when all the assignments satisfy the constraint.
+        """
         universe = range(-1, 5)
         for b_min, b_max in [(0, 0), (1, 1), (0, 1)]:
             for x_min, x_max in itertools.combinations_with_replacement(universe, 2):
