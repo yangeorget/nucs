@@ -25,7 +25,10 @@ Most of `nucs/` runs under `@njit`. In that code:
 - **Do not allocate in a propagator or in the propagation loop.** An `np.empty` or `np.zeros` there is paid at each
   fixpoint. Use the scratch buffer of the solver (ARCHITECTURE.md, "A solver-owned scratch buffer").
 - **A new `@njit(cache=True)` function that a propagator calls costs about 0.2 s at the start of each process**, and
-  nothing in the solve time. Make it `inline="always"`.
+  nothing in the solve time. Make it `inline="always"`. This cost is for a callee of jitted code. It is not the cost
+  of a function that the solver gets by its address from a warm cache (`get_triggers_*`, `compute_domains_*`): when
+  #308 replaced 50 copies of `get_triggers_*` with one function, the A/B measured no difference in wall time. Do not
+  predict a start-up gain from fewer such functions.
 - **Debug a cryptic compile or typing error with `NUMBA_DISABLE_JIT=1`**: the plain-Python traceback points at the
   real line.
 

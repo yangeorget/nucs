@@ -68,7 +68,9 @@ If a check fails, read its log (`gh run view <run-id> --log-failed`), fix the ca
 For each step of a complex feature, when the CI passes, run `/code-review medium --comment`. Use `high` for code that
 keeps a solver invariant: soundness, idempotence, or a trail that must stay in step with the state. The findings go on
 the lines of the PR. Fix each confirmed finding with a new commit. Skip this step for a small PR or a PR of
-documentation only.
+documentation only. A PR that rewrites many comments or docstrings is not "documentation only" here: run the review.
+A shorter sentence can change a technical meaning, and no test sees it. The AST checks of #307 proved that no code
+changed, but they could not see a wrong statement.
 
 ## 7. Hand the PR over
 
