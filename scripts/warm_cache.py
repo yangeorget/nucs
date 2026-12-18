@@ -54,8 +54,8 @@ from nucs.solvers.backtrack.consistency_algorithms import CONSISTENCY_ALG_FCTS, 
 from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.solver import OPTIM_RESET
 
-# 9 pigeons in 8 holes: unsatisfiable, and LcgSolver needs about 15,000 conflicts (0.1 s) to prove it, so the
-# reduction of the learned clauses runs and the stores grow
+# 9 pigeons in 8 holes: LcgSolver needs about 15,000 conflicts to prove it, so the clause reduction runs and the stores
+# grow
 PIGEON_NB = 9
 # an optimization model, so that the solvers compile the objective bound and the walk to the optimum
 OPTIMIZATION_FZN = """var 0..9: x :: output_var;
@@ -66,8 +66,7 @@ constraint int_ne(x, y);
 constraint int_lin_le([-1, -2], [x, y], -7);
 solve :: int_search([x, y], input_order, indomain_min, complete) minimize z;
 """
-# the modes of fzn-nucs (see nucs.fzn.runner.run): the search of the model with each solver, all the solutions, and
-# the free search (LcgSolver with the activities, the saved values, last-conflict and restarts)
+# the modes of fzn-nucs: the search of the model with each solver, all the solutions, and the free search
 FZN_MODES: list[tuple[bool, bool, bool | None]] = [  # all_solutions, free_search, lcg
     (False, False, None),
     (True, False, None),
@@ -82,24 +81,22 @@ def warm() -> None:
     Compiles and caches every propagator, explain function, heuristic and consistency algorithm with the solver's
     signatures, then the search loops and their helpers by solves in each mode of fzn-nucs.
     """
-    # Compile each function for the exact signature the solvers dispatch through (see TreeSearchSolver.__init__ and
-    # LcgSolver.__init__).
+    # compile each function for the signature that the solvers use (see TreeSearchSolver.__init__ and
+    # LcgSolver.__init__)
     addresses_from_functions(COMPUTE_DOMAINS_FCTS, SIGN_COMPUTE_DOMAINS)
     addresses_from_functions(GET_TRIGGERS_FCTS, SIGN_GET_TRIGGERS)
     addresses_from_functions(EXPLAIN_FCTS, SIGN_EXPLAIN)
     addresses_from_functions(VAR_HEURISTIC_FCTS, SIGN_VAR_HEURISTIC)
     addresses_from_functions(DOM_HEURISTIC_FCTS, SIGN_DOM_HEURISTIC)
     addresses_from_functions(CONSISTENCY_ALG_FCTS, SIGN_CONSISTENCY_ALG)
-    # A tiny solve with the Python API compiles the remaining @njit glue (typed-list builders, choice-point and
-    # bucket helpers) exactly as it is compiled at run time.
+    # a small solve compiles the remaining @njit code as the run time does
     problem = Problem([(0, 3)] * 4)
     problem.add_propagator(ALG_ALLDIFFERENT, range(4))
     next(BacktrackSolver(problem, log_level="ERROR").solve(), None)
-    # OPTIM_RESET applies the bound at the root from Python (_tighten_root), as a restart of an optimization does
+    # OPTIM_RESET applies the bound at the root from Python, as a restart does
     BacktrackSolver(problem, log_level="ERROR").find_best(0, DOMAIN_MIN, OPTIM_RESET)
-    # OPTIM_RESET also fixes a neighborhood at the root after each solution (fix_at_root). fzn-nucs does it at the
-    # restarts of relax_and_reconstruct, and a small model does not get to a restart. This solve maximizes x0: when
-    # it minimizes x0, the first solution is optimal, and the bound fails before the solver fixes a neighborhood.
+    # OPTIM_RESET also fixes a neighborhood after each solution (fix_at_root); a small FlatZinc model gets no restart.
+    # Maximize: the first solution of the minimization is optimal, and the bound fails before the fixing.
     BacktrackSolver(problem, neighborhood=RandomNeighborhood(range(4), 50), log_level="ERROR").find_best(
         0, DOMAIN_MAX, OPTIM_RESET
     )

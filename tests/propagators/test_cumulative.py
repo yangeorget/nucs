@@ -37,8 +37,8 @@ class TestCumulative(PropagatorTest):
             ([(0, 10), (0, 10)], [2, 2, 1, 1, 2], PROP_CONSISTENCY, [[0, 10], [0, 10]]),
             # a fixed task occupies [2, 5) at height 1 on a capacity-1 resource: the second task is pushed past it
             ([(2, 2), (1, 10)], [3, 2, 1, 1, 1], PROP_CONSISTENCY, [[2, 2], [5, 10]]),
-            # variable heights: a fixed height-2 task fills [0, 4) of a capacity-3 resource, so a height-2 task
-            # (2 + 2 > 3) cannot overlap it and is pushed to 4
+            # a fixed task of height 2 fills [0, 4) of a capacity of 3, so a task of height 2 cannot overlap it: it
+            # starts at 4
             ([(0, 0), (0, 10)], [4, 2, 2, 2, 3], PROP_CONSISTENCY, [[0, 0], [4, 10]]),
             # overload: two fixed unit tasks both run during [1, 3) on a capacity-1 resource
             ([(0, 0), (1, 1)], [3, 3, 1, 1, 1], PROP_INCONSISTENCY, None),
@@ -50,9 +50,8 @@ class TestCumulative(PropagatorTest):
             ([(0, 0), (3, 3)], [3, 3, 1, 1, 1], PROP_ENTAILMENT, [[0, 0], [3, 3]]),
             # two height-1 tasks may overlap under capacity 2: fixed and consistent, entailed
             ([(0, 0), (0, 0)], [2, 2, 1, 1, 2], PROP_ENTAILMENT, [[0, 0], [0, 0]]),
-            # energetic reasoning, beyond timetabling: neither task has a compulsory part, but over [3, 6) the
-            # short task needs 1 of the 3 capacity-1 units, leaving room for only 2 of the long task's 3, so
-            # its earliest start is pushed from 3 to 4 (timetabling alone prunes nothing here)
+            # energetic reasoning: no task has a compulsory part, but over [3, 6) the short task uses 1 of the 3 units,
+            # so the long task starts at 4, not 3 (timetabling alone prunes nothing)
             ([(3, 8), (3, 4)], [3, 1, 1, 1, 1], PROP_CONSISTENCY, [[4, 8], [3, 4]]),
         ],
     )
@@ -68,9 +67,8 @@ class TestCumulative(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        # for many small random instances the propagator must be sound: never remove a start that belongs to a
-        # feasible schedule, and never claim inconsistency when a feasible schedule exists. (timetabling is
-        # incomplete, so it may stay consistent on an infeasible instance -- that is allowed.)
+        # random small instances: the propagator never removes a start of a feasible schedule, and never fails when one
+        # exists (it can stay consistent on an infeasible instance)
         rng = random.Random(20260622)
         for _ in range(5000):
             n = rng.randint(2, 4)

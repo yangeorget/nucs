@@ -105,8 +105,7 @@ class TestParser:
         ],
     )
     def test_parse_unsupported_float_literal(self, text: str) -> None:
-        # the whole input is tokenized before parsing, so a float anywhere must be reported as a type
-        # error rather than as an unexpected '.' character
+        # the tokenizer runs first, so a float must be a type error, not an unexpected '.'
         with pytest.raises(FznUnsupportedError) as exc:
             parse(text)
         assert "float literal" in str(exc.value)
@@ -130,8 +129,7 @@ class TestParser:
         assert "float literal '1.0'" in str(exc.value)
 
     def test_parse_unsupported_set_domain_hints_at_variable_bounded_comprehension(self) -> None:
-        # a var set typically comes from a comprehension over a variable-bounded range; the error should
-        # point at that cause and the reification rewrite
+        # a var set usually comes from a comprehension over a variable range; the error must name this cause
         with pytest.raises(FznUnsupportedError) as exc:
             parse("var set of 1..5: s;")
         message = str(exc.value)

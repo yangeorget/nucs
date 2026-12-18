@@ -221,10 +221,9 @@ class TestImp(PropagatorTest):
         [DOM_HEURISTIC_MIN_VALUE, DOM_HEURISTIC_MAX_VALUE, DOM_HEURISTIC_SPLIT_LOW, DOM_HEURISTIC_SPLIT_HIGH],
     )
     def test_find_all_leq_c_imp_soundness_against_brute_force(self, dom_heuristic: int) -> None:
-        # leq_c_imp wakes only on the rise of b and x and the fall of y: a missing wake can let an assignment that
-        # violates it through as a solution. 75 small problems for each domain heuristic, so that both bounds move:
-        # with x woken on its upper bound and y on its lower bound, the 4 fail. A missing wake on the fall of y only
-        # delays a pruning that the wake of b or an empty domain does later, so test_get_triggers_leq_c_imp pins it
+        # leq_c_imp wakes only on the rise of b and x and the fall of y: a missing wake can let a violating assignment
+        # through. 75 problems per domain heuristic, so that both bounds move: with the wrong wakes, all 4 fail.
+        # test_get_triggers_leq_c_imp pins the wake on the fall of y.
         rng = random.Random(20261215 + dom_heuristic)
         for _ in range(75):
             bounds = [(0, 1), (0, 1), (0, 3), (0, 3), (0, 3)]

@@ -46,8 +46,8 @@ class TestSavedValueDomHeuristic:
 
     @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
     def test_first_solution_follows_the_saved_values(self, solver_class: type[TreeSearchSolver]) -> None:
-        # through the compiled pointer of the solver: a negative saved value must survive the int32 pair, and a value
-        # above the domain gives its upper bound
+        # through the compiled pointer: a negative value must survive the int32 pair, and a value above the domain gives
+        # the upper bound
         solver = solver_class(
             Problem([(0, 9), (-5, -1), (0, 9)]),
             searches=[Search(dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)],

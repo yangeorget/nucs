@@ -130,8 +130,8 @@ KEPT_GLOBALS = {
         "nucs_disjunctive",
         "fzn_disjunctive_strict.mzn",
     ),
-    # a zero duration routes disjunctive to the non-strict fzn_disjunctive, which drops the zero-duration
-    # tasks (they may sit anywhere) and keeps the rest on the native propagator
+    # a zero duration selects the non-strict fzn_disjunctive, which drops the zero-duration tasks and keeps the others
+    # on the native propagator
     "disjunctive_non_strict": (
         "array[1..3] of var 0..9: s; constraint disjunctive(s, [2, 0, 1]);",
         "nucs_disjunctive",
@@ -142,8 +142,7 @@ KEPT_GLOBALS = {
         "fzn_count_eq",
         "fzn_exactly_int.mzn",
     ),
-    # global_cardinality_low_up is deprecated; the modern global_cardinality(x, cover, lb, ub) lowers to
-    # the same fzn_global_cardinality_low_up predicate that NuCS keeps native.
+    # the modern global_cardinality(x, cover, lb, ub) becomes the same native fzn_global_cardinality_low_up
     "global_cardinality": (
         "array[1..4] of var 1..4: x; constraint global_cardinality(x,[1,2,3,4],[0,0,0,0],[2,2,2,2]);",
         "fzn_global_cardinality_low_up",
@@ -395,8 +394,8 @@ def _seq_precede_chain(x: tuple[int, ...]) -> bool:
         ("array[1..3] of var 0..1: x; constraint count(x, 1) >= 2;", 4),
         ("array[1..3] of var 0..1: x; constraint at_most(1, x, 1);", 4),
         ("array[1..3] of var 0..1: x; constraint at_least(2, x, 1);", 4),
-        # a variable count, a variable value, or both; n in 0..2 gives 12 solutions for <= and 19 for >=, so a
-        # reversed comparison fails
+        # a variable count, a variable value, or both; n in 0..2 gives 12 solutions for <= and 19 for >=, so a reversed
+        # comparison fails
         (
             "array[1..3] of var 0..1: x; var 0..2: n; constraint count(x, 1) <= n;",
             sum(1 for x in itertools.product(range(2), repeat=3) for n in range(3) if x.count(1) <= n),

@@ -60,8 +60,8 @@ class TestValuePrecede(PropagatorTest):
         assert got == truth
 
     def test_soundness_against_brute_force(self) -> None:
-        # t inside a domain cannot be removed: the entailment must wait until no position before the first s can
-        # be t (a fixed s after such a position was declared entailed, and the solver then accepted x = [3, 0])
+        # t inside a domain cannot be removed: no entailment while a position before the first s can be t (a false
+        # entailment let the solver accept x = [3, 0])
         rng = random.Random(20261125)
         for _ in range(1000):
             s, t = rng.sample(range(5), 2)

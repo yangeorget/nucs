@@ -85,8 +85,7 @@ STATS_LBL_DOMAIN_NB = "DOMAIN_NB"
 STATS_LBL_PEAK_RSS_KB = "PEAK_RSS_KB"
 STATS_LBL_CHOICEPOINT_BYTES = "CHOICEPOINT_BYTES"
 
-# the solver attributes holding backtrackable search state, whichever of them the branch under measurement
-# happens to define -- this is the allocation the migration is meant to shrink
+# the solver attributes that hold the backtrackable search state, those that the measured branch has
 CHOICEPOINT_ARRAYS = (
     "domains_stk",
     "domain_update_stk",
@@ -374,8 +373,8 @@ def _benchmarks() -> dict[str, Callable[[], BenchmarkResult]]:
         )
 
     def bibd_10() -> BenchmarkResult:
-        # the shape the rest of the set lacks: domain_nb in the hundreds *and* a node count in the tens of
-        # thousands, which is the only regime where a per-node whole-domains copy is on the critical path
+        # the only model with domain_nb in the hundreds and tens of thousands of nodes, where a copy of all the domains
+        # per node costs the most
         return solve_all("bibd(10,15,6,4,2)", BacktrackSolver(BIBDProblem(10, 15, 6, 4, 2), log_level="WARNING"))
 
     return {

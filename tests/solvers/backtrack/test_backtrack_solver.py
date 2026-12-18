@@ -95,8 +95,7 @@ class TestBacktrackSolver:
 
     def test_solve_stops_at_the_timeout(self) -> None:
         """A timeout cuts the enumeration short and says so, instead of silently looking exhausted."""
-        # loads the compiled search, on a problem of its own since a search narrows its problem's domains:
-        # the budget also bounds the first call of the compiled search, which would otherwise be spent loading
+        # load the compiled search first, on another problem: the budget also bounds the first call
         next(BacktrackSolver(Problem([(0, 299), (0, 299)])).solve())  # warm-up
         problem = Problem([(0, 299), (0, 299)])
         solver = BacktrackSolver(problem)
@@ -106,8 +105,8 @@ class TestBacktrackSolver:
 
     def test_interrupt_stops_the_compiled_search(self) -> None:
         """An interrupt from another thread stops a search that finds no solution to return to Python at."""
-        # 13 pigeons in 12 holes: the search never comes back with a solution, so only the compiled loop
-        # itself can notice the interruption
+        # 13 pigeons in 12 holes: the search never returns a solution, so only the compiled loop can see the
+        # interruption
         problem = Problem([(0, 11)] * 13)
         for i in range(13):
             for j in range(i + 1, 13):
@@ -131,8 +130,8 @@ class TestBacktrackSolver:
     @pytest.mark.parametrize("mode", [None, OPTIM_RESET, OPTIM_PRUNE])
     def test_a_slow_consumer_does_not_make_a_finished_search_look_interrupted(self, mode: str | None) -> None:
         """A consumer that keeps the last solution past the budget does not make an exhausted search interrupted."""
-        # one solution: after it, the enumeration is exhausted and the optimum is proven, both by one advance --
-        # a check of the clock before that advance would report the budget as spent and the result as incomplete
+        # one solution: one advance exhausts the enumeration and proves the optimum; a clock check before it would
+        # report an incomplete result
         next(BacktrackSolver(Problem([(0, 1)])).solve())  # warm-up: the budget must not be spent compiling
         solver = BacktrackSolver(Problem([(0, 0)]))
         solutions = solver.solve(timeout=0.05) if mode is None else solver.optimize(0, DOMAIN_MIN, mode, timeout=0.05)
@@ -246,8 +245,7 @@ class TestBacktrackSolver:
         assert solutions[0].tolist() == [0, 0, 0]
         assert solutions[-1].tolist() == [9, 9, 9]
         assert solver.choicepoint_top[0] == 0  # exhausted, back at the root
-        # the root's own refutations are never undone -- nothing pops past choice point 0 -- but everything
-        # deeper is, so what is left is a handful of entries rather than one snapshot per choice point
+        # the refutations of the root are never undone, but all deeper entries are: only a few entries are left
         assert solver.utrail_top[0] < 4 * len(solver.utrail_indices)
         assert len(solver.utrail_log) == 1 << 16  # it never had to grow
 
@@ -291,9 +289,8 @@ class TestBacktrackSolver:
         _, utrail_sz = tighten_at(solver.state, solver.utrail_log, solver.utrail_indices, mark, mark, 0, 5, 5)
         assert utrail_sz - mark == TIGHTENING_UTRAIL_ENTRY_NB
 
-        # a step that ends in a backtrack applies two tightenings -- the choice point's alternative, then
-        # the objective bound -- at a mark the undo trail holds nothing for, so each trails every cell it
-        # writes. Both ground their variable here, which is the most either can write.
+        # a step that ends in a backtrack applies two tightenings at a new mark (the alternative, then the objective
+        # bound), so each trails all its writes. Here both ground their variable, the most that they can write.
         solver = BacktrackSolver(Problem([(0, 9), (0, 9)]))
         mark = int(solver.utrail_top[0])
         branch(
@@ -312,8 +309,8 @@ class TestBacktrackSolver:
         solver.bb[BB_VALUE] = 1
         assert solver._backtrack()
         assert solver.domains.tolist() == [[0, 0], [0, 0]]  # both refuted down to their min
-        # the reserve is an upper bound, not a tight one: a tightening moving one bound writes less than
-        # one moving two, and the unbound count is shared -- the second grounding finds it already trailed
+        # the reserve is an upper bound: a tightening of one bound writes less, and the unbound count is trailed only
+        # once
         assert int(solver.utrail_top[0]) - mark <= STEP_TIGHTENING_NB * TIGHTENING_UTRAIL_ENTRY_NB
 
     def test_find_all_the_level_stack_grows_rather_than_overruns(self) -> None:
@@ -373,8 +370,8 @@ class TestBacktrackSolver:
         assert all(x != y for x, y in (s.tolist() for s in solutions))
 
     def test_solve_sequential_search_second_group_only_after_first_bound(self) -> None:
-        # the second search must stay dormant until every decision variable of the first search is bound:
-        # variable 2 (searched first) is fixed to its max before variables 0 and 1 are touched
+        # the second search waits until all the variables of the first search are bound: variable 2 is fixed to its max
+        # before variables 0 and 1
         problem = Problem([(0, 9), (0, 9), (0, 9)])
         solver = BacktrackSolver(
             problem,
@@ -432,9 +429,8 @@ class TestBacktrackSolver:
         assert solver.statistics[STATS_IDX_SOLVER_CHOICE_NB] == choice_nb
 
     def test_find_best_reset_keeps_the_propagator_weights(self) -> None:
-        # OPTIM_RESET restarts from the root at each improving solution: the weights must survive it, or each
-        # descent would forget what the previous ones learned. Maximize the number of ones, no three in a row: at
-        # this size the search fails once before its last restart, then 3 times after it.
+        # OPTIM_RESET restarts from the root at each better solution: the weights must stay. Maximize the ones, no three
+        # in a row: the search fails once before its last restart, then 3 times.
         problem = Problem([(0, 1)] * 8 + [(0, 8)])
         for i in range(6):
             problem.add_propagator(ALG_SUM_LEQ_C, [i, i + 1, i + 2], [2])
@@ -450,9 +446,9 @@ class TestBacktrackSolver:
         assert failures.sum() == solver.statistics[STATS_IDX_PROPAGATOR_INCONSISTENCY_NB] == 4
 
     def test_find_all_after_find_best_starts_from_the_initial_domains(self) -> None:
-        # OPTIM_RESET tightens the objective at the root, which backtrack never undoes: without a reset at the start
-        # of each search, the enumeration would run under the stale bound x2 >= 5 and find nothing. The bound has to
-        # fit the root for the trap to show -- a bound that wipes the root out writes nothing
+        # OPTIM_RESET tightens the objective at the root, which backtrack never undoes: without a reset at the start of
+        # each search, the enumeration runs under x2 >= 5 and finds nothing. The bound must fit the root: a bound that
+        # empties the root writes nothing.
         problem = Problem([(0, 2), (0, 2), (0, 6)])
         problem.add_propagator(ALG_SUM_EQ, [0, 1, 2])
         solver = BacktrackSolver(problem)
@@ -480,8 +476,8 @@ class TestBacktrackSolver:
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_optimize_with_restarts_improves_at_each_solution(self, mode: str) -> None:
-        # a restart re-applies the best solution so far at the root: without it, the descent after a restart finds
-        # worse solutions again (0, 1, 2, 0, 1, 2, 0, ...). Maximize the number of ones, no three in a row.
+        # a restart applies the best solution so far at the root: without it, the descents find worse solutions again.
+        # Maximize the ones, no three in a row.
         problem = Problem([(0, 1)] * 10 + [(0, 10)])
         for i in range(8):
             problem.add_propagator(ALG_SUM_LEQ_C, [i, i + 1, i + 2], [2])
@@ -496,8 +492,8 @@ class TestBacktrackSolver:
         "last_conflict,choice_nb",
         [
             (False, 1340),
-            # after the core fails on x, the search refutes the easy variables above it one by one, and tries x
-            # first after each of them: the core fails at once and the easy variables are not explored again
+            # after the core fails on x, the search refutes the easy variables one by one and tries x first after each:
+            # the core fails at once
             (True, 234),
         ],
     )
@@ -509,10 +505,9 @@ class TestBacktrackSolver:
         assert solver.statistics[STATS_IDX_SOLVER_CHOICE_NB] == choice_nb
 
     def test_solve_last_conflict_keeps_the_order_of_the_searches(self) -> None:
-        # a in [0, 3] is searched first, x, y, z <= a are pairwise different and searched second. With a = 1, a
-        # decision on x fails; its refutation leaves a unbound in [2, 3], so the first search still owns the next
-        # decision: x must wait, and then take the value heuristic of its own search. Taking x at once gives
-        # [2, 0, 2, 1].
+        # a in [0, 3] first; x, y, z <= a, all different, second. With a = 1, a decision on x fails; its refutation
+        # leaves a in [2, 3], so the first search still owns the next decision, and x then takes the value heuristic of
+        # its own search (else [2, 0, 2, 1]).
         problem = Problem([(0, 3), (0, 2), (0, 2), (0, 2)])
         for variable in (1, 2, 3):
             problem.add_propagator(ALG_LEQ_C, [variable, 0], [0])
@@ -535,9 +530,8 @@ class TestBacktrackSolver:
         )
 
     def test_find_all_split_grounding_wakes_ground_triggered_propagator(self) -> None:
-        # A split heuristic that grounds a variable in its current branch must report a ground event,
-        # otherwise a propagator woken only on ground events (here linear_neq_c) never fires and an
-        # inconsistent solution slips through. Regression for indomain_reverse_split + anti_first_fail.
+        # a split that grounds a variable must report a ground event, else linear_neq_c (woken only on ground) never
+        # fires and a wrong solution passes (indomain_reverse_split + anti_first_fail)
         for dom_heuristic in (DOM_HEURISTIC_SPLIT_HIGH, DOM_HEURISTIC_SPLIT_LOW):
             problem = Problem([(1, 5), (4, 5)])
             problem.add_propagator(ALG_LINEAR_NEQ_C, [0, 1], [1, -1, 0])  # x != y

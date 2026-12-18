@@ -110,8 +110,8 @@ class TestReportsChanges:
             problem.add_propagator(algorithm, [1, 2])
             solver = BacktrackSolver(problem, log_level="ERROR")
             solutions = sorted(tuple(solution) for solution in solver.find_all())
-            # the per-algorithm counters are labelled by algorithm name, and the two algorithms are
-            # deliberately different ones; strip the suffix so the numbers can be compared
+            # the counters are labelled by algorithm name, and the two algorithms differ: remove the suffix to compare
+            # the numbers
             statistics = {
                 key.removesuffix(f"_{name}"): value
                 for key, value in solver.get_statistics_as_dictionary().items()

@@ -64,8 +64,8 @@ class TestLinearEqC(PropagatorTest):
         )
 
     def test_same_fixpoint_as_the_one_pass_rule(self) -> None:
-        # the in-call fixpoint narrows exactly as far as the one-pass rule the propagator used to apply, repeated
-        # until nothing changes -- so switching between them cannot change a search tree
+        # the in-call fixpoint narrows as far as the old one-pass rule repeated until nothing changes, so the search
+        # tree is the same
         rng = random.Random(20260917)
         for _ in range(5000):
             n = rng.randint(1, 5)

@@ -51,9 +51,8 @@ class TestGolomb:
         assert solution[problem.length_idx] == length
 
     def test_find_all_max_value(self) -> None:
-        # the Golomb pruning counted as used the distances to marks that were not yet bound: with this search it lost
-        # the optimal ruler of 8 marks (find_best returned 35), the smallest size and heuristics among all pairs that
-        # show it; the length is fixed at 34 to keep the tree at 670 choices instead of 22,137
+        # the Golomb pruning counted the distances to unbound marks: with this search, find_best returned 35 for 8
+        # marks. The length is fixed at 34 to keep the tree at 670 choices.
         problem = GolombProblem(8)
         problem.domains[problem.length_idx] = (34, 34)
         consistency_alg_golomb = register_consistency_algorithm(golomb_consistency_algorithm)

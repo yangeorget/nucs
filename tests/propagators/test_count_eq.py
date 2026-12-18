@@ -117,10 +117,9 @@ class TestCountEq(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # each rule reads the bounds of the start of the call, thus each literal and failure has its rule, also the
-        # weakest literal of each bound that moved, which the analysis can ask for. The naive explanation of [x >= v] has
-        # the opposite bound [x <= max], which no rule needs; a failure has at most 2n - 1 rows (the counter, and
-        # m + 1 <= n - 1 fixed x_k with two rows each), fewer than the 2n of the naive one
+        # each rule reads the bounds at the start of the call, so each literal and failure has its rule. A failure has
+        # at most 2n - 1 rows (the counter, and at most n - 1 fixed x_k with two rows each), fewer than the 2n of the
+        # naive one.
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)
@@ -147,9 +146,9 @@ class TestCountEq(PropagatorTest):
                         assert opposite not in out[:row_nb].tolist(), f"{(var_idx, side, value)} in {sub_box}: naive"
 
     def test_explain_on_the_live_set_path(self) -> None:
-        # from LIVE_SET_MIN_ARITY variables the propagator scans a live set, which the brute-force tests are too small
-        # to reach: each literal it writes gets a rule (no opposite bound), each row is true in the box, and one call on
-        # a wide root narrowed by the explanation gives the literal again, or fails
+        # from LIVE_SET_MIN_ARITY variables the propagator scans a live set, which the brute-force tests do not reach:
+        # each literal gets a rule, each row is true in the box, and one call on the explanation box gives the literal
+        # again, or fails
         rng = random.Random(20261207)
         n = LIVE_SET_MIN_ARITY + 1
         parameters = [1]
@@ -285,8 +284,8 @@ class TestCountEq(PropagatorTest):
             self.assert_live_set_is_sound(compute_domains_count_eq, domains, [a], rng, backtrack, f"seed {seed}")
 
     def test_soundness_against_brute_force(self) -> None:
-        # the counter ranges one past each end of what can be counted: a count that cannot reach it used to empty it
-        # without failing, and the search went on to return a wrong solution
+        # the counter goes one past each end of the possible counts: an unreachable count emptied it with no failure,
+        # and the search returned a wrong solution
         rng = random.Random(20260918)
         for _ in range(1000):
             n = rng.randint(1, 4)

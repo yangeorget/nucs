@@ -53,8 +53,8 @@ class TestSmallestDomainMaxDegreeVarHeuristic:
         assert chosen == expected
 
     def test_against_a_lexicographic_reference(self) -> None:
-        # the heuristic computes the degree only for a variable whose domain is as small as the best so far: compare
-        # it with the plain definition on random networks of dummy propagators, which watch all their variables
+        # the heuristic computes the degree only for a domain as small as the best: compare with the plain definition on
+        # random networks
         rng = random.Random(20261217)
         for _ in range(300):
             n = rng.randint(1, 6)

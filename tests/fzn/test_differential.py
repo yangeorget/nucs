@@ -50,20 +50,18 @@ pytestmark = pytest.mark.skipif(MINIZINC is None, reason="minizinc is not instal
 
 CHUFFED = "org.chuffed.chuffed"
 REFERENCE_SOLVERS = ("org.gecode.gecode", CHUFFED)
-# the budget of each NuCS run, as the timeouts of the MiniZinc runs: a search that does not end fails the seed, and does
-# not stop the suite
+# a search that does not end fails the seed, and does not stop the suite
 NUCS_TIME_LIMIT_MS = 60_000
 
-# A solution: the value of each output variable, sorted by name. An answer: the set of the solutions of a satisfaction
-# model, or the optimum of an optimization model (None when the model has no solution).
+# A solution: the value of each output variable, by name. An answer: the solutions of a satisfaction model, or the
+# optimum of an optimization model (None when there is no solution).
 Solution = tuple[tuple[str, int], ...]
 Answer = frozenset[Solution] | int | None
 
-# Gecode does not end an enumeration that restarts: it finds the same solutions again. The reference solvers get the
-# model without it, since the search does not change the answer.
+# Gecode does not end an enumeration that restarts, so the reference solvers get the model without the annotation.
 RESTART_ANNOTATION = " :: restart_luby(2)"
-# the first index of an array on an offset index set: 1 is the index set of FlatZinc, so it is not a choice. Gecode
-# rejects arg_max, arg_min and inverse on a negative one ("Number out of limits"), and Chuffed alone is not a reference.
+# the first index of an offset index set (1 is the FlatZinc default). Gecode rejects arg_max, arg_min and inverse on a
+# negative one, and Chuffed alone is not a reference.
 OFFSET_BASES = (-1, 0, 2)
 NONNEGATIVE_OFFSET_BASES = (0, 2)
 SEARCH_ANNOTATIONS = (
@@ -91,8 +89,8 @@ class TestDifferential:
     def test_solve_random_model(self, seed: int, reference_solvers: list[str]) -> None:
         assert_agrees_with_the_references(seed, reference_solvers, False)
 
-    # MiniZinc gives each FlatZinc array the index set 1..n, but not its values: a library file of NuCS that reads
-    # index_set must pass the offset to the propagator (bin_packing_load and diffn returned UNSAT on 0-based arrays)
+    # MiniZinc gives each FlatZinc array the index set 1..n: a library file that reads index_set must pass the offset
+    # (bin_packing_load and diffn returned UNSAT on 0-based arrays)
     @pytest.mark.parametrize(
         "seed", [seed if seed < 4 else pytest.param(seed, marks=SLOW_WITHOUT_JIT) for seed in range(20)]
     )
@@ -156,9 +154,8 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
         # not an AssertionError: a sweep reports it as an error of the references, not as a failure of NuCS
         raise ReferenceSolverError(f"a reference solver failed on seed {seed}: {error}") from error
     if set(reference_answers) <= {CHUFFED}:
-        # Chuffed 0.13.2 rejects a div or a mod on a variable whose sign is not fixed, and is wrong on some models, most
-        # with a div or a mod; the Gecode of the MiniZinc 2.10.1 bundle of the CI rejected two seeds that Gecode 6.4.0
-        # solves
+        # Chuffed 0.13.2 rejects a div or a mod on a variable whose sign is not fixed, and is wrong on some models; the
+        # Gecode of the CI bundle rejected two seeds
         pytest.skip(f"no reference answer to trust on seed {seed}: {rejected}")
     if len(set(reference_answers.values())) > 1:
         pytest.skip(f"the reference solvers disagree on seed {seed}")
@@ -225,8 +222,7 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
             last_conflict=last_conflict,
         )
     )
-    # the kind of the FlatZinc, not of the model: when the compilation proves that there is no solution, it writes
-    # "solve satisfy" with no objective
+    # the kind of the FlatZinc: when the compilation proves that there is no solution, it writes "solve satisfy"
     if model.solve.kind != "satisfy":
         assert model.solve.objective is not None
         variable = model.var_index_of(model.solve.objective)

@@ -266,8 +266,7 @@ def check_import(side: Side) -> str:
     :rtype: str
     """
     completed = subprocess.run(
-        # -P: with -c, Python puts the current directory first on sys.path, and the check would pass whatever
-        # PYTHONPATH is; the runners are scripts, so their first entry is scripts/, which has no nucs
+        # -P: with -c, Python puts the current directory first on sys.path, and the check would always pass
         [sys.executable, "-P", "-c", "import nucs; print(nucs.__file__)"],
         cwd=side.worktree,
         env=side.environment(0),

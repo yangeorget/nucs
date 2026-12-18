@@ -63,9 +63,8 @@ class TestIfThenElse(PropagatorTest):
 
     @pytest.mark.parametrize("values_max", [1, 3])
     def test_bound_consistency_against_brute_force(self, values_max: int) -> None:
-        # on distinct variables, iterated to its fixpoint as the engine iterates a non-idempotent propagator, it
-        # leaves exactly the bounds of the feasible ground assignments: it fails exactly when there are none, never
-        # prunes a supported value, and leaves no unsupported bound
+        # on distinct variables, at the fixpoint, it leaves exactly the bounds of the feasible assignments: it fails
+        # only when there are none, and leaves no unsupported bound
         rng = random.Random(20260916 + values_max)
         parameters = np.empty(0, dtype=np.int32)
         for _ in range(1500):

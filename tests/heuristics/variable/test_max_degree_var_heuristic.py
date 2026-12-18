@@ -34,8 +34,7 @@ class TestMaxDegreeVarHeuristic:
             ([(0, 3), (0, 3), (0, 3)], [[0, 1], [1, 2]], [0, 1], None, 0),
             # a bound variable is never chosen, even with the largest degree
             ([(0, 3), (5, 5), (0, 3)], [[0, 1], [1, 2]], None, None, 0),
-            # a propagator that lists a variable twice counts once: x0 has degree 1, x1 has degree 2 (a count of 2 for
-            # x0 would tie, and x0 would win as the first)
+            # a propagator that has a variable twice counts once: x0 has degree 1, x1 degree 2
             ([(0, 3), (0, 3)], [[0, 0], [1], [1]], None, None, 1),
             # a variable with no propagator is chosen when it is the only unbound one
             ([(0, 3), (4, 4)], [[1]], None, None, 0),

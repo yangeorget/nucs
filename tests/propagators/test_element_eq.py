@@ -41,8 +41,7 @@ class TestElementEq(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        # i ranges one past each end of l: an i left with no index used to empty v's bounds without failing, and the
-        # search then looped forever
+        # i goes one past each end of l: an i with no index emptied v with no failure, and the search looped
         rng = random.Random(20260918)
         for _ in range(1000):
             m = rng.randint(1, 4)

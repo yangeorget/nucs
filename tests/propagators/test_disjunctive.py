@@ -33,12 +33,11 @@ class TestDisjunctive(PropagatorTest):
             ([(0, 3), (0, 3), (0, 3)], [2, 2, 2], PROP_INCONSISTENCY, None),
             # all start times fixed and non-overlapping: entailed
             ([(0, 0), (2, 2)], [2, 2], PROP_ENTAILMENT, [[0, 0], [2, 2]]),
-            # not-first/not-last: task 0 is forced after the fixed task 1 (start 2), then task 2 cannot be
-            # anything but last, so its start is raised to 4 -- a prune edge finding needs a second pass for
+            # not-first/not-last: task 0 is after the fixed task 1 (start 2), then task 2 must be last: its start
+            # becomes 4; edge finding needs a second pass for this
             ([(0, 2), (1, 1), (2, 4)], [2, 1, 1], PROP_ENTAILMENT, [[2, 2], [1, 1], [4, 4]]),
-            # detectable precedence 0 << 2 (task 2 cannot precede task 0), so task 0 must complete before
-            # task 2's latest start 2, lowering task 0's latest start to 1 -- a prune neither edge finding nor
-            # not-first/not-last makes (even at fixpoint)
+            # detectable precedence 0 << 2: task 0 completes before the latest start 2 of task 2, so its latest start is
+            # 1; edge finding and not-first/not-last do not give this
             ([(0, 2), (6, 6), (1, 2)], [1, 3, 3], PROP_CONSISTENCY, [[0, 1], [6, 6], [1, 2]]),
         ],
     )
@@ -84,8 +83,8 @@ class TestDisjunctive(PropagatorTest):
                 (1, DOMAIN_MIN, 2),
                 [(0, DOMAIN_MIN, 0), (0, DOMAIN_MAX, 0), (1, DOMAIN_MIN, 0)],
             ),
-            # edge finding: tasks 0 and 2 (in [2, 5]) and task 1 (from 2) need 4 > 3, thus task 1 is last and starts
-            # at 2 + 3; no precedence and no not-first gives it
+            # edge finding: tasks 0 and 2 (in [2, 5]) and task 1 (from 2) need 4 > 3, so task 1 is last and starts at 2
+            # + 3; no precedence and no not-first gives it
             (
                 [(2, 2), (2, 8), (3, 4), (5, 8)],
                 [2, 1, 1, 1],
@@ -107,8 +106,8 @@ class TestDisjunctive(PropagatorTest):
                     (3, DOMAIN_MAX, 2),
                 ],
             ),
-            # not-last, the not-first of the mirrored box: tasks 0 and 1 and task 2 do not fit in [0, 10] if task 2 is
-            # last, thus it completes by the latest start of one of them
+            # not-last, the not-first of the mirrored box: tasks 0, 1 and 2 do not fit in [0, 10] if task 2 is last, so
+            # it completes by the latest start of one of them
             (
                 [(2, 6), (0, 2), (0, 6)],
                 [4, 3, 2],

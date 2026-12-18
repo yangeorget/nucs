@@ -111,10 +111,8 @@ class TestGCC(PropagatorTest):
             [[0, 1], [0, 1], [0, 0]],
         )
 
-    # the block persists across calls, so a reused one has to filter exactly as a fresh one would: the
-    # partial-sum tables are now built only on the cold call, and the sort permutations are warm-started
-    # from whatever the previous call left. Neither is exercised by assert_compute_domains, which always
-    # starts cold.
+    # the block persists, so a reused block must filter as a new one: the partial sums are built on the cold call only,
+    # and the permutations start from the previous call. assert_compute_domains always starts cold.
     @pytest.mark.parametrize("n,m", [(3, 3), (8, 6), (SORT_MAX_N, 12), (SORT_MAX_N + 1, 12)])
     def test_a_reused_state_block_filters_as_a_fresh_one(self, n: int, m: int) -> None:
         rng = np.random.default_rng(n * 100 + m)

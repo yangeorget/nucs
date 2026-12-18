@@ -119,8 +119,8 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
         raise RuntimeError("minizinc is not on PATH; set MINIZINC or install it")
     fzn = mzn.with_suffix(".fzn")
     dzn = mzn.with_suffix(".dzn")
-    # a change to the globals library changes the FlatZinc of a model, as a change to the model does; the time of the
-    # directory changes when a file is added or removed
+    # a change to the globals library changes the FlatZinc of a model; the time of the directory changes when a file is
+    # added or removed
     library = library_dir()
     sources = [mzn, *([dzn] if dzn.exists() else []), library, *library.glob("*.mzn")]
     if not rebuild and fzn.exists() and fzn.stat().st_mtime >= max(source.stat().st_mtime for source in sources):
@@ -182,8 +182,7 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bo
         _search(fzn, all_solutions, lcg)
     problem, solver, found, elapsed, activity = _search(fzn, all_solutions, lcg)
     names = get_algorithm_names()
-    # arity is a property of the posted propagator, not of the algorithm, so the widest one posted is what
-    # says whether this model exercises an algorithm at the size where its cost lives
+    # the arity of the posted propagators: it tells if the model uses an algorithm at the size where it costs
     arity: dict[str, int] = {}
     for propagator in range(problem.propagator_nb):
         name = names[problem.propagator_infos[propagator, INFO_ALGORITHM]]
@@ -232,8 +231,8 @@ def _search(
     problem = model.problem
     objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
     if lcg:
-        # imported here, and not at the top: the runner of the current checkout also runs older commits for
-        # ab_benchmark.py, and a commit before LcgSolver can still run the models without --lcg
+        # imported here: this runner also runs older commits, and a commit before LcgSolver can run the models without
+        # --lcg
         from nucs.fzn.search_annotations import search_options
         from nucs.solvers.lcg.lcg_solver import LcgSolver
 

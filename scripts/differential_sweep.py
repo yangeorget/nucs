@@ -44,7 +44,7 @@ from pathlib import Path
 
 import pytest
 
-# the generator and the checks are those of the test, which lives in the tests package of this checkout
+# the generator and the checks of the test, in the tests package of this checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tests.fzn.test_differential import assert_agrees_with_the_references, listed_reference_solvers
 

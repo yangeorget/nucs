@@ -137,17 +137,16 @@ class TestLcgSolver:
     def test_same_answers_as_backtrack_solver(
         self, run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]]
     ) -> None:
-        # from step 10 of design/proposals/lcg.md 7.0, LcgSolver learns a clause at each conflict and jumps back: its
-        # tree is not the tree of BacktrackSolver, but the solutions and the optima are the same (the order of the
-        # solutions can change). The debug mode replays the implication trail and checks the explanations at each node:
-        # restarts, the objective at the root and the objective after each backjump all write rows.
+        # LcgSolver learns a clause at each conflict and jumps back: its tree differs from BacktrackSolver, but the
+        # solutions and the optima are the same. The debug mode replays the trail and checks the explanations at each
+        # node.
         _, backtrack_solutions = run(BacktrackSolver)
         _, lcg_solutions = run(partial(LcgSolver, debug=True))
         assert sorted(lcg_solutions) == sorted(backtrack_solutions)
 
     def test_save_bound_values(self) -> None:
-        # x0 = 4 has rows above the mark: saved; x1 in [0, 5] has a row above it but is not bound: not saved; x2 = 3 has
-        # its row below the mark: a backjump to the mark keeps it bound, and its saved value does not change
+        # x0 = 4 has rows above the mark: saved; x1 has a row above it but is not bound: not saved; x2 = 3 has its row
+        # below the mark: it stays bound, and its saved value does not change
         state = np.array([4, 4, 0, 5, 3, 3], dtype=np.int32)  # the domains are the head of state
         itrail, itrail_top, itrail_last = allocate_itrail(3)
         itrail_sz = 0
@@ -159,8 +158,8 @@ class TestLcgSolver:
         assert saved_values.tolist() == [4, SAVED_VALUE_NONE, SAVED_VALUE_NONE]
 
     def test_run_search_loop_saves_the_values_at_a_backjump_and_a_restart(self) -> None:
-        # the search restarts at its first failure: the backjump of the conflict saved the values that it unbound, and
-        # the restart saves the values that the path still binds
+        # the search restarts at its first failure: the backjump saved the values that it unbound, and the restart saves
+        # the values that the path binds
         problem = QueensProblem(8)
         solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
         solver.search_control[SEARCH_CONTROL_RESTART_LIMIT] = 1
@@ -180,8 +179,8 @@ class TestLcgSolver:
         assert status == SOLVER_RUNNING
         assert solution is not None
         assert solution.tolist() == [0, 1]
-        # choice point 0 branches on the decision [x0 <= 0], at row 0; at choice point 1, alldifferent, the propagator
-        # 0, then sets [x1 >= 1] in a call that starts at row 1
+        # choice point 0 branches on [x0 <= 0] at row 0; at choice point 1, alldifferent sets [x1 >= 1] in a call that
+        # starts at row 1
         assert solver.itrail_top.tolist() == [2]
         assert solver.itrail[:2, :ITRAIL_NODE].tolist() == [
             [0 << 1 | DOMAIN_MAX, 0, -1, 1, REASON_DECISION, -1, -1, -1],
@@ -189,8 +188,8 @@ class TestLcgSolver:
         ]
         assert solver.choicepoints[0, CHOICEPOINT_ITRAIL_MARK] == 0
         assert solver._backtrack()
-        # the nogood of the decisions, [x0 <= 0], gives the unit clause [x0 >= 1]: the search jumps back to level 0, and
-        # the clause sets [x0 >= 1] there, for the rest of the search
+        # the nogood [x0 <= 0] gives the unit clause [x0 >= 1]: the search jumps back to level 0, where the clause sets
+        # it for the rest of the search
         assert solver.choicepoint_top.tolist() == [0]
         assert solver.itrail_top.tolist() == [1]
         assert solver.itrail[0, :ITRAIL_NODE].tolist() == [0 << 1 | DOMAIN_MIN, 1, -1, 0, REASON_ROOT, -1, -1, -1]
@@ -199,8 +198,7 @@ class TestLcgSolver:
     # below and at 14, the room of a call on 6 queens: 2 x 6, and the 2 rows of ITRAIL_STEP_ROW_NB
     @pytest.mark.parametrize("row_nb", [1, 13, 14])
     def test_find_all_the_implication_trail_grows_rather_than_overruns(self, row_nb: int) -> None:
-        # a propagation that stops for room continues where it stopped: the counters are the same as without growth,
-        # and the solutions are those of BacktrackSolver
+        # a propagation that stops for room continues: the counters and the solutions do not change
         expected_solver = LcgSolver(QueensProblem(6), debug=True)
         expected_solutions = [solution.tolist() for solution in expected_solver.find_all()]
         assert expected_solutions == [solution.tolist() for solution in BacktrackSolver(QueensProblem(6)).find_all()]
@@ -213,8 +211,8 @@ class TestLcgSolver:
         assert solver.statistics.tolist() == expected_solver.statistics.tolist()
 
     def test_find_all_the_itrail_marks_grow_with_the_stack(self) -> None:
-        # the marks of the implication trail are a column of the stack: a stack that grows keeps them; the stamps of
-        # the levels, one for each choice point, grow with it
+        # the marks of the implication trail are a column of the stack, so a growth keeps them; the level stamps grow
+        # with it
         backtrack_solutions = [solution.tolist() for solution in BacktrackSolver(QueensProblem(7)).find_all()]
         solver = LcgSolver(QueensProblem(7), debug=True)
         solver.choicepoints = solver.choicepoints[:4].copy()
@@ -234,8 +232,7 @@ class TestLcgSolver:
     def test_interior_eq_gives_the_same_answers_as_backtrack_solver(
         self, run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]]
     ) -> None:
-        # step 6 of design/proposals/lcg.md 7.0: an EQ inside the domain is two literals on two choice points, so the
-        # tree changes, but not the solutions, nor the optimum
+        # an interior EQ is two literals on two choice points: the tree changes, but not the solutions or the optimum
         backtrack_solver, backtrack_solutions = run(BacktrackSolver)
         lcg_solver, lcg_solutions = run(partial(LcgSolver, debug=True))
         assert sorted(lcg_solutions) == sorted(backtrack_solutions)
@@ -276,8 +273,8 @@ class TestLcgSolver:
         assert status == SOLVER_RUNNING
         assert solution is not None
         assert solution.tolist() == [0, 2]
-        # [x0 <= 2] at choice point 1; alldifferent then sets [x0 <= 1], so [x0 >= 2] is false and opens no choice
-        # point; the heuristic then splits [0, 1] at its min: [x0 <= 0] at choice point 2
+        # [x0 <= 2] at choice point 1; alldifferent sets [x0 <= 1], so [x0 >= 2] is false and opens no choice point;
+        # then [x0 <= 0] at choice point 2
         assert solver.itrail_top.tolist() == [3]
         assert solver.itrail[:3, :ITRAIL_NODE].tolist() == [
             [0 << 1 | DOMAIN_MAX, 2, -1, 1, REASON_DECISION, -1, -1, -1],
@@ -301,9 +298,8 @@ class TestLcgSolver:
         run: Callable[[Callable[..., TreeSearchSolver]], tuple[TreeSearchSolver, list]],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # step 21: a reduction every few conflicts deletes clauses at all the levels of the search, while rows of the
-        # implication trail have clauses as reasons. The debug mode replays the trail at each node, and the analysis
-        # reads the reasons of the rows: a clause that a reason names must stay, with its new number.
+        # a reduction every few conflicts deletes clauses while trail rows have clauses as reasons: a clause that a
+        # reason names must stay, with its new number
         monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
         monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
         _, backtrack_solutions = run(BacktrackSolver)
@@ -314,9 +310,8 @@ class TestLcgSolver:
         assert lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
 
     def test_find_all_with_frequent_reductions_finds_each_solution_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # the clause learned from the nogood of a solution is the only record that the search found the solution: a
-        # reduction that deleted it let the search find a solution of queens 8 again (93 solutions). The median value
-        # makes interior EQ decisions, whose nogoods have the two literals of each EQ.
+        # the clause of a solution is the only record of it: a reduction that deleted it let the search find a solution
+        # of queens 8 again (93 solutions). The median value makes interior EQ decisions.
         monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 4)
         monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
         searches = [Search(var_heuristic=VAR_HEURISTIC_SMALLEST_DOMAIN, dom_heuristic=DOM_HEURISTIC_MID_VALUE)]
@@ -328,8 +323,8 @@ class TestLcgSolver:
         assert solver.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
 
     def test_find_all_with_copies_against_brute_force(self) -> None:
-        # a propagator with a variable twice gets the write-back of copies, which writes rows and can fail after some of
-        # them: the debug mode checks these rows, and the explanation of the failure at the position of the call
+        # the write-back of copies writes rows and can fail after some of them: the debug mode checks these rows and the
+        # explanation of the failure
         rng = random.Random(20261113)
         for _ in range(200):
             problem, bounds, is_solution = random_problem_with_copies(rng)
@@ -341,9 +336,8 @@ class TestLcgSolver:
 
     @pytest.mark.parametrize("mode", [None, OPTIM_PRUNE, OPTIM_RESET])
     def test_random_problems_against_brute_force(self, mode: str | None) -> None:
-        # from step 10, the search depends on the clauses: a clause that removes a solution changes the answer. Small
-        # random problems of several small constraints give short clauses, which apply again: enumerate their solutions,
-        # or minimize x0 in both modes, and compare with brute force
+        # the search depends on the clauses: a clause that removes a solution changes the answer. Small random problems
+        # give short clauses: enumerate, or minimize x0 in both modes, and compare with brute force.
         rng = random.Random(20261115)
         for _ in range(100):
             problem, bounds, is_solution = random_small_problem(rng)
@@ -363,9 +357,8 @@ class TestLcgSolver:
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_optimize_yields_only_improving_solutions(self, mode: str) -> None:
-        # minimize y, with x1 <= y and x2 <= y, from the largest values of x1 and x2. The first solution has y = 3, and
-        # its clause forbids only x1 = 3: the bound y <= 2, which the search applies again after each backjump, is what
-        # forbids the solution x1 = 2, x2 = 3, y = 3 that follows
+        # minimize y, with x1 <= y and x2 <= y. The first solution has y = 3, and its clause forbids only x1 = 3: the
+        # bound y <= 2, applied again after each backjump, forbids x1 = 2, x2 = 3, y = 3
         problem = Problem([(0, 3), (0, 3), (0, 3)])
         x1, x2, y = range(3)
         problem.add_propagator(ALG_LEQ_C, [x1, y], [0])
@@ -394,9 +387,8 @@ class TestLcgSolver:
         assert len(solver.nodes) == len(solver.clause_lits) > len(solver.learned) + 1
 
     def test_statistics_count_the_learned_clauses(self) -> None:
-        # the counters of the learning agree with the clauses that the debug mode logs; queens 6 learns 36 clauses,
-        # and its clauses have fewer levels than literals (an LBD sum of 70 for 154 literals); its search is the
-        # same at each run, so the counters are exact
+        # the learning counters agree with the logged clauses; queens 6 learns 36 clauses (an LBD sum of 70 for 154
+        # literals), and its search is deterministic
         solver = LcgSolver(QueensProblem(6), debug=True)
         assert len(list(solver.find_all())) == 4
         statistics = solver.get_statistics_as_dictionary()

@@ -67,8 +67,8 @@ class TestDatasets:
     @pytest.mark.skipif(MINIZINC is None, reason="needs an installed minizinc")
     @pytest.mark.parametrize("mzn", MODELS, ids=[mzn.stem for mzn in MODELS])
     def test_model_posts_its_target(self, mzn: Path, tmp_path: Path) -> None:
-        # the library of this checkout (MZN_SOLVER_PATH: the CI does not register NuCS), and not the cached .fzn
-        # beside the model, which can come from an older library; a posted propagator always runs at the root
+        # the library of this checkout (the CI does not register NuCS), not the cached .fzn, which can come from an
+        # older library
         assert MINIZINC is not None
         fzn = tmp_path / f"{mzn.stem}.fzn"
         subprocess.run(

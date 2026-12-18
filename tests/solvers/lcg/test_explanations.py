@@ -93,8 +93,7 @@ def explain_with_a_later_literal(
 
 
 def neq_triangle(explain_fct: Callable) -> Problem:
-    # three variables in [0, 1] that differ pairwise: no solution, so the search fails, and each decision makes the
-    # neq propagators set literals
+    # three variables in [0, 1], all different: no solution, and each decision makes the neq propagators set literals
     alg = register_propagator(get_triggers_neq, get_complexity_neq, compute_domains_neq, explain_fct=explain_fct)
     problem = Problem([(0, 1)] * 3)
     for x, y in [(0, 1), (0, 2), (1, 2)]:
@@ -103,8 +102,8 @@ def neq_triangle(explain_fct: Callable) -> Problem:
 
 
 def count_with_its_count_in_the_list() -> Problem:
-    # x1 is the number of 1 in [x0, x1, x2]: count_eq has x1 at index 1, in its list, and at index 3, as its count. With
-    # x0 = 1, the root propagation sets [x1 >= 1] on the count only, and the only solution is (1, 2, 1)
+    # x1 is the number of 1 in [x0, x1, x2]: count_eq has x1 twice, in the list and as the count. With x0 = 1, the root
+    # sets [x1 >= 1] on the count only; the only solution is (1, 2, 1).
     problem = Problem([(1, 1), (0, 3), (0, 3)])
     problem.add_propagator(ALG_COUNT_EQ, [0, 1, 2, 1], [1])
     return problem
@@ -178,8 +177,8 @@ class TestExplanations:
             (ALG_NEQ, [], [0, 1], [(0, 2), (0, 2)], -1, 0, 0, EXPLANATION_WRONG),
             # x != x has no solution, but only the tuples with two equal copies show it: (0, 1) is not a tuple
             (ALG_NEQ, [], [0, 0], [(0, 2), (0, 2)], -1, 0, 0, EXPLANATION_ENUMERATED),
-            # x1 is the number of 1 in [x0, x1]: with x0 = 1, the propagation sets [x1 >= 1] on the count, which is the
-            # second copy of x1, and the engine writes it on both copies
+            # x1 is the number of 1 in [x0, x1]: the propagation sets [x1 >= 1] on the count, the second copy, and the
+            # engine writes it on both copies
             (ALG_COUNT_EQ, [1], [0, 1, 1], [(1, 1), (0, 3), (0, 3)], 1, DOMAIN_MIN, 1, EXPLANATION_CONFIRMED),
             # the same literal on a box of a million tuples
             (ALG_NEQ, [], [0, 1], [(0, 999), (0, 999)], 0, DOMAIN_MIN, 1, EXPLANATION_SUSPICIOUS),
@@ -296,8 +295,8 @@ class TestExplanations:
         )
 
     def test_find_all_checks_the_explanations_of_the_tier_b_propagators(self) -> None:
-        # count_eq keeps a live set in its trailed prefix from LIVE_SET_MIN_ARITY = 16 variables (design/proposals/lcg.md,
-        # Part 2): the debug mode calls it on the box of each explanation with a new state block at zero
+        # count_eq keeps a live set from 16 variables: the debug mode calls it on each explanation box with a new zero
+        # state block
         problem = MagicSequenceProblem(16)
         solutions = [solution.tolist() for solution in LcgSolver(problem, debug=True).solve()]
         assert solutions == [solution.tolist() for solution in BacktrackSolver(problem).solve()]

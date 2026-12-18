@@ -84,8 +84,8 @@ KIND_SAT = "sat"
 KIND_MIN = "min"
 KIND_MAX = "max"
 
-# A run is done when the CSV has it with the same arm and the same flags, and it did not fail: the same command
-# then runs again the failed runs. The cap is in the name of the CSV.
+# A run is done when the CSV has it with the same arm and flags and it did not fail: so the same command runs the failed
+# runs again.
 FAILED = ("ERROR", "KILLED")
 
 CSV_FIELDS = ["problem", "instance", "kind", "arm", "solver", "flags", "status", "objective", "wall_s", "rc", "note"]
@@ -581,7 +581,7 @@ def main() -> None:
         console.print(f"Continue {csv_path}: {len(done)} runs are done, {len(results) - len(done)} failed")
     console.print(f"{len(instances)} instances, arms {', '.join(arm.label for arm in arms)}, cap {args.time_limit} s")
     if sys.platform == "darwin" and shutil.which("caffeinate"):
-        # the timeout of subprocess.run uses a clock that stops when the computer sleeps, but the solvers do not
+        # the timeout of subprocess.run uses a clock that stops when the computer sleeps; the solvers do not stop
         subprocess.Popen(["caffeinate", "-dims", "-w", str(os.getpid())])
     write_header = not csv_path.exists()
     with csv_path.open("a", newline="") as csv_file:

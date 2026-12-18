@@ -49,9 +49,8 @@ from nucs.statistics import STATS_IDX_PROPAGATOR_FILTER_NB, STATS_IDX_SOLVER_BAC
 
 SHARE_DIR = os.path.join(os.path.dirname(nucs.__file__), "fzn", "share")
 
-# A FlatZinc constraint whose name starts with one of these is a primitive (scalar/array/set/bool builtin),
-# not a global. Everything else (all_different_int, fzn_cumulative, table_int, global_cardinality, ...) is a
-# global that MiniZinc kept native rather than decomposing.
+# A constraint whose name starts with one of these is a builtin. The others (all_different_int, fzn_cumulative, ...) are
+# globals that MiniZinc kept.
 _PRIMITIVE_PREFIXES = ("int_", "bool_", "float_", "set_", "array_")
 
 

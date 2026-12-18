@@ -43,15 +43,14 @@ class TestJobShop:
             ("mt20", 1165),
             ("la01", 666),
             ("la05", 593),
-            # without the JIT, la31 needs 3.2 s on a fast machine and 4.9 s under coverage on Python 3.12, which
-            # traces each line: on the CI runner, more than the budget of 10 s; the other instances cover the same code
+            # without the JIT, la31 takes more than the 10 s budget on the CI runner; the other instances cover the same
+            # code
             pytest.param("la31", 1784, marks=SLOW_WITHOUT_JIT),
         ],
     )
     def test_solve_first_solution(self, name: str, optimum: int) -> None:
-        # the Set Times search schedules the task that can start soonest at its earliest start: a valid schedule
-        # whose first-solution makespan is reproducible; on la31, the critical-resource search found no schedule in
-        # 30 s, where this one needs 300 choices
+        # Set Times schedules the task that can start first at its earliest start: the first makespan is reproducible.
+        # On la31, the critical-resource search found no schedule in 30 s; this one needs 300 choices.
         with open(f"datasets/examples/jobshop/{name}.json", "r") as json_file:
             dataset = json.load(json_file)
         problem = JobShopProblem(dataset["jobs"])
@@ -62,9 +61,8 @@ class TestJobShop:
         assert makespan == int(solution[problem.makespan])
         assert makespan >= optimum
 
-    # in the mode of the example, OPTIM_PRUNE, the Set Times search proves the optimum of la01 with 195 choices; the
-    # critical-resource search does not in 10 s (it does in OPTIM_RESET, with 38,798 choices); the budget makes a
-    # slower search fail instead of hanging
+    # in OPTIM_PRUNE, Set Times proves the optimum of la01 with 195 choices; the critical-resource search does not in 10
+    # s. The budget makes a slower search fail and not hang.
     @pytest.mark.parametrize(
         "name, optimum",
         [("mt06", 55), ("la01", 666)],

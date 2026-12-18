@@ -110,11 +110,9 @@ class TestBcAlgorithmCopies:
         assert list(BacktrackSolver(problem).find_all()) == []
 
     def test_find_all_soundness_against_brute_force(self) -> None:
-        # 600 small problems in which a propagator has a variable twice: the solver finds exactly the solutions of an
-        # enumeration. Before the write-back of copies (update_domains_of_copies), 27 of them failed: 17 with
-        # linear_eq_c, 4 with linear_leq_c, 4 with linear_geq_c, 2 with count_eq. With that write-back but the watcher
-        # of the first copy only (variable_trigger), 2 failed, with linear_eq_c: a zero coefficient on the first copy
-        # watches nothing
+        # 600 small problems where a propagator has a variable twice: the solver finds the solutions of an enumeration.
+        # Without the write-back of copies, 27 failed; with only the watcher of the first copy, 2 failed (a zero
+        # coefficient on the first copy watches nothing).
         rng = random.Random(20261112)
         for _ in range(600):
             problem, bounds, is_solution = random_problem_with_copies(rng)

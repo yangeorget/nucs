@@ -59,8 +59,8 @@ class TestSubcircuit(PropagatorTest):
 
     @pytest.mark.parametrize("offset", [0, 1])
     def test_soundness_against_brute_force(self, offset: int) -> None:
-        # never prunes a successor of some sub-circuit, never fails when a sub-circuit exists, and is at its
-        # fixpoint after one call, which the one-pass version was not on about 1.5% of these
+        # never prunes a successor of a sub-circuit, never fails when one exists, and is at its fixpoint after one call
+        # (the one-pass version was not on 1.5% of these)
         rng = random.Random(20260918 + offset)
         parameters = np.array([offset], dtype=np.int32)
         for _ in range(2000):

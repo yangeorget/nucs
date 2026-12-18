@@ -53,9 +53,7 @@ class TestAlldifferent(PropagatorTest):
         path_set(a, 0, 4, -1)
         assert np.all(a == np.array([-1, 3, -1, 0, 1]))
 
-    # both sides of SORT_MAX_N, since each argsort takes the np.argsort fallback above it, and a stale seed
-    # (a permutation of a *previous* call's keys) is the case the warm path exists for and the one that
-    # could leave it unsorted
+    # both sides of SORT_MAX_N; a stale seed (a permutation of the keys of a previous call) is the case of the warm path
     @pytest.mark.parametrize("n", [1, 2, 5, SORT_MAX_N, SORT_MAX_N + 1, 3 * SORT_MAX_N])
     @pytest.mark.parametrize("bound", [DOMAIN_MIN, DOMAIN_MAX])
     def test_argsort_into_warm(self, n: int, bound: int) -> None:
@@ -69,15 +67,13 @@ class TestAlldifferent(PropagatorTest):
             cold = np.empty(n, dtype=np.int32)
             argsort_into(cold, domains, bound)
             argsort_into_warm(seed, domains, bound)
-            # the two orderings agree on the keys -- not necessarily on the permutation, since ties break by
-            # whatever order each started from -- and the warm result is still a permutation, which is what
-            # the next call warm-starts from
+            # the two orders agree on the keys (not on the permutation: the ties differ), and the warm result is a
+            # permutation
             assert np.array_equal(domains[seed, bound], domains[cold, bound])
             assert np.array_equal(np.sort(seed), np.arange(n))
 
-    # above SORT_MAX_N the warm sort runs on a shift budget: a few moved bounds stay inside it and the insertion
-    # sort finishes, a jump blows it and hands over to np.argsort. Both branches have to land on the same
-    # ordering, and test_argsort_into_warm only ever reaches the second -- its seed is always decorrelated.
+    # above SORT_MAX_N the warm sort has a shift budget: a few moved bounds stay in it, a jump goes to np.argsort. Both
+    # must give the same order; test_argsort_into_warm reaches only the second.
     @pytest.mark.parametrize("moved", [0, 1, 8, -1])  # -1 decorrelates the seed, which blows the budget
     @pytest.mark.parametrize("bound", [DOMAIN_MIN, DOMAIN_MAX])
     def test_argsort_into_warm_above_sort_max_n(self, moved: int, bound: int) -> None:
@@ -152,8 +148,8 @@ class TestAlldifferent(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a Hall search that misses its interval;
-        # a Hall explanation of a literal has at most 2n - 1 rows, the naive one 2n
+        # the naive explanation is sound, so the brute-force test cannot see a missed Hall interval; a Hall explanation
+        # has at most 2n - 1 rows, the naive one 2n
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)

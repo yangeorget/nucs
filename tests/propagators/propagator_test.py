@@ -42,15 +42,13 @@ class PropagatorTest:
             [(domain, domain) if isinstance(domain, int) else domain for domain in domains], dtype=np.int32
         )
         parameters_arr = np.array(parameters, dtype=np.int32)
-        # a fresh, zeroed state block, correctly sized by the propagator's own get_state_fct -- (0, 0), and
-        # so an empty array, for every propagator that doesn't declare one
+        # a zero state block, of the size that the propagator declares; empty when it declares none
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains_arr, parameters)
         prop_state_arr = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
         report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
         status = self._call(compute_domains_fct, domains_arr, parameters_arr, prop_state_arr, report_idx)
-        # A propagator that is not idempotent is rescheduled by the engine after every call that changed a
-        # domain, so its outcome is the outcome of that iteration rather than of any single call; asserting
-        # one call would be asserting something the solver never observes.
+        # The engine calls a non-idempotent propagator again after each change, so only the fixpoint is observable: do
+        # not assert one call.
         if not _is_idempotent(compute_domains_fct):
             while status == PROP_CONSISTENCY:
                 previous = domains_arr.copy()
@@ -140,8 +138,7 @@ class PropagatorTest:
         n = len(domains)
 
         def narrow(doms: np.ndarray) -> None:
-            # only ever narrow: a widening is something the engine never does inside a branch, and every
-            # live set here is unsound without that
+            # only narrow: the engine never widens in a branch, and the live sets need this
             i = int(rng.integers(0, n))
             if doms[i, DOMAIN_MIN] < doms[i, DOMAIN_MAX]:
                 if rng.integers(0, 2):
@@ -254,8 +251,7 @@ class PropagatorTest:
         if status == PROP_INCONSISTENCY:
             assert not solutions, f"declared inconsistent but {solutions[0]} is a solution: {bounds} {parameters}"
             return
-        # a propagator only narrows: a widening gives back values that another propagator removed, and a row of the
-        # implication trail of LCG that loosens its bound
+        # a propagator only narrows: a widening gives back values that another propagator removed
         assert np.all(domains[:, DOMAIN_MIN] >= box[:, DOMAIN_MIN]) and np.all(
             domains[:, DOMAIN_MAX] <= box[:, DOMAIN_MAX]
         ), f"widened a domain: {bounds} {parameters} -> {domains.tolist()}"

@@ -57,8 +57,8 @@ from tests.fzn.fzn_test import solve_fzn
 
 class TestSearchAnnotations:
     def test_solve_fzn_seq_search_annotation(self) -> None:
-        # seq_search nests int_search/bool_search calls inside an array: the parser must accept call terms
-        # and the runner must flatten the nested searches into a single decision order.
+        # seq_search nests the searches in an array: the parser accepts calls and the runner flattens them into one
+        # order
         out = solve_fzn(
             "var 0..2: x :: output_var;\nvar bool: b :: output_var;\n"
             "constraint int_le(x, 1);\n"
@@ -102,8 +102,8 @@ class TestSearchAnnotations:
     @pytest.mark.parametrize(
         "selector,solution",
         [
-            # y is in two constraints, x and z in one: occurrence and most_constrained (a tie on the size) branch on y
-            # first; input_order and first_fail branch on x first
+            # y is in two constraints, x and z in one: occurrence and most_constrained branch on y first; input_order
+            # and first_fail on x
             ("occurrence", ("x = 0;", "y = 1;", "z = 0;")),
             ("most_constrained", ("x = 0;", "y = 1;", "z = 0;")),
             ("input_order", ("x = 1;", "y = 0;", "z = 1;")),
@@ -173,8 +173,8 @@ class TestSearchAnnotations:
         assert "without restarts" in caplog.text
 
     def test_free_search_heuristics(self, caplog: pytest.LogCaptureFixture) -> None:
-        # the annotated variables first (y, x), then the rest (z), all with dom/wdeg; the selectors are ignored,
-        # so an unsupported one (afc_size_max) raises no warning
+        # the annotated variables first (y, x), then z, all with dom/wdeg; the selectors are ignored, so afc_size_max
+        # gives no warning
         model = build_model(
             parse(
                 "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
@@ -218,8 +218,7 @@ class TestSearchAnnotations:
         assert warm_start_values(model) == {a: 4, b: 5, d: 1, c: 7}
 
     def test_build_model_search_heuristics_warm_start_on_the_solve_item_keeps_the_search_annotation(self) -> None:
-        # on the solve item, a warm start is a hint: the int_search keeps b with its selectors, and the warm phase takes
-        # only d, which no search annotation lists, before the catch-all (e)
+        # a warm start is a hint: the int_search keeps b, and the warm phase takes only d, before the catch-all (e)
         model = build_model(
             parse(
                 "var 0..3: a;\nvar 0..3: b;\nvar 0..3: c;\nvar 0..3: d;\nvar 0..3: e;\n"
@@ -253,8 +252,8 @@ class TestSearchAnnotations:
         ]
 
     def test_free_search_heuristics_warm_start(self) -> None:
-        # dom/wdeg takes the smallest value, so BacktrackSolver gets a first search that tries the saved values;
-        # LcgSolver tries them through its own value heuristic, so its searches do not change
+        # dom/wdeg takes the smallest value, so BacktrackSolver gets a first search that tries the saved values; the
+        # searches of LcgSolver do not change
         model = build_model(
             parse(
                 "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"
@@ -289,8 +288,8 @@ class TestSearchAnnotations:
 
     @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, True), (True, False)])
     def test_solve_fzn_warm_start_with_a_constant(self, free_search: bool, lcg: bool) -> None:
-        # a literal constant in a warm start adds a variable to the problem: read before the solver, it gets a saved
-        # value too (with -f and LcgSolver, the solver was built first and the saved values were too short)
+        # a constant in a warm start adds a variable, so it must be read before the solver (the saved values were too
+        # short with -f)
         out = io.StringIO()
         run(
             build_model(parse("var 0..9: a :: output_var;\nsolve :: warm_start([a, 7], [4, 7]) satisfy;")),
@@ -364,8 +363,7 @@ class TestSearchAnnotations:
 
     @pytest.mark.parametrize("lcg", [False, True])
     def test_solve_fzn_relax_and_reconstruct(self, lcg: bool, caplog: pytest.LogCaptureFixture) -> None:
-        # the LNS proves the optimum of a small model: a descent with no fixing happens; LcgSolver ignores the
-        # neighborhood, with a warning, and solves the model without it
+        # the LNS proves the optimum of a small model; LcgSolver ignores the neighborhood with a warning
         fzn = "\n".join(
             [
                 *(f"var 1..6: x{i} :: output_var;" for i in range(4)),
@@ -464,8 +462,7 @@ class TestSearchAnnotations:
         assert result[2].dom_heuristic == DOM_HEURISTIC_MIN_VALUE
 
     def test_build_model_search_heuristics_flattens_nested_seq_search(self) -> None:
-        # MiniZinc nests a seq_search when decomposing e.g. set_search; the nested searches must be flattened
-        # in order instead of dropped (which would lose their selectors)
+        # MiniZinc nests a seq_search for set_search: the nested searches must be flattened in order, not dropped
         model = build_model(
             parse(
                 "var 0..3: a;\nvar 0..3: b;\n"

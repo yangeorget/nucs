@@ -96,8 +96,7 @@ def get_complexity_given(n: int, parameters: NDArray) -> int:
     return n
 
 
-# A propagator for the hand-built implication trails: it changes nothing, and its explanation is in its parameters, so
-# that a test sets the explanation of each row and of the failure.
+# A propagator for the hand-built trails: it changes nothing, and its explanation is in its parameters.
 ALG_GIVEN = register_propagator(
     get_triggers_given, get_complexity_given, compute_domains_given, explain_fct=explain_given
 )
@@ -171,9 +170,8 @@ class TestConflictAnalysisCompilation:
 
 class TestConflictAnalysis:
     def test_analyze_conflict_worked_example(self) -> None:
-        # the example of design/proposals/lcg.md 1.11, with the naive explanations: C8 fails with [x >= 2] and [u >= 3],
-        # whose reasons both reduce to [v >= 1], the first UIP; the learned clause [v <= 0] asserts at level 0, past the
-        # decision on y at level 1
+        # the example of design/proposals/lcg.md 1.11, with the naive explanations: the first UIP is [v >= 1], and the
+        # clause [v <= 0] asserts at level 0, past the decision on y at level 1
         problem, (w, v, x, u, y) = worked_example_problem()
         rows = [
             decision(y, DOMAIN_MAX, 4, 1),
@@ -205,8 +203,8 @@ class TestConflictAnalysis:
     @pytest.mark.parametrize(
         "rows, explanations, nogood, expected",
         [
-            # the row of [x0 >= 2] is the first row that makes it true, at level 1, not the last change of x0 at level 2:
-            # the clause keeps [x0 <= 1], and asserts at level 1
+            # the row of [x0 >= 2] is the first row that makes it true (level 1), not the last change of x0 (level 2):
+            # the clause asserts at level 1
             (
                 [decision(0, DOMAIN_MIN, 2, 1), decision(1, DOMAIN_MIN, 1, 2), propagation(0, DOMAIN_MIN, 4, 2, 0, 2)],
                 [[ge(1, 1)]],
@@ -256,8 +254,7 @@ class TestConflictAnalysis:
                 [ge(0, 1)],
                 ([le_clause(0, 0)], 1, 0, 1),
             ),
-            # a level with two decisions, as after a backtrack to it: they have no explanation and both stay, so the
-            # clause does not assert a literal
+            # a level with two decisions, as after a backtrack: both stay, so the clause asserts no literal
             (
                 [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 1)],
                 [],
@@ -278,16 +275,15 @@ class TestConflictAnalysis:
                 [ge(0, 1)],
                 ([], 0, -1, 0),
             ),
-            # the nogood of the failure has [x1 >= 1], which no row made true: the explanation is wrong, there is no
-            # clause, and the result names the failure by the number of rows
+            # the nogood has [x1 >= 1], which no row made true: the explanation is wrong, and the result names the
+            # failure
             (
                 [decision(0, DOMAIN_MIN, 1, 1), decision(2, DOMAIN_MIN, 1, 2)],
                 [],
                 [ge(0, 1), ge(1, 1)],
                 (None, 2, -1, 0),
             ),
-            # the explanation of row 1 has [x1 >= 1], which its own call set: it was not true when the call read the
-            # bounds, and the result names row 1
+            # the explanation of row 1 has [x1 >= 1], which its own call set: the result names row 1
             (
                 [decision(0, DOMAIN_MIN, 1, 1), propagation(1, DOMAIN_MIN, 1, 1, 0, 1)],
                 [[ge(1, 1)]],
@@ -324,8 +320,8 @@ class TestConflictAnalysis:
     @pytest.mark.parametrize(
         "rows, clauses, nogood, failed_clause, expected",
         [
-            # the clause [x0 <= 0] or [x1 <= 0] fails: its nogood is the negation of its literals, [x0 >= 1] and
-            # [x1 >= 1], and the analysis gives the clause again, asserting at level 1
+            # the clause [x0 <= 0] or [x1 <= 0] fails: its nogood is [x0 >= 1] and [x1 >= 1], and the analysis gives the
+            # clause again, asserting at level 1
             (
                 [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2)],
                 [[le_clause(0, 0), le_clause(1, 0)]],
@@ -333,8 +329,8 @@ class TestConflictAnalysis:
                 0,
                 ([le_clause(1, 0), le_clause(0, 0)], 2, 1, 2),
             ),
-            # row 2 is [x2 >= 1], which the clause [x0 <= 0] or [x2 >= 1] set: its explanation is [x0 >= 1], the
-            # negation of the other literal, at level 1; [x1 >= 1] is the UIP, and the clause asserts at level 1
+            # row 2 is [x2 >= 1], set by the clause [x0 <= 0] or [x2 >= 1]: its explanation is [x0 >= 1]; [x1 >= 1] is
+            # the UIP
             (
                 [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2), clause_row(2, DOMAIN_MIN, 1, 2, 0)],
                 [[le_clause(0, 0), ge_clause(2, 1)]],
@@ -342,8 +338,7 @@ class TestConflictAnalysis:
                 -1,
                 ([le_clause(1, 0), le_clause(0, 0)], 2, 1, 2),
             ),
-            # the same, with a third literal [x0 >= 10] that is false at the root: its negation [x0 <= 9] is true at
-            # the root, and the explanation drops it
+            # the same, with a third literal [x0 >= 10] that is false at the root: the explanation drops its negation
             (
                 [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2), clause_row(2, DOMAIN_MIN, 1, 2, 0)],
                 [[le_clause(0, 0), ge_clause(2, 1), ge_clause(0, 10)]],
@@ -369,8 +364,7 @@ class TestConflictAnalysis:
     @pytest.mark.parametrize(
         "rows, explanations, nogood, bumped",
         [
-            # the variables of the final nogood and of the rows that the walk replaced are raised, the others not:
-            # x0 (level 1) and x1 (the UIP), not x2 and x3
+            # the analysis raises the variables of the final nogood and of the replaced rows: x0 and x1, not x2 and x3
             (
                 [decision(0, DOMAIN_MIN, 2, 1), decision(1, DOMAIN_MIN, 1, 2), propagation(0, DOMAIN_MIN, 4, 2, 0, 2)],
                 [[ge(1, 1)]],
@@ -423,18 +417,15 @@ class TestConflictAnalysis:
         assert solver.variable_activity[WEIGHTS_INCREMENT] == pytest.approx(growth)
 
     def test_analyze_conflict_of_the_decisions_bumps_nothing(self) -> None:
-        # the nogood of the decisions blocks a path, after a solution or a dead end: it gives an asserting clause, but
-        # says nothing about the variables, which keep their activities
+        # the nogood of the decisions gives an asserting clause, but the variables keep their activities
         rows = [decision(0, DOMAIN_MIN, 1, 1), decision(1, DOMAIN_MIN, 1, 2)]
         solver, (clause, _, assertion_level, _) = analyze_with_solver(Problem([(0, 9)] * 4), rows, -1, decisions=True)
         assert clause == [le_clause(1, 0), le_clause(0, 0)] and assertion_level == 1
         assert solver.variable_activity.tolist() == [1.0] * 5 + [solver.variable_activity[WEIGHTS_GROWTH]]
 
     def test_run_search_loop_learns_the_clause_of_the_worked_example(self) -> None:
-        # the search of design/proposals/lcg.md 1.11, except that the search splits y until it is fixed: [y <= 4],
-        # [y <= 2], [y <= 1] and [y <= 0] on levels 1 to 4, then [w >= 1] on level 5. The first failure gives [v <= 0],
-        # which asserts at level 0, past the four decisions on y. The third search branches on the other variables, so
-        # that the search can end on a solution.
+        # the search of design/proposals/lcg.md 1.11, but y is split until fixed (levels 1 to 4), then [w >= 1] on level
+        # 5. The first failure gives [v <= 0], which asserts at level 0, past the four decisions on y.
         problem, (w, v, x, u, y) = worked_example_problem()
         searches = [
             Search(decision_variables=[y], dom_heuristic=DOM_HEURISTIC_SPLIT_LOW),
@@ -445,8 +436,7 @@ class TestConflictAnalysis:
         solution = next(solver.solve(), None)
         assert solution is not None
         assert solver.learned_clauses()[0] == ([le_clause(v, 0)], 5, 0, 0)
-        # from step 10, the search jumps back to level 0, past the four decisions on y, and sets v = 0 there: the unit
-        # clause is a row of level 0, and C5 then sets w = 0
+        # the search jumps back to level 0 and sets v = 0 there; C5 then sets w = 0
         level_0 = [row[:2] for row in solver.itrail[: solver.itrail_top[0]].tolist() if row[3] == 0]
         assert list(le_clause(v, 0)) in level_0
         assert solution[v] == solution[w] == 0
@@ -476,8 +466,8 @@ class TestConflictAnalysis:
     def test_learned_clauses_are_valid(
         self, run: Callable[[], tuple[LcgSolver, list[list[int]], list[list[int]], Callable]]
     ) -> None:
-        # step 8 of design/proposals/lcg.md 7.0 and the clause test of 7.2: each clause keeps each solution that the
-        # search has not found yet (an enumeration), or that is better than the best one (an optimization)
+        # each clause keeps each solution that the search has not found yet (an enumeration), or that is better than the
+        # best one (an optimization)
         solver, found, solutions, is_kept = run()
         clauses = solver.learned_clauses()
         assert any(assertion_level >= 0 for _, _, assertion_level, _ in clauses)  # the case must learn clauses

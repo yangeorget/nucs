@@ -92,8 +92,8 @@ class TestRegular(PropagatorTest):
             params = [q_nb, s_nb, q0, *d, *accept]
             solutions = _brute_solutions(doms, q_nb, s_nb, d, q0, accept)
             arr = np.array(list(doms), dtype=np.int32)
-            # sized by the propagator itself, as bc_algorithm does: regular keeps its two reachability
-            # passes and its no-op cache in the block, so an empty one is not a valid input
+            # sized as bc_algorithm does: regular keeps its passes and its cache in the block, so an empty block is not
+            # valid
             trailed_nb, hint_nb = get_state_regular(length, params)
             prop_state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
             status = compute_domains_regular(arr, np.array(params, dtype=np.int32), prop_state)
@@ -140,8 +140,8 @@ class TestRegular(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a cut that the explanation misses; a correct
-        # failure explanation can have 2n rows, thus the test compares the rows with the naive ones, not the count
+        # the naive explanation is sound, so the brute-force test cannot see a missed cut; a correct failure explanation
+        # can have 2n rows, so compare the rows, not the count
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)

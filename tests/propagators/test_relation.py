@@ -104,8 +104,8 @@ class TestRelation(PropagatorTest):
 
     @pytest.mark.parametrize("content", [0, 1_000_000, -1_000_000])
     def test_compute_domains_writes_the_scratch_bounds_before_it_reads_them(self, content: int) -> None:
-        # the hint cells after the live permutation hold the bounds of the valid tuples during a call only: whatever
-        # they hold before the call, the result is the same. A call that read them first would keep 0 as a bound
+        # the hint cells after the permutation hold the bounds of the valid tuples only during a call: their content
+        # before the call must not change the result
         parameters = [0, 7, 1, 4, 2, -7, 3, 3]
         n, tuple_nb = 2, 4
         trailed_nb, hint_nb = get_state_relation(n, parameters)
