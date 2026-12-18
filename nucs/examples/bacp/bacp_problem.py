@@ -75,9 +75,6 @@ class BACPProblem(Problem):
         for a, b in prerequisites:
             self.add_propagator(ALG_LEQ_C, [a - 1, b - 1], [-1])
         # for each period, bound the number of courses
-        #    for j in range(self.n_periods):
-        #       self.add_propagator(ALG_COUNT_GEQ_C, range(self.n_courses), [j, courses_lb])
-        #       self.add_propagator(ALG_COUNT_LEQ_C, range(self.n_courses), [j, courses_ub])
         self.add_propagator(
             ALG_GCC, range(self.n_courses), [0] + [courses_lb] * self.n_periods + [courses_ub] * self.n_periods
         )

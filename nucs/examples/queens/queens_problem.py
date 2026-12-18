@@ -69,5 +69,5 @@ class QueensDualProblem(Problem):
         self.add_propagator(ALG_ALLDIFFERENT, row_variables, range(0, -n, -1))
         self.add_propagator(ALG_INVERSE, list(column_variables) + list(row_variables))
 
-    def solution_as_printable(self, solution: NDArray) -> Any:
-        return [([" "] * i + ["Q"] + [" "] * (self.n - i - 1)) for i in (solution[: self.n])]
+    # the first n variables are the columns, as in QueensProblem
+    solution_as_printable = QueensProblem.solution_as_printable
