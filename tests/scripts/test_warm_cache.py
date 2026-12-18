@@ -59,6 +59,11 @@ COLORING_FZN = "\n".join(
         "solve minimize m;",
     ]
 )
+# the coloring with a Large Neighborhood Search: the restarts after a solution fix a neighborhood (fix_at_root)
+COLORING_LNS_FZN = COLORING_FZN.replace(
+    "solve minimize m;",
+    f"solve :: relax_and_reconstruct([{', '.join(f'c{v}' for v in range(MYCIELSKI_VERTEX_NB))}], 80) minimize m;",
+)
 # a 3 x 3 magic square: a satisfaction with an all_different and linear sums
 MAGIC_SQUARE_FZN = "\n".join(
     [
@@ -79,21 +84,19 @@ class TestWarmCache:
         # or compiles one reaches a function that warm() does not compile, and compiles it in its timed solve on a new
         # cache (27 LcgSolver functions did so when warm() solved only with a BacktrackSolver)
         warm()
+        modes = [(False, False, None), (True, False, None), (False, False, True), (False, True, None)]
+        # only the search of the model with BacktrackSolver uses a neighborhood: -f and --lcg ignore the annotation
+        runs = [(fzn, *mode) for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN) for mode in modes]
+        runs.append((COLORING_LNS_FZN, False, False, None))
         with watch_jit() as activity:
-            for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN):
-                for all_solutions, free_search, lcg in [
-                    (False, False, None),
-                    (True, False, None),
-                    (False, False, True),
-                    (False, True, None),
-                ]:
-                    run(
-                        build_model(parse(fzn)),
-                        io.StringIO(),
-                        all_solutions=all_solutions,
-                        statistics=True,
-                        free_search=free_search,
-                        lcg=lcg,
-                        time_limit_ms=1000,
-                    )
+            for fzn, all_solutions, free_search, lcg in runs:
+                run(
+                    build_model(parse(fzn)),
+                    io.StringIO(),
+                    all_solutions=all_solutions,
+                    statistics=True,
+                    free_search=free_search,
+                    lcg=lcg,
+                    time_limit_ms=1000,
+                )
         assert activity.lock_nb == 0, f"{activity.lock_nb} events of the JIT, {activity.compile_nb} compilations"

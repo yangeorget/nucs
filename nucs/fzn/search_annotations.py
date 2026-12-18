@@ -39,6 +39,7 @@ from nucs.heuristics.heuristics import (
     VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
     VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
 )
+from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.restart_policies import (
     RESTART_CONSTANT,
     RESTART_GEOMETRIC,
@@ -130,6 +131,10 @@ RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
 # LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
 # (design/proposals/lcg.md, 7.0, step 26)
 FREE_SEARCH_LCG = True
+# The annotation of a Large Neighborhood Search (stdlib_ann.mzn): relax_and_reconstruct(x, p). A neighborhood acts at the
+# restarts, so a model that asks for one and gives no restart annotation restarts as the free search does.
+RELAX_AND_RECONSTRUCT = "relax_and_reconstruct"
+RESTART_POLICY_NEIGHBORHOOD = RESTART_POLICY_FREE_SEARCH
 
 
 def search_options(
@@ -139,7 +144,8 @@ def search_options(
     Resolves last-conflict, the restart policy and the solver from the mode and the command line. What the command
     line gives wins. Otherwise the free search takes its defaults, LcgSolver included, and ignores the model's restart
     annotation, as it ignores the rest of its search annotation; the fixed search takes BacktrackSolver, no
-    last-conflict, and follows the restart annotation.
+    last-conflict, and follows the restart annotation; when it has relax_and_reconstruct and no restart annotation, it
+    restarts as the free search does, since a neighborhood acts only at the restarts.
 
     :param model: the built model
     :type model: FznModel
@@ -158,10 +164,62 @@ def search_options(
     if last_conflict is None:
         last_conflict = FREE_SEARCH_LAST_CONFLICT if free_search else False
     if restart is None:
-        restart = RESTART_POLICY_FREE_SEARCH if free_search else restart_policy_of(model)
+        if free_search:
+            restart = RESTART_POLICY_FREE_SEARCH
+        elif has_annotation(model, RELAX_AND_RECONSTRUCT) and not any(
+            annotation.name.startswith("restart_") for annotation in model.solve.annotations
+        ):
+            logger.info(f"{RELAX_AND_RECONSTRUCT} needs restarts: the search uses {RESTART_POLICY_NEIGHBORHOOD}")
+            restart = RESTART_POLICY_NEIGHBORHOOD
+        else:
+            restart = restart_policy_of(model)
     if lcg is None:
         lcg = FREE_SEARCH_LCG if free_search else False
     return last_conflict, restart, lcg
+
+
+def neighborhood_of(model: FznModel, seed: int = 0) -> RandomNeighborhood | None:
+    """
+    Translates the relax_and_reconstruct(x, p) annotation of the solve item into the neighborhood of a Large
+    Neighborhood Search: at each restart after a solution, each variable of x is fixed to its value in the best solution
+    with a probability of p percent.
+
+    :param model: the built model
+    :type model: FznModel
+    :param seed: the seed of the draws of the neighborhoods
+    :type seed: int
+
+    :return: the neighborhood, or None when the model has no such annotation, or one with arguments NuCS cannot use,
+             which is logged as a warning
+    :rtype: Optional[RandomNeighborhood]
+    """
+    for annotation in model.solve.annotations:
+        if annotation.name != RELAX_AND_RECONSTRUCT:
+            continue
+        args = annotation.args
+        if len(args) == 2 and isinstance(args[1], int):
+            try:
+                return RandomNeighborhood(model.var_list_of(args[0]), args[1], seed)
+            except ValueError as e:
+                logger.warning(f"{e}, searching without a neighborhood")
+                return None
+        logger.warning(f"Unsupported annotation {RELAX_AND_RECONSTRUCT}{args}, searching without a neighborhood")
+    return None
+
+
+def has_annotation(model: FznModel, name: str) -> bool:
+    """
+    Tells whether the solve item has an annotation.
+
+    :param model: the built model
+    :type model: FznModel
+    :param name: the name of the annotation
+    :type name: str
+
+    :return: true when the solve item has an annotation with this name
+    :rtype: bool
+    """
+    return any(annotation.name == name for annotation in model.solve.annotations)
 
 
 def search_heuristics(model: FznModel) -> Sequence[Search]:

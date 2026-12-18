@@ -20,7 +20,9 @@ from nucs.fzn.parser import Id, parse
 from nucs.fzn.runner import run
 from nucs.fzn.search_annotations import (
     RESTART_POLICY_FREE_SEARCH,
+    RESTART_POLICY_NEIGHBORHOOD,
     free_search_heuristics,
+    neighborhood_of,
     restart_policy_of,
     search_heuristics,
     search_options,
@@ -326,6 +328,61 @@ class TestSearchAnnotations:
     ) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: restart_luby(7) satisfy;"))
         assert search_options(model, free_search, last_conflict, restart, lcg) == expected
+
+    def test_neighborhood_of(self) -> None:
+        model = build_model(parse("var 0..3: a;\nvar 0..3: b;\nsolve :: relax_and_reconstruct([b, a], 70) minimize a;"))
+        neighborhood = neighborhood_of(model, seed=5)
+        assert neighborhood is not None
+        assert list(neighborhood.variables) == [model.var_index_of(Id("b")), model.var_index_of(Id("a"))]
+        assert (neighborhood.fix_percentage, neighborhood.seed) == (70, 5)
+
+    @pytest.mark.parametrize("annotation", ["", ":: relax_and_reconstruct([a], 150)", ":: relax_and_reconstruct([a])"])
+    def test_neighborhood_of_none(self, annotation: str, caplog: pytest.LogCaptureFixture) -> None:
+        # no annotation, a percentage above 100, a missing percentage: no neighborhood, and a warning for the last two
+        model = build_model(parse(f"var 0..3: a;\nsolve {annotation} minimize a;"))
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            assert neighborhood_of(model) is None
+        assert ("relax_and_reconstruct" in caplog.text or "fix percentage" in caplog.text) == (annotation != "")
+
+    @pytest.mark.parametrize(
+        "annotations,free_search,expected",
+        [
+            # a neighborhood acts only at the restarts: without a restart annotation, the search restarts
+            (":: relax_and_reconstruct([a], 70)", False, RESTART_POLICY_NEIGHBORHOOD),
+            (":: relax_and_reconstruct([a], 70) :: restart_constant(10)", False, RestartPolicy(RESTART_CONSTANT, 10)),
+            # the model asks for no restart: it gets none
+            (":: relax_and_reconstruct([a], 70) :: restart_none", False, RestartPolicy()),
+            ("", False, RestartPolicy()),
+            (":: relax_and_reconstruct([a], 70)", True, RESTART_POLICY_FREE_SEARCH),
+        ],
+    )
+    def test_search_options_restart_of_a_neighborhood(
+        self, annotations: str, free_search: bool, expected: RestartPolicy
+    ) -> None:
+        model = build_model(parse(f"var 0..3: a;\nsolve {annotations} minimize a;"))
+        assert search_options(model, free_search, None, None, None)[1] == expected
+
+    @pytest.mark.parametrize("lcg", [False, True])
+    def test_solve_fzn_relax_and_reconstruct(self, lcg: bool, caplog: pytest.LogCaptureFixture) -> None:
+        # the LNS proves the optimum of a small model: a descent with no fixing happens; LcgSolver ignores the
+        # neighborhood, with a warning, and solves the model without it
+        fzn = "\n".join(
+            [
+                *(f"var 1..6: x{i} :: output_var;" for i in range(4)),
+                "var 0..100: obj :: output_var;",
+                "constraint fzn_all_different_int([x0, x1, x2, x3]);",
+                "constraint int_lin_eq([1, 2, 3, 4, -1], [x0, x1, x2, x3, obj], 0);",
+                (
+                    "solve :: int_search([x0, x1, x2, x3], input_order, indomain_max, complete) "
+                    ":: restart_luby(5) :: relax_and_reconstruct([x0, x1, x2, x3], 50) minimize obj;"
+                ),
+            ]
+        )
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.runner"):
+            out = solve_fzn(fzn, lcg=lcg)
+        assert "obj = 20;" in out  # 4 * 1 + 3 * 2 + 2 * 3 + 1 * 4
+        assert "==========" in out
+        assert ("LcgSolver does not support relax_and_reconstruct" in caplog.text) == lcg
 
     def test_build_model_search_heuristics_dom_w_deg(self, caplog: pytest.LogCaptureFixture) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: int_search([x], dom_w_deg, indomain_min, complete) satisfy;"))

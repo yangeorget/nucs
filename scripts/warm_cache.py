@@ -33,7 +33,7 @@ modes of fzn-nucs, and compare_solvers.py notes each run that adds a file to the
 
 import io
 
-from nucs.constants import DOMAIN_MIN
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.runner import run
@@ -51,6 +51,7 @@ from nucs.propagators.propagators import (
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.backtrack.consistency_algorithms import CONSISTENCY_ALG_FCTS, SIGN_CONSISTENCY_ALG
+from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.solver import OPTIM_RESET
 
 # 9 pigeons in 8 holes: unsatisfiable, and LcgSolver needs about 15,000 conflicts (0.1 s) to prove it, so the
@@ -96,6 +97,12 @@ def warm() -> None:
     next(BacktrackSolver(problem, log_level="ERROR").solve(), None)
     # OPTIM_RESET applies the bound at the root from Python (_tighten_root), as a restart of an optimization does
     BacktrackSolver(problem, log_level="ERROR").find_best(0, DOMAIN_MIN, OPTIM_RESET)
+    # OPTIM_RESET also fixes a neighborhood at the root after each solution (fix_at_root). fzn-nucs does it at the
+    # restarts of relax_and_reconstruct, and a small model does not get to a restart. This solve maximizes x0: when
+    # it minimizes x0, the first solution is optimal, and the bound fails before the solver fixes a neighborhood.
+    BacktrackSolver(problem, neighborhood=RandomNeighborhood(range(4), 50), log_level="ERROR").find_best(
+        0, DOMAIN_MAX, OPTIM_RESET
+    )
     for fzn in (pigeonhole_fzn(PIGEON_NB), OPTIMIZATION_FZN):
         for all_solutions, free_search, lcg in FZN_MODES:
             run(
