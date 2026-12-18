@@ -189,21 +189,19 @@ def _any_split(prefix: NDArray, counts: NDArray, lo: int, hi: int, total: int, w
 @njit(cache=True)
 def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the bin_packing_load constraint: each item i (with non-negative weight w[i]) is placed in bin
-    bin[i], and load[j] equals the sum of the weights of the items placed in bin j.
+    Implements bin_packing_load: item i, of weight w[i] >= 0, is in bin bin[i], and load[j] is the sum of the
+    weights of the items in bin j.
 
-    The first ``bin_nb`` domains are the loads, the remaining ``item_nb`` domains are the bins; parameters[0]
-    is the bin offset (the value of bin[i] denoting the first load) and parameters[1:] are the item weights.
+    The first ``bin_nb`` domains are the loads, the next ``item_nb`` the bins; parameters[0] is the bin offset (the
+    value of bin[i] for the first load), parameters[1:] are the weights.
 
-    Filtering (weights are non-negative, per the MiniZinc contract), in one pass: a later rule can make an earlier
-    rule prune again, thus the propagator is registered as not idempotent:
+    The rules, in one pass (a later rule can make an earlier one prune again, so the propagator is not idempotent):
 
-    - each bin[i] is a bin: between the offset and the offset + bin_nb - 1;
-    - each load[j] is bounded below by its required load (items fixed to j) and above by its possible load;
-    - when the candidate weights are small enough, exact subset-sum reasoning (Shaw's no-sum, but complete)
-      tightens load[j] to a value its candidates can actually reach, prunes a candidate from a bin when the
-      remaining items cannot complete a valid load, and forces a candidate into a bin when nothing else can;
-    - otherwise the cheap O(1) overflow / forced rules are used.
+    - each bin[i] is between the offset and the offset + bin_nb - 1;
+    - each load[j] is at least the weight of the items fixed to j, and at most the weight of the possible items;
+    - when the candidate weights are small, exact subset-sum reasoning (a complete no-sum of Shaw) tightens load[j]
+      to a reachable sum, and removes a candidate from a bin, or forces it in;
+    - else the cheap O(1) rules.
 
     :param domains: the domains of the loads then the bins
     :type domains: NDArray
@@ -757,23 +755,19 @@ def explain_bin_packing_load(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the bin_packing_load constraint by one bin, or by the total weight
-    (design/proposals/lcg.md, 5.3):
+    Explains a literal or a failure of bin_packing_load by one bin, or by the total weight (design/proposals/lcg.md,
+    5.3):
 
-    - a bound of a load, or a failure: one bin that proves it by exact subset-sum reasoning (explain_bin), else the
-      total weight of the items (explain_channeling);
-    - [bin_i >= x]: one bin u >= x that the item must be in, else each bin from the lower bound of the item to x - 1,
-      which the item cannot be in, and the lower bound of the item; [bin_i <= x] is the same on the other side;
-    - each item is in a bin: a literal that only puts an item in the bins needs no reason, and an item with no bin fails
-      by one of its bounds.
+    - a load bound or a failure: one bin that proves it by subset sums (explain_bin), else the total weight
+      (explain_channeling);
+    - [bin_i >= x]: one bin u >= x that the item must be in, else each bin from the lower bound of the item to
+      x - 1, which it cannot be in, and its lower bound; [bin_i <= x] on the other side;
+    - a literal that only puts an item in the bins needs no reason; an item with no bin fails by one of its bounds.
 
-    Each bin proves its part from the bounds that the call read. The propagator also chains the bins in one call: a
-    bin reads the items that an earlier bin fixed. A literal that only this chain gives gets the naive explanation.
-    So does each literal when a weight is negative, which the subset sums do not allow, and when the work is above
-    EXPLAIN_WORK_CAP, as the propagator uses its cheap rules above its own caps. The bounds go first into a table,
-    which keeps for each variable and side the strongest bound that a part needs, thus the explanation has at most
-    2 * n rows. The explanation allocates the table and the subset sums: the signature of the explain functions gives
-    no state.
+    Each bin proves its part from the bounds that the call read. The naive explanation is used for a literal that
+    only the chain of the bins in one call gives, for a negative weight, and above EXPLAIN_WORK_CAP. A table keeps
+    the strongest bound per variable and side, so the explanation has at most 2 * n rows. The table and the subset
+    sums are allocated: an explain function has no state.
 
     :param domains: the bounds that the call read, the loads then the bins
     :type domains: NDArray

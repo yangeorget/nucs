@@ -251,25 +251,18 @@ def update_domains_of_copies(
     propagator_infos: NDArray,
 ) -> tuple[bool, bool, int]:
     """
-    Applies the computed prop_domains of a propagator that has a variable more than once, and schedules the
-    propagators triggered by the changes.
+    Applies prop_domains for a propagator that has a variable more than once, and schedules the triggered propagators.
 
-    The propagator sees each copy of a variable as a variable of its own. It narrows each copy soundly, so the
-    variable is in the intersection of the copies, but it can narrow the copies to different bounds, even to bounds
-    with an empty intersection, and still not fail. update_domains would write the copies one after the other: a later
-    copy would undo the narrowing of an earlier one, and a copy that fixes the variable would hide the later copies.
-    Thus this write-back:
+    The propagator narrows each copy soundly, but can give the copies different bounds, even disjoint ones, and not
+    fail. update_domains would let a later copy undo an earlier one. So this write-back:
 
-    - intersects each copy with the current bounds, which already hold the writes of the earlier copies, and fails when
-      the intersection is empty;
-    - does not skip a fixed variable, because a later copy must still agree with it;
-    - schedules the propagator again when a copy that it wrote is wider than the bounds that the write-back leaves,
-      even when it is idempotent: its next call reads the intersection on all the copies, and at the fixpoint, it has
-      accepted a box in which the copies are equal. When each copy is equal to these bounds, the propagator has
-      already seen them, and an idempotent propagator is not scheduled, as with update_domains.
+    - intersects each copy with the current bounds, and fails on an empty intersection;
+    - does not skip a fixed variable: a later copy must still agree with it;
+    - schedules the propagator again when a copy that it wrote is wider than the final bounds, even when it is
+      idempotent: it did not see these bounds. When each copy equals them, an idempotent propagator is not scheduled.
 
-    The test compares each copy with the final bounds, not with the bounds at its own write: when copy 0 writes min
-    1 and copy 1 then writes min 2, no write is clipped, but the propagator saw min 1 on copy 0.
+    The test uses the final bounds: when copy 0 writes min 1 and copy 1 then min 2, no write is clipped, but the
+    propagator saw min 1 on copy 0.
 
     :param skip_prop_idx: the propagator whose domains these are when it is idempotent, so that its own writes
                           schedule it again only when its copies disagree; -1 when it is not, so that it is

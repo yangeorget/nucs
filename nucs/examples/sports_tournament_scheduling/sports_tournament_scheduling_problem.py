@@ -19,16 +19,13 @@ from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_COUNT_EQ_C, ALG_G
 
 class SportsTournamentSchedulingProblem(Problem):
     """
-    The problem is to schedule a tournament of n teams over n−1 weeks,
-    with each week divided into n/2 periods,
-    and each period divided into two slots.
+    Schedules a tournament of n teams over n - 1 weeks, with n/2 periods per week and two slots per period: the first
+    team of a slot plays at home, the second away.
 
-    The first team in each slot plays at home, whilst the second plays the first team away.
-
-    A tournament must satisfy the following three constraints:
-    - every team plays once a week;
-    - every team plays at most twice in the same period over the tournament;
-    - every team plays every other team.
+    The constraints:
+    - each team plays once a week;
+    - each team plays at most twice in the same period;
+    - each team plays each other team.
 
     CSPLIB problem #26 - https://www.csplib.org/Problems/prob026/
     """

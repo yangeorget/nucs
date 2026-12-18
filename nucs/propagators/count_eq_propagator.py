@@ -330,16 +330,15 @@ def write_count_eq_excluded(domains: NDArray, a: int, needed: int, row: int, out
 @njit(cache=True)
 def explain_count_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of the count_eq constraint, sum_k (x_k == a) = c (design/proposals/lcg.md, 5.3),
-    with the x_k that are fixed to a and the x_k that exclude a, in the bounds that the call read:
+    Explains a literal or a failure of count_eq, sum_k (x_k == a) = c (design/proposals/lcg.md, 5.3), with the x_k
+    fixed to a and the x_k that exclude a, in the bounds that the call read:
 
     - [c >= v]: v x_k fixed to a; [c <= v]: n - v x_k that exclude a;
     - a failure: [c <= m] and m + 1 x_k fixed to a, or [c >= m] and n - m + 1 x_k that exclude a;
     - x_i off a ([x_i >= a + 1] or [x_i <= a - 1]): [c <= m], m other x_k fixed to a, and the bound of x_i at a;
     - x_i on a ([x_i >= v] with v <= a, or [x_i <= v] with v >= a): [c >= m] and n - m other x_k that exclude a.
 
-    Each rule of the propagator reads the bounds of the start of the call, thus no rule chains with another. A
-    literal that no rule gives falls back to the naive explanation.
+    The rules read the bounds at the start of the call, so they do not chain. Else the explanation is the naive one.
 
     :param domains: the bounds that the call read, the x_k then the counter c
     :type domains: NDArray

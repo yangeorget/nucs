@@ -106,32 +106,22 @@ def lcg_algorithm(
     clause_head: NDArray,
 ) -> int:
     """
-    Propagates as bc_algorithm does, propagates the learned clauses, and records each bound change on the implication
-    trail: the propagation loop of LcgSolver.
+    The propagation loop of LcgSolver: propagates as bc_algorithm, propagates the learned clauses, and records each
+    bound change on the implication trail.
 
-    It is a copy of bc_algorithm with five changes (design/proposals/lcg.md, 4.1):
+    A copy of bc_algorithm with these changes (design/proposals/lcg.md, 4.1):
 
-    - before it pops a propagator, it propagates the learned clauses on the bounds that changed since the last time
-      (propagate_clauses): the clauses are cheap and often fail early, so they come first;
+    - before each pop, it propagates the learned clauses on the changed bounds: they are cheap and fail early;
+    - before each call, it keeps the trail size as the REASON_POS of the call;
+    - in the write-back, each moved bound adds a REASON_PROPAGATOR row;
+    - a failed propagator or clause writes the conflict, with the trail size when the bounds were read;
+    - a propagator with copies (INFO_COPIES) gets update_domains_of_copies_with_reasons.
 
-    - before the call of a propagator, it keeps the number of rows of the implication trail as the REASON_POS of
-      the call;
-    - in the write-back, each moved bound adds a row with REASON_PROPAGATOR, the propagator and this REASON_POS;
-    - when a propagator or a clause fails, it writes the conflict for the analysis: the propagator or the clause, and
-      the number of rows of the implication trail when the propagator read the bounds. The failure is explained with
-      the bounds at that position: a write-back of copies can fail after it wrote rows (see
-      update_domains_of_copies_with_reasons);
-    - a propagator that has a variable more than once (INFO_COPIES) gets update_domains_of_copies_with_reasons, as
-      bc_algorithm gives it update_domains_of_copies.
+    Without learned clauses, the search and the counters are those of bc_algorithm, so it counts in ALG_BC_NB.
 
-    Without learned clauses, the search is the same as with bc_algorithm, and so are the counters: it counts its calls
-    in ALG_BC_NB for this reason.
-
-    Each propagator call adds at most two rows for each of its variables, and each clause adds one row. Before each
-    row of a clause and before it pops a propagator, the loop makes sure that these rows fit, and that the rows of the
-    next step of the search fit too (ITRAIL_STEP_ROW_NB). When they do not, it returns PROBLEM_ITRAIL_FULL: the solver
-    grows the implication trail, and the next call
-    continues the propagation. The two calls count as one in ALG_BC_NB.
+    Before each clause row and each pop, the loop makes sure that the rows of the call and of the next step
+    (ITRAIL_STEP_ROW_NB) fit; else it returns PROBLEM_ITRAIL_FULL, the solver grows the trail, and the next call
+    continues (the two calls count as one).
 
     :param statistics: a Numpy array of statistics
     :type statistics: NDArray

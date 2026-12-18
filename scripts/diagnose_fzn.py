@@ -11,24 +11,23 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Diagnoses why a MiniZinc/FlatZinc problem is slow through the NuCS FlatZinc adapter.
+Diagnoses why a MiniZinc or FlatZinc problem is slow with the NuCS FlatZinc adapter.
 
-It separates the three cost centers of the MiniZinc -> FlatZinc -> NuCS pipeline:
-  1. MZN -> FZN flattening time (the ``minizinc`` binary),
-  2. the FlatZinc model MiniZinc emitted (which globals stayed native vs were decomposed into primitives),
-  3. the NuCS model built from it (variables, propagator mix) and -- optionally -- the search effort.
+It separates the three costs of the MiniZinc -> FlatZinc -> NuCS pipeline:
+1. the flattening time (the ``minizinc`` binary),
+2. the FlatZinc model (which globals stayed native, which became primitives),
+3. the NuCS model (variables, propagators) and, as an option, the search effort.
 
-The decisive signal is the propagator mix: a model dominated by ``linear_neq_c`` / ``*_reif`` / ``*_element``
-where the source model used ``all_different`` / ``cumulative`` / ``table`` means a strong global was
-decomposed into weak primitives, which is what makes the search explode.
+The key signal is the propagator mix: many ``linear_neq_c``, ``*_reif`` or ``*_element`` where the model used
+``all_different``, ``cumulative`` or ``table`` means that a strong global became weak primitives.
 
 Usage::
 
-    python scripts/diagnose_fzn.py model.mzn [data.dzn ...]   # flattens then analyzes
-    python scripts/diagnose_fzn.py model.fzn                  # analyzes an existing FlatZinc
-    python scripts/diagnose_fzn.py model.mzn data.dzn --solve --time-limit 30
+python scripts/diagnose_fzn.py model.mzn [data.dzn ...]   # flattens then analyzes
+python scripts/diagnose_fzn.py model.fzn                  # analyzes an existing FlatZinc
+python scripts/diagnose_fzn.py model.mzn data.dzn --solve --time-limit 30
 
-Run with the NuCS environment (so ``minizinc --solver nucs`` resolves and ``import nucs`` works).
+Run it in the NuCS environment (``minizinc --solver nucs`` and ``import nucs`` must work).
 """
 
 import argparse

@@ -89,22 +89,21 @@ def get_triggers_circuit_chains(n: int, variable: int, parameters: NDArray) -> i
 @njit(cache=True)
 def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Enforces that the successors form a single circuit, in O(n), from what the fixed successors rule out.
+    Enforces that the successors form one circuit, in O(n), from what the fixed successors rule out.
 
-    The i-th variable is the successor of node i and takes the label ``offset + j`` of a node j. A successor bound is
-    moved past a label that cannot follow node i:
+    Variable i is the successor of node i, and takes the label ``offset + j`` of node j. A successor bound moves
+    past a label that cannot follow node i:
 
-    - i itself, a self-loop being a sub-cycle;
+    - i itself: a self-loop is a sub-cycle;
     - a node whose predecessor is fixed to another node;
-    - when i ends a fixed chain spanning fewer than all the nodes, the chain's start, which would close it.
+    - when i ends a fixed chain of fewer than all the nodes, the start of the chain.
 
-    A fixed cycle over fewer than all the nodes fails the propagator. Only a newly fixed successor changes what the
-    rules rule out, so they are repeated until a pass fixes none, which makes the propagator idempotent.
+    A fixed cycle of fewer than all the nodes fails. The rules run again until a pass fixes no successor, so the
+    propagator is idempotent.
 
-    It wakes on any bound change, not only on a fixed successor: a chain's start or a node with
-    a fixed predecessor can become a bound without anything being fixed. Bounding each node's position on the tour
-    by its distance from node 0, as MiniZinc's order-variable decomposition does, was measured to prune beyond these
-    rules in at most 0.5% of calls on real inputs, for several times the cost, and is not done.
+    It wakes on each bound change: a chain start or a node with a fixed predecessor can become a bound with no new
+    fixed successor. The position reasoning of the MiniZinc decomposition pruned more in at most 0.5% of the calls,
+    for several times the cost, so it is not done.
 
     :param domains: the domains of the successors
     :type domains: NDArray
@@ -247,24 +246,21 @@ def explain_circuit_chains(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the circuit constraint (design/proposals/lcg.md, 5.3) by the rules of the
-    propagator on the bounds that the call read, else by deletion.
+    Explains a literal or a failure of circuit (design/proposals/lcg.md, 5.3) by the rules of the propagator on the
+    bounds that the call read, else by deletion.
 
-    A label j is not a possible successor of node i for one of these reasons:
+    Label j cannot be the successor of node i because:
 
-    - it is not a label of a node, or j is i: the constraint alone gives this, with no literal;
+    - j is not a node label, or j is i: the constraint gives it, with no literal;
     - the predecessor of j is fixed to another node k: the two literals that fix k;
-    - i is the end of a fixed chain that starts at j and does not span each node: the literals that fix the chain.
+    - i ends a fixed chain that starts at j and does not have all the nodes: the literals of the chain.
 
-    [x_i >= v] is explained by [x_i >= lo], where lo is the lower bound that the call read, and by the reason of each
-    label in [lo, v - 1]; [x_i <= v] is the same on the other side. A failure is explained by a node fixed to itself,
-    by two nodes fixed to the same successor, by a fixed cycle that does not span each node, or by a node whose
-    labels have no possible successor.
+    [x_i >= v] is [x_i >= lo], with lo the lower bound that the call read, and the reason of each label in
+    [lo, v - 1]; [x_i <= v] on the other side. A failure is a self-loop, two nodes with the same successor, a short
+    fixed cycle, or a node with no possible successor.
 
-    The propagator loops in one call until a pass fixes no new successor. A literal or a failure that a later pass
-    gives can depend on a successor that the call fixed, which the bounds that the call read do not show. Such a
-    literal or failure is explained by deletion (_explain_circuit_chains_by_deletion). The explanation allocates its
-    scratch: the signature of the explain functions gives no state.
+    A literal or failure of a later pass of the call can depend on a successor that the call fixed: it is explained
+    by deletion (_explain_circuit_chains_by_deletion). The scratch is allocated: an explain function has no state.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

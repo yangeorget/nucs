@@ -11,23 +11,20 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Run all NuCS examples and produce an aggregated performance report.
+Runs all the NuCS examples and gives one performance report.
 
 Usage:
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --json logs/run.json
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --only queens_10 --only golomb_10
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --warm-up --only queens_12
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --json logs/run.json
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --only queens_10 --only golomb_10
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --warm-up --only queens_12
 
-The time is that of the search only. In a new process, the first solve also loads the search loop from the Numba
-cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT (see
-jit_activity.py). With --warm-up, each model is solved once before the timed solve, in the same process, so that the
-time has no JIT work; ab_benchmark.py always uses it.
+The time is that of the search. In a new process, the first solve also loads the search loop from the Numba cache
+(some ms), or compiles it with a cold cache (seconds): the report marks such a time with JIT (see jit_activity.py).
+With --warm-up, each model is solved once before the timed solve, so the time has no JIT work.
 
-Each model runs in its own child process. That is what makes the peak-RSS column meaningful: the OS
-high-water mark is monotone within a process, so measuring it per model requires a fresh one. It also
-keeps a model that dies from taking the rest of the run with it. --in-process skips the isolation (and
-the RSS column) when only the timings are wanted.
+Each model runs in its own child process: the peak RSS is monotone in a process, so it needs a new one per model,
+and a model that dies does not stop the run. --in-process skips this (and the RSS column).
 """
 
 import argparse

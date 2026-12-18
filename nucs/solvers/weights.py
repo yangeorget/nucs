@@ -11,24 +11,20 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The propagator weights: how often each propagator failed, which the dom/wdeg variable heuristic reads. The variable
-activities of LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and the same functions.
+The propagator weights: how often each propagator failed, for the dom/wdeg heuristic. The variable activities of
+LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and functions.
 
-One float64 array holds a weight per propagator, then the increment that the next failure adds, then the factor by
-which each failure multiplies that increment:
+One float64 array: a weight per propagator, the increment of the next failure, and the growth of the increment:
 
-    [ weight of propagator 0 | ... | weight of propagator P - 1 | increment | growth ]
+[ weight of propagator 0 | ... | weight of propagator P - 1 | increment | growth ]
 
-A failure adds the increment to one weight, then grows the increment (weights_bump). A conflict of LcgSolver adds the
-increment to the activity of each variable of its analysis (weights_add), then grows the increment once
-(weights_grow).
+A failure adds the increment to one weight, then grows it (weights_bump). A conflict of LcgSolver adds it to each
+variable of its analysis (weights_add), then grows it once (weights_grow).
 
-The weights are global and monotone. Nothing trails them, and neither a backtrack nor a restart resets them: what the
-search learns about the constraints stays valid in every part of the tree (Choco and Gecode do the same).
+The weights are global and monotone: no trail, no reset at a backtrack or a restart (as in Choco and Gecode).
 
-A growth above 1 gives the decay of Gecode's AFC without a pass over all the weights at each failure: to make the old
-failures count less is the same as to make the new ones count more. When the increment gets too large, all the
-cells are divided by the same factor, which keeps every ratio.
+A growth above 1 gives the AFC decay of Gecode with no pass over the weights: old failures count less when new
+ones count more. When the increment is too large, all the cells are divided by the same factor.
 """
 
 import numpy as np

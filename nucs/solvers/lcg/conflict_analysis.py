@@ -11,34 +11,26 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The conflict analysis of lazy clause generation: the first unique implication point (design/proposals/lcg.md, 1.6 and
-4.5).
+The conflict analysis of lazy clause generation: the first unique implication point (design/proposals/lcg.md, 1.6
+and 4.5).
 
-The analysis starts from the nogood of a failure: the literals that the failed propagator explains. It marks them,
-then walks the implication trail down. When the walk meets the row of a marked literal of the level of the conflict,
-it replaces the literal with its explanation. It stops when one literal of that level is left: the first UIP. The
-learned clause is the negation of the marked literals, with the negation of the UIP first: the asserting literal.
+The analysis marks the literals of the nogood of the failure, then walks the implication trail down, and replaces
+each marked literal of the conflict level with its explanation. It stops when one literal of that level is left:
+the first UIP. The learned clause is the negation of the marked literals, with the asserting literal first.
 
-Three points are specific to bound literals and to NuCS:
+For bound literals:
 
-- the row of a literal is the first row of the chain of its bound that makes it true, not the last change of the
-  bound: [x >= 3] became true at the first row with a value of at least 3 (first_row);
-- the literals on one bound merge into the strongest one: [x >= 2] and [x >= 3] together are [x >= 3]
-  (mark_literal);
-- a conflict can have no literal of the current level, for example when the objective bound fails at a lower level.
-  The level of the conflict is then the highest level of the literals of the nogood.
+- the row of a literal is the first row of its chain that makes it true, not the last change (first_row);
+- the literals on one bound merge into the strongest one (mark_literal);
+- a conflict can have no literal of the current level (an objective bound that fails lower): the conflict level is
+  then the highest level of the nogood.
 
-The nogood of a failed clause, and the explanation of a row that a clause set (REASON_CLAUSE), are the negations of
-the other literals of the clause: they need no explain function (explain_clause_and_mark).
+The nogood of a failed clause, and the explanation of a REASON_CLAUSE row, are the negations of the other literals
+of the clause (explain_clause_and_mark). The marks are flat arrays (marks, and the stack marked), and the walk
+follows the trail, so there is no recursion.
 
-The marks are flat arrays: for each bound, the row and the value of its marked literal (marks), and a stack of the
-marked bounds (marked), which the analysis reads at the end and then clears. The walk follows the order of the
-implication trail, so the analysis needs no recursion.
-
-The levels are the choice points of the rows, and each level has one decision: from step 10 of
-design/proposals/lcg.md 7.0, the search backjumps and parks no alternative, so the walk always ends at a UIP. A level
-with two decisions (a hand-built trail, or the classical backtrack of steps 8 and 9) has no UIP: a decision has no
-explanation, so the analysis keeps it, and the clause is valid but asserts no literal.
+Each level has one decision, so the walk always ends at a UIP. A level with two decisions (a hand-built trail) has
+no UIP: the decisions stay, and the clause is valid but asserts no literal.
 """
 
 import numpy as np

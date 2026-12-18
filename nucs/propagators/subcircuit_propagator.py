@@ -84,24 +84,20 @@ def get_triggers_subcircuit(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Enforces that the successor array forms a sub-circuit, in O(n), from what the fixed successors rule out: the
-    nodes i with x_i != i form a single circuit while the remaining nodes are self-loops (x_i = i, excluded). The
-    empty sub-circuit (all self-loops) is allowed. It is meant to run alongside an alldifferent on the same
-    variables.
+    Enforces that the successors form a sub-circuit, in O(n), from what the fixed successors rule out: the nodes with
+    x_i != i form one circuit, and the others are self-loops. All self-loops is allowed. Post it with an
+    alldifferent on the same variables.
 
-    The i-th variable is the successor of node i and takes the label ``offset + j`` of a node j: the successors are
-    0-based by default and the offset makes any other contiguous node numbering (a 1-based MiniZinc array, say)
-    usable without shifting every variable into an auxiliary one. A node is committed when it cannot be a
-    self-loop: its own label is out of its domain, or another node is fixed to it. A successor bound is moved past
-    a label that cannot follow node i:
+    Variable i is the successor of node i, and takes the label ``offset + j`` of node j; the offset allows any
+    contiguous numbering with no auxiliary variable. A node is committed when it cannot be a self-loop: its label is
+    out of its domain, or another node is fixed to it. A successor bound moves past a label that cannot follow i:
 
-    - a node whose predecessor is fixed to another node, or to itself as a self-loop, which also takes i's own
-      label from a committed i;
-    - when i ends a fixed chain and a committed node lies outside it, the chain's start, which would close it.
+    - a node whose predecessor is fixed to another node, or to itself (this also removes the label of a committed
+      i);
+    - when i ends a fixed chain and a committed node is outside it, the start of the chain.
 
-    A fixed cycle fixes every other node to a self-loop, and fails the propagator if one of them is committed. Only
-    a newly fixed successor or a newly committed node changes what the rules rule out, so they are repeated until
-    a pass makes neither, which makes the propagator idempotent.
+    A fixed cycle fixes the other nodes to self-loops, and fails if one of them is committed. The rules run again
+    until a pass fixes or commits nothing, so the propagator is idempotent.
 
     :param domains: the domains of the successors
     :type domains: NDArray

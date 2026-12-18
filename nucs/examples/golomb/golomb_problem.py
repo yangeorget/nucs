@@ -30,12 +30,10 @@ GOLOMB_LENGTHS = np.array([0, 0, 1, 3, 6, 11, 17, 25, 34, 44, 55, 72, 85, 106, 1
 
 class GolombProblem(Problem):
     """
-    This is the famous Golomb ruler problem.
-
-    It consists in finding n integers mark_i such that:
+    The Golomb ruler problem: find n integers mark_i such that:
     - mark_0 = 0,
     - mark_0 <...< mark_n-1,
-    - for all i < j, mark_j - mark_i are different,
+    - for all i < j, the mark_j - mark_i are different,
     - mark_n-1 is minimal.
 
     CSPLIB problem #6 - https://www.csplib.org/Problems/prob006/

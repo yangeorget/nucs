@@ -73,10 +73,10 @@ class LatinSquareProblem(Problem):
 
 class LatinSquareRCProblem(LatinSquareProblem):
     """
-    A full model for latin squares with 3 kinds of variables:
-    - n*n variables for the values (aka colors), these variables are indexed by rows then columns
-    - n*n variables for the rows, these variables are indexed by colors then columns
-    - n*n variables for the columns, these variables are indexed by rows then colors
+    A full model for latin squares, with three kinds of variables:
+    - n*n values (colors), indexed by rows then columns
+    - n*n rows, indexed by colors then columns
+    - n*n columns, indexed by rows then colors
     """
 
     def __init__(self, n: int):

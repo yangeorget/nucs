@@ -326,18 +326,18 @@ def explain_arg_extremum(
     domains: NDArray, parameters: NDArray, is_max: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of arg_max, or of arg_min through the negation of all the values, from the
-    bounds that the call read (design/proposals/lcg.md, 5.3). A position i is not a candidate because
-    [x_first >= t] and [x_i <= t - 1], or [x_i <= t] when first comes before i, with the smallest t that excludes all
-    the positions to explain:
+    Explains a literal or a failure of arg_max, or of arg_min through the negation of the values, from the bounds
+    that the call read (design/proposals/lcg.md, 5.3). Position i is not a candidate because [x_first >= t] and
+    [x_i <= t - 1] (or [x_i <= t] when first comes before i), with the smallest t that excludes all the positions:
 
     - [index >= v] or [index <= v]: the bound of the index that the call read, and the positions between it and v;
-    - [x_j <= w], for an x_j out of the candidates lo to hi: the candidates, and [x_i <= w], or [x_i <= w + 1] when j
-      comes before i, for each candidate i;
-    - [x_i >= w], for a fixed index i: the index, and [x_first >= w], or [x_first >= w - 1] when first comes before i;
-    - a failure, which is always a box with no candidate: the bounds of the index, and all the positions between them.
+    - [x_j <= w], for an x_j outside the candidates lo to hi: the candidates, and [x_i <= w] (or [x_i <= w + 1] when
+      j comes before i) for each candidate i;
+    - [x_i >= w], for a fixed index i: the index, and [x_first >= w] (or [x_first >= w - 1] when first comes
+      before i);
+    - a failure (a box with no candidate): the bounds of the index, and all the positions between them.
 
-    When the bounds do not give the literal by these rules, the explanation falls back to the naive one.
+    Else the explanation is the naive one.
 
     :param domains: the bounds that the call read: the x_i, then the index
     :type domains: NDArray

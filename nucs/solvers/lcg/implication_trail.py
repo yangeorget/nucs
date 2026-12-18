@@ -312,17 +312,17 @@ def itrail_check(
     choicepoint: int,
 ) -> int:
     """
-    Replays the implication trail from the root, and checks it against state: the debug check of step 5 of
+    Replays the implication trail from the root and checks it against the state: the debug check of step 5 of
     design/proposals/lcg.md 7.0.
 
-    The checks are:
+    The checks:
 
-    - each row makes its bound strictly tighter than the replay so far, and its PREV is the last row of its bound;
-    - its jump and its span follow the rule of jump_after;
+    - each row makes its bound strictly tighter, and its PREV is the last row of its bound;
+    - its jump and its span follow jump_after;
     - the choice points of the rows do not decrease and are at most the current one, and each row is between the
-      first row of its choice point (itrail_start) and the mark of its choice point, when that one has branched;
-    - the REASON_POS of a propagator row is a row of the same choice point, and not after the row;
-    - at the end, the replay gives the bounds of state, and the chains end at the rows of itrail_last.
+      first row (itrail_start) and the mark of its choice point;
+    - the REASON_POS of a propagator row is a row of the same choice point, not after the row;
+    - at the end, the replay gives the bounds of the state, and the chains end at the rows of itrail_last.
 
     :param state: all the backtrackable state
     :type state: NDArray

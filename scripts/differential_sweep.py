@@ -14,25 +14,21 @@
 Runs the differential test of tests/fzn/test_differential.py on many seeds, in parallel.
 
 Usage:
-    python scripts/differential_sweep.py --seeds 0:5000
-    python scripts/differential_sweep.py --seeds 0:2000 --offset-index-sets --jobs 8
+python scripts/differential_sweep.py --seeds 0:5000
+python scripts/differential_sweep.py --seeds 0:2000 --offset-index-sets --jobs 8
 
-For each seed, the test makes a small random MiniZinc model, solves it with Gecode and Chuffed, and with NuCS with and
-without lazy clause generation, and checks that all the answers are equal. The suite runs 40 seeds of the first kind and
-20 of the second; with 8 processes, a sweep of 2,000 seeds takes 4 to 6 minutes.
+For each seed, the test solves a small random MiniZinc model with Gecode, Chuffed and NuCS (with and without lazy
+clause generation), and checks that the answers are equal. With 8 processes, 2,000 seeds take 4 to 6 minutes.
 
-Each seed gets one outcome:
+The outcome of a seed:
 
-- passed: NuCS agrees with the references.
-- skipped: the references do not give an answer to trust (they disagree, or only Chuffed accepts the model).
-- failed: NuCS does not agree. The report gives the model: to reproduce it, call
-  assert_agrees_with_the_references(seed, ...) or solve the model with minizinc.
-- error: the run stopped with an exception: a reference solver stopped with an error or did not complete its search
-  (ReferenceSolverError), a timeout, or an exception of NuCS, for example FznUnsupportedError. Read the message: only
-  ReferenceSolverError and a timeout come from outside NuCS.
+- passed: NuCS agrees with the references;
+- skipped: the references give no answer to trust (they disagree, or only Chuffed accepts the model);
+- failed: NuCS does not agree; reproduce it with assert_agrees_with_the_references(seed, ...) or minizinc;
+- error: an exception; only ReferenceSolverError and a timeout come from outside NuCS.
 
-Set MZN_SOLVER_PATH when minizinc does not list Chuffed, for example to the solvers of the MiniZinc IDE bundle. Do not
-change the sources of NuCS during a sweep: each process imports them when it starts.
+Set MZN_SOLVER_PATH when minizinc does not list Chuffed (for example to the MiniZinc IDE solvers). Do not change
+the sources of NuCS during a sweep: each process imports them when it starts.
 """
 
 import argparse

@@ -158,23 +158,17 @@ class Problem:
 
     def init_propagator_infos(self) -> None:
         """
-        Initializes propagator_infos, one row of INFO_WIDTH uint8 cells for each propagator.
+        Initializes propagator_infos, one row of INFO_WIDTH uint8 cells per propagator.
 
-        - INFO_ALGORITHM holds the ALG_* id of the propagator.
-        - INFO_PRIORITY holds the bucket of the propagator in the propagation queue, which is a bucketed (priority)
-          queue: compute_priority gives the bucket from the complexity of the propagator, clamped to
-          [0, BUCKET_NB - 1]. A propagator with a higher complexity goes in a higher bucket, and runs after the
-          cheaper ones at the fixpoint computation.
-        - INFO_COPIES holds 1 for a propagator that has a variable more than once, for example count_eq in
-          magic_sequence, with x[i] in its list and as its count. The propagator sees each copy as a variable of its
-          own, so it can narrow the copies to different bounds, even to bounds with an empty intersection, and still
-          not fail. bc_algorithm and lcg_algorithm read this cell, and give such a propagator a write-back that
-          intersects the copies (update_domains_of_copies, and update_domains_of_copies_with_reasons for
-          lcg_algorithm).
+        - INFO_ALGORITHM: the ALG_* id of the propagator.
+        - INFO_PRIORITY: the bucket of the propagator in the queue (compute_priority, from its complexity): a costlier
+          propagator runs after the cheaper ones.
+        - INFO_COPIES: 1 when the propagator has a variable more than once (count_eq in magic_sequence). It can narrow
+          the copies to different bounds and not fail, so the consistency algorithm gives it a write-back that
+          intersects the copies (update_domains_of_copies).
 
-        These three values are in one array because the consistency algorithm (bc_algorithm or lcg_algorithm) reads
-        all of them, for the same propagator, on each call. They are not columns of offsets, because they are not offsets, and because offsets has a closing row
-        that has no propagator.
+        One array, because the consistency algorithm reads the three cells at each call. Not columns of offsets: they
+        are not offsets, and offsets has a closing row with no propagator.
         """
         logger.debug("Initializing propagator infos")
         self.propagator_infos = np.zeros((self.propagator_nb, INFO_WIDTH), dtype=np.uint8)

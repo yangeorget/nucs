@@ -985,18 +985,16 @@ def explain_disjunctive(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the disjunctive constraint (design/proposals/lcg.md, 5.3) by the rules of the
-    unary resource on the bounds that the call read, else by deletion:
+    Explains a literal or a failure of disjunctive (design/proposals/lcg.md, 5.3) by the unary resource rules on the
+    bounds that the call read, else by deletion:
 
     - a failure: an overload, a window [a, b] whose tasks need more than b - a;
-    - [s_i >= v]: the edge finding, the detectable precedences or the not-first with the fewest tasks that gives it;
-      [s_i <= v] is the same on the mirrored box, where the start time of k is -s_k - p_k.
+    - [s_i >= v]: the edge finding, the detectable precedences or the not-first with the fewest tasks;
+      [s_i <= v] on the mirrored box, where the start of k is -s_k - p_k.
 
-    The propagator chains its rules in one call, each on the bounds that the rules before it wrote. A literal or a
-    failure that only this chain gives is explained by deletion (explain_disjunctive_by_deletion), which calls the
-    propagator 2n times. The rules cost O(n^3): above EXPLAIN_TASK_CAP tasks, the explanation is the naive one. The
-    explanation allocates the oriented bounds and the order of the tasks: the signature of the explain functions gives
-    no state.
+    A literal or failure that only the chain of the rules in one call gives is explained by deletion
+    (explain_disjunctive_by_deletion, 2n propagator calls). The rules cost O(n^3): above EXPLAIN_TASK_CAP tasks, the
+    explanation is the naive one. The oriented bounds are allocated: an explain function has no state.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

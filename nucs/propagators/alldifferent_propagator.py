@@ -540,22 +540,18 @@ def explain_alldifferent(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the alldifferent constraint on the shifted values s_y = y + o_y
-    (design/proposals/lcg.md, 5.3), with one interval [a, b] of values and the bounds that the call read:
+    Explains a literal or a failure of alldifferent on the shifted values s_y = y + o_y (design/proposals/lcg.md,
+    5.3), with one interval [a, b] and the bounds that the call read:
 
-    - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, which b - a + 1 other variables fill; the
-      explanation is [x >= a], and [y >= a] and [y <= b] for these variables; the smallest b is first, then the
-      largest a;
-    - [x <= v]: the same rule on the negated values;
+    - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, filled by b - a + 1 other variables:
+      [x >= a], and [y >= a] and [y <= b] for these variables; the smallest b first, then the largest a;
+    - [x <= v]: the same on the negated values;
     - a failure: an interval [a, b] with more than b - a + 1 variables inside, and the bounds of b - a + 2 of them.
 
-    The two passes of the propagator read only the bounds of the start of the call, and each bound that they write
-    comes from a Hall interval, or from adjacent Hall intervals, whose union is a Hall interval. Thus the interval
-    exists for each literal that the call wrote. When none is found, the explanation falls back to the naive one.
+    Each bound that the propagator writes comes from a Hall interval (or a union of adjacent ones), from the bounds
+    at the start of the call, so the interval exists; when none is found, the explanation is the naive one.
 
-    An interval of the other variables has at most n - 1 values. Thus a literal tries at most n values of b, and a
-    failure at most n upper bounds, each with an O(n) count: O(n * n), against O(n log n) for the propagator. The
-    counts use the first column of out, which has 2 * n rows, before the explanation is written: no allocation.
+    O(n * n), against O(n log n) for the propagator. The counts use the first column of out: no allocation.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

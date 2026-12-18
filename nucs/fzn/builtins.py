@@ -721,8 +721,8 @@ def _int_abs(model: "FznModel", args: list[Term]) -> None:
 
 def _int_times(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``int_times(x, y, z)`` as x * y = z: the constant-factor propagator when x or y is a constant, else the var
-    * var propagator.
+    Handles ``int_times(x, y, z)`` as x * y = z: the constant-factor propagator when x or y is a constant, else the
+    general propagator.
     """
     if _is_const(model, args[1]):
         model.problem.add_propagator(

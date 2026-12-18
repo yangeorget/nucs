@@ -25,14 +25,14 @@ STORAGE_OFFSET = BUCKET_NB << 1
 @njit(cache=True)
 def buckets_create(capacity: int) -> NDArray:
     """
-    Creates a bucketed FIFO queue with set semantics over integers in [0, capacity).
+    Creates a bucketed FIFO queue with set semantics over the integers in [0, capacity).
 
-    Layout (single int32 array):
-      [0 : BUCKET_NB]                                              head per bucket (-1 = empty)
-      [BUCKET_NB : STORAGE_OFFSET]                                 tail per bucket (-1 = empty)
-      [STORAGE_OFFSET : STORAGE_OFFSET + capacity]                 next-pointer per element (-1 = tail)
-      [STORAGE_OFFSET + capacity : STORAGE_OFFSET + 2*capacity]    membership flag per element (0/1)
-      [-1]                                                         cached min bucket index
+    Layout (one int32 array):
+    [0 : BUCKET_NB]                                              head per bucket (-1 = empty)
+    [BUCKET_NB : STORAGE_OFFSET]                                 tail per bucket (-1 = empty)
+    [STORAGE_OFFSET : STORAGE_OFFSET + capacity]                 next-pointer per element (-1 = tail)
+    [STORAGE_OFFSET + capacity : STORAGE_OFFSET + 2*capacity]    membership flag per element (0/1)
+    [-1]                                                         cached min bucket index
     """
     return np.empty(STORAGE_OFFSET + 2 * capacity + 1, dtype=np.int32)
 

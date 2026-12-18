@@ -11,34 +11,29 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Run the FlatZinc benchmark models and report, per model, which propagators they actually exercise.
+Runs the FlatZinc benchmark models, and reports which propagators each model calls.
 
 Usage:
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --warm-up --only gcc_roster
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --warm-up --only gcc_roster
 
-The models in ``datasets/fzn`` exist to cover what the Python examples in ``nucs/examples`` do not.
-Most of NuCS's globals are reachable only through FlatZinc -- ``value_precede_chain``, ``bin_packing_load``,
-a ``count`` over a long array, ``regular``, ``nvalue`` -- and a propagator no model posts cannot be
-measured, which repeatedly left changes to those propagators undecidable rather than decided. Hence
-``--coverage``, which answers the question those investigations kept needing: for each propagator, is
-there a model that calls it, and how hot is it.
+The models of ``datasets/fzn`` cover what the examples do not: many globals (``value_precede_chain``,
+``bin_packing_load``, ``regular``, ``nvalue``, a long ``count``) are reachable only through FlatZinc, and a
+propagator that no model posts cannot be measured. ``--coverage`` tells, for each propagator, which model calls it
+and how often.
 
-Each model is compiled with ``minizinc --solver nucs`` (so it goes through NuCS's own globals library)
-into a ``.fzn`` cached beside it, and is then solved in a child process, which is what makes the timeout
-enforceable and keeps one model's failure off the rest of the run.
+Each model is compiled with ``minizinc --solver nucs`` into a ``.fzn`` cached next to it, then solved in a child
+process, so that the timeout works and a failure does not stop the run.
 
-With ``--lcg``, an ``LcgSolver`` solves each model, with the search of the model and the settings of
-``fzn-nucs --lcg``. Without it, a ``BacktrackSolver`` solves each model: a change to an explain function, to the
-learned clauses or to the conflict analysis is measured only with ``--lcg``.
+With ``--lcg``, an ``LcgSolver`` solves each model with the settings of ``fzn-nucs --lcg``; only then are the explain
+functions, the learned clauses and the conflict analysis measured.
 
-The time column is the time of the search only. In a new process, the first solve also loads the search loop from
-the Numba cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT
-(see jit_activity.py). With ``--warm-up``, each child solves its model once before the timed solve, so that the time
-has no JIT work; ab_benchmark.py always uses it.
+The time is that of the search. In a new process, the first solve also loads or compiles the search loop: the
+report marks such a time with JIT (see jit_activity.py). With ``--warm-up``, each child solves its model once
+before the timed solve.
 """
 
 import argparse

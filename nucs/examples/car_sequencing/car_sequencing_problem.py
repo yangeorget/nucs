@@ -22,18 +22,17 @@ class CarSequencingProblem(Problem):
     """
     CSPLIB problem #1 - https://www.csplib.org/Problems/prob001/
 
-    Cars must be sequenced on an assembly line. For each option o, in any
-    consecutive block_size[o] cars, at most max_per_block[o] may require option o.
-    The number of cars of each class must match the given demands.
+    Cars are sequenced on an assembly line. For each option o, at most max_per_block[o] cars of any block_size[o]
+    consecutive cars require o. The number of cars of each class matches its demand.
 
     Variables:
     - slot[i] in [0, class_nb-1]: the class of the car at position i
     - option[i][o] in {0, 1}: whether the car at position i requires option o
 
     Constraints:
-    - GCC on slots enforces class demands
-    - ELEMENT_EQ links option[i][o] to slot[i] via the requires table
-    - SUM_LEQ_C enforces sliding-window capacity limits per option
+    - GCC on the slots: the class demands
+    - ELEMENT_EQ: option[i][o] from slot[i] and the requires table
+    - SUM_LEQ_C: the capacity of each sliding window per option
     """
 
     def slot_var(self, i: int) -> int:

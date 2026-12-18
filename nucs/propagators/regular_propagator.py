@@ -657,22 +657,20 @@ def write_regular_cuts_after(
 @njit(cache=True)
 def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of the regular constraint by the edges of the layered graph that the bounds cut
-    ([gange-mdd] in design/proposals/lcg.md, 5.3):
+    Explains a literal or a failure of regular by the edges of the layered graph that the bounds cut ([gange-mdd] in
+    design/proposals/lcg.md, 5.3):
 
-    - [x_i >= v]: each edge of the layer i with a symbol below v leaves a state that the initial state does not
-      reach, or goes into a state that does not reach acceptance. The explanation keeps these states dead, layer by
-      layer away from i, and writes a bound of x_j only at a layer j where an edge from a dead state reaches a live
-      one, as weak as it can be; the bound of x_i itself only for the symbols below its own bound that no dead state
-      cuts. A state that is dead from both sides is kept dead after the layer i. A state on no accepted word at its
-      layer, whatever the bounds are, needs no literal (is_regular_far);
+    - [x_i >= v]: each edge of layer i with a symbol below v leaves an unreachable state or goes into a state that
+      does not reach acceptance. The explanation keeps these states dead, layer by layer away from i, with the
+      weakest bound of x_j at each layer j where an edge from a dead state reaches a live one, and a bound of x_i
+      only for the symbols below its bound that no dead state cuts. A state on no accepted word at its layer needs
+      no literal (is_regular_far);
     - [x_i <= v]: the same, for the symbols above v;
-    - a failure: the initial state does not reach acceptance; the same rule keeps it dead from the layer 0.
+    - a failure: the initial state does not reach acceptance; the same rule keeps it dead from layer 0.
 
-    The explanation allocates its marks, (2 * n + 6) * (Q + 1) bytes, and its lists, O(Q * S) cells: the signature of
-    the explain functions gives no state, and out has only 6 * n cells. The cost is O(Q * S) for the distances and the
-    predecessors, then the marks and the sweeps walk only the edges of the states in their lists. The distances and
-    the predecessors depend only on the automaton, but without a state each call computes them again.
+    The marks and lists are allocated, (2 * n + 6) * (Q + 1) bytes and O(Q * S) cells: an explain function has no
+    state. The cost is O(Q * S) for the distances and predecessors, then the sweeps walk only the edges of the listed
+    states.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

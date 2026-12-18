@@ -267,20 +267,18 @@ def explain_element(
     out: NDArray,
 ) -> int:
     """
-    Explains a literal, or a failure, of l[i] = v (design/proposals/lcg.md, 5.3), from the bounds that the call read.
+    Explains a literal or a failure of l[i] = v (design/proposals/lcg.md, 5.3), from the bounds that the call read.
 
-    An index j of the range of i is cut when l[j] and v have no common value: [l_j >= v_max + 1] and [v <= v_max],
-    or [l_j <= v_min - 1] and [v >= v_min]; with a constant list, only the literal of v, at the weakest value. The
-    explanations:
+    Index j is cut when l[j] and v have no common value: [l_j >= v_max + 1] and [v <= v_max], or
+    [l_j <= v_min - 1] and [v >= v_min]; with a constant list, only the literal of v, at the weakest value.
 
-    - a bound of i: the bound of i that the cut starts from, and why each index that is cut is cut;
-    - a bound w of v: the bounds of i, and for each index of the range, the bound of l_j that is at or past w, or why
-      the index is cut;
+    - a bound of i: the bound of i where the cut starts, and why each cut index is cut;
+    - a bound w of v: the bounds of i, and for each index, the bound of l_j at or past w, or why it is cut;
     - a bound of l_j: i is j, and the bound of v;
-    - a failure: the bounds of i, and why each index of the range is cut.
+    - a failure: the bounds of i, and why each index is cut.
 
-    The propagator can fix i and then write l_j in the same call: then the bounds that it read do not fix i, and the
-    explanation falls back to the naive one. It also falls back when the bounds do not force the literal.
+    When the call fixed i and then wrote l_j, or when the bounds do not force the literal, the explanation is the
+    naive one.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

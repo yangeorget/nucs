@@ -13,22 +13,17 @@
 """
 The decisions of lazy clause generation as literals (design/proposals/lcg.md, 4.2).
 
-Each decision is one literal on its own choice point. The domain heuristics stay as they are, and their results map
-to literals (decision_literal):
+Each decision is one literal on its own choice point. decision_literal maps the result of a domain heuristic:
 
 - DECISION_LE at v gives [x <= v], and DECISION_GT at v gives [x >= v + 1];
-- DECISION_EQ at the min or at the max of the domain gives one literal, [x <= v] or [x >= v];
-- DECISION_EQ at an interior v gives two literals on two choice points: [x <= v] first, then [x >= v].
+- DECISION_EQ at the min or the max of the domain gives one literal, [x <= v] or [x >= v];
+- DECISION_EQ at an interior v gives two literals on two choice points: [x <= v], then [x >= v].
 
-The second literal of an interior EQ waits in pending_lit while the first one propagates: decision_literal writes it
-there, and take_pending_lit reads it. If the propagation makes it true (x is fixed to v) or false (the max of x is now
-below v), no choice point opens for it.
+The second literal waits in pending_lit while the first one propagates; no choice point opens for it when the
+propagation makes it true or false.
 
-The order of the two literals keeps the order of the values of BacktrackSolver: v first, then the values below v,
-then the values above v (design/proposals/lcg.md, 4.2): a conflict under the second level, with the decision
-[x >= v] as UIP, gives a clause that asserts [x <= v - 1] at the first level, and the values above v come when a later
-conflict refutes [x <= v] itself. A choice point holds only the marks of the two trails: since step 10 of
-design/proposals/lcg.md 7.0, the learned clause, not a parked alternative, gives the next branch.
+This keeps the value order of BacktrackSolver: v, then the values below v, then above v. A choice point holds only
+the marks of the two trails: the learned clause gives the next branch.
 """
 
 from numba import njit  # type: ignore

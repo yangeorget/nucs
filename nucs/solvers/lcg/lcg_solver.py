@@ -663,41 +663,23 @@ def run_search_loop(
     pending_conflict: NDArray,
 ) -> tuple[int, NDArray | None]:
     """
-    Searches for one solution, as the run_search_loop of BacktrackSolver does: the search loop of LcgSolver.
+    The search loop of LcgSolver: searches for one solution, as the run_search_loop of BacktrackSolver.
 
-    It is a copy of the run_search_loop of BacktrackSolver with four changes (design/proposals/lcg.md, 7.0, steps 5,
-    6, 8, 9 and 10), and a debug mode (steps 5, 7 and 8):
+    A copy of that loop with these changes (design/proposals/lcg.md, 7.0), and a debug mode:
 
-    - it calls lcg_algorithm directly, where that loop calls the consistency algorithm of the solver; lcg_algorithm
-      records the changes that the propagators make on the implication trail, and propagates the learned clauses;
-    - each decision is one literal on one choice point (decide), where branch parks two alternatives for an EQ inside
-      the domain: the second literal of such an EQ waits in pending_lit, and comes before the heuristics at the next
-      node if the propagation left it open;
-    - a decision writes the size of the implication trail on the choice point that it parks
-      (CHOICEPOINT_ITRAIL_MARK), and adds its row with REASON_DECISION;
-    - a conflict does not backtrack: the failure of a propagator or of a clause, or a dead end with no variable to
-      branch on (whose nogood is the decisions of the path), becomes the pending conflict, and learn_and_backjump
-      learns a clause, jumps back to its assertion level, and sets its asserting literal there. The empty clause ends
-      the search. A conflict whose clause has no room in the store stays pending, and the loop returns for the store
-      to grow.
+    - it calls lcg_algorithm, which records the changes on the implication trail and propagates the clauses;
+    - each decision is one literal on one choice point (decide); the second literal of an interior EQ waits in
+      pending_lit and comes first at the next node if it is still open;
+    - a decision writes the trail size on its choice point (CHOICEPOINT_ITRAIL_MARK) and adds a REASON_DECISION row;
+    - a conflict (a failure, or a dead end with no variable to branch on) becomes the pending conflict, and
+      learn_and_backjump learns a clause, jumps back and asserts it. The empty clause ends the search; a clause with no
+      room in the store stays pending, and the loop returns for the store to grow.
 
-    The choice point of a row is choicepoint_top[0] when the row is written. STATS_IDX_SOLVER_CHOICE_NB counts the
-    decision literals, so an interior EQ counts two choices when its second literal opens a choice point.
+    STATS_IDX_SOLVER_CHOICE_NB counts the decision literals, so an interior EQ can count two choices.
 
-    It stops early when an array it cannot grow runs out of room.
-
-    It returns before the end of the search because the undo trail and the choice point stack belong to the
-    caller: when either fills up, the returned status names it and no solution comes back, for _next_solution
-    to grow that array and call again. Nothing of the search is lost in between.
-
-    The status is returned rather than written into a one-cell array because nothing inside @njit reads
-    it -- it is the reason the loop stopped, and only the Python caller acts on it. A solution alone
-    cannot carry that reason: None means both "the search is over" and "grow an array and call me again".
-
-    Expects the propagation queue to already hold the propagators that need to run: the callers enqueue
-    all the propagators (buckets_init) before the first call, and rely on learn_and_backjump to schedule the
-    propagators affected by the literal that it asserts, or by the objective bound that it applies again, between
-    subsequent calls.
+    It returns early when an array that it cannot grow is full: the caller grows it and calls again with no loss. The
+    queue must hold the propagators to run: the callers call buckets_init first, and learn_and_backjump schedules the
+    propagators of what it asserts between calls.
 
     :param statistics: a Numpy array of statistics
     :type statistics: NDArray

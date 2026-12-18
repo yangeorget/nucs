@@ -13,13 +13,13 @@
 """
 The bound literals of lazy clause generation (design/proposals/lcg.md, 1.2 and 3.2).
 
-A literal is a fact about one bound of one variable: [x >= v] or [x <= v]. NuCS domains are intervals, so these two
-kinds are sufficient, and no Boolean variable is created for a literal. A literal is the pair (var_side, value):
+A literal is [x >= v] or [x <= v]. NuCS domains are intervals, so these two kinds are sufficient, with no Boolean
+variable per literal. A literal is the pair (var_side, value):
 
-    var_side = (variable << 1) | side, with side = DOMAIN_MIN for [x >= value] and DOMAIN_MAX for [x <= value]
+var_side = (variable << 1) | side, with side = DOMAIN_MIN for [x >= value] and DOMAIN_MAX for [x <= value]
 
-var_side is also the index in state of the bound that the literal is about, so a literal reads the domains directly.
-A literal is true when the current bounds make it true, false when its negation is true, and unassigned otherwise.
+var_side is also the index of the bound in the state. A literal is true when the bounds make it true, false when
+they make its negation true, and unassigned otherwise.
 """
 
 from numba import njit  # type: ignore

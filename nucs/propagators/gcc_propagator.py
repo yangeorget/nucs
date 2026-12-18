@@ -795,20 +795,18 @@ def gcc_explain_short(domains: NDArray, x: int, a: int, b: int, needed: int, row
 @njit(cache=True)
 def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of the global cardinality constraint (design/proposals/lcg.md, 5.3), from one
-    interval [a, b] of values and the bounds that the call read:
+    Explains a literal or a failure of the global cardinality constraint (design/proposals/lcg.md, 5.3), from one
+    interval [a, b] and the bounds that the call read:
 
-    - the upper capacities: the other variables whose domain is inside [a, b] fill its upper capacity, so x takes no
-      value in [a, b]; for [x >= v], the interval is [a, v - 1] with a <= x_min, and [x >= a] is in the explanation;
-    - the lower capacities: at most the lower capacity of [a, b] minus 1 other variables can take a value in [a, b],
-      so x takes a value in [a, b]; for [x >= v], the interval is [v, b];
-    - a failure: the naive explanation. An interval that has too many variables inside, or too few that can reach
-      it, explains a failure too, but it measured worse: the search of the interval costs O(m * (n + m)) on mcm (512 values),
-      and on gcc-benchmark its explanations gave longer clauses than the naive ones, whose root bounds the solver
-      drops.
+    - the upper capacities: the other variables inside [a, b] fill it, so x takes no value in [a, b]; for
+      [x >= v], the interval is [a, v - 1] with a <= x_min, and [x >= a] is in the explanation;
+    - the lower capacities: at most the lower capacity of [a, b] minus 1 other variables can reach [a, b], so x
+      takes a value in it; for [x >= v], the interval is [v, b];
+    - a failure: the naive explanation. An interval explanation measured worse: O(m * (n + m)) on mcm, and longer
+      clauses on gcc-benchmark.
 
-    The passes of one call can use a bound that an earlier pass changed: when no interval explains the literal from
-    the bounds that the call read, the explanation falls back to the naive one.
+    A pass can use a bound that an earlier pass changed: when no interval explains the literal, the explanation is
+    the naive one.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

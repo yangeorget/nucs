@@ -151,18 +151,18 @@ def explain_extremum(
     domains: NDArray, parameters: NDArray, is_max: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of y = max(x_i) (design/proposals/lcg.md, 5.3), or of y = min(x_i) through the
-    negation of all the values, from the bounds that the call read:
+    Explains a literal or a failure of y = max(x_i) (design/proposals/lcg.md, 5.3), or of y = min(x_i) through the
+    negation of the values, from the bounds that the call read:
 
     - [y >= w]: one x_k with [x_k >= w];
     - [y <= w]: [x_i <= w] for each i;
     - [x_i <= w], the cap of x_i by y: [y <= w];
     - [x_c >= w], the only x that can reach the minimum of y: [y >= v] and [x_i <= v - 1] for each other i, with the
-      smallest v >= w that the bounds of the other x_i allow;
-    - a failure: an x_k above y, [x_k >= y_max + 1] and [y <= y_max]; or all the x_i below y, [x_i <= y_min - 1] and
-      [y >= y_min].
+      smallest v >= w that the other x_i allow;
+    - a failure: an x_k above y ([x_k >= y_max + 1] and [y <= y_max]), or all the x_i below y
+      ([x_i <= y_min - 1] and [y >= y_min]).
 
-    When the bounds do not force the literal, the explanation falls back to the naive one.
+    Else the explanation is the naive one.
 
     :param domains: the bounds that the call read: the x_i, then y
     :type domains: NDArray
