@@ -19,7 +19,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -63,23 +62,6 @@ def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     m = (len(parameters) - 1) >> 1  # the number of values
     psum_nb = 2 * (m + 6)  # the cells of one (2, m + 6) partial_sum table (see init_partial_sum_into)
     return 0, 2 + 2 * psum_nb + 6 * bounds_nb + 5 * n + 2 * m + 1
-
-
-@njit(cache=True)
-def get_triggers_gcc(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever there is a change in the domain of a variable.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the index of the variable
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

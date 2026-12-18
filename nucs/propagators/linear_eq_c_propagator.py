@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from collections.abc import Sequence
 
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
@@ -25,39 +24,6 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
 )
 from nucs.propagators.linear_leq_c_propagator import LINEAR_RELATION_EQ, LINEAR_TERMS_FACTORS, explain_linear
-
-
-def get_complexity_linear_eq_c(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n
-
-
-def get_state_linear_eq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    """
-    Returns the size of the state block: the change report cell.
-
-    It is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
-    after.
-
-    :param n: the number of variables, unused here
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: Sequence[int]
-
-    :return: (trailed_nb, hint_nb) = (0, 1)
-    :rtype: tuple[int, int]
-    """
-    return 0, 1
 
 
 @njit(cache=True)

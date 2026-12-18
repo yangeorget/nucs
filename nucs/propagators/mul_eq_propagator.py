@@ -18,7 +18,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -26,39 +25,6 @@ from nucs.constants import (
 from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds
 
 # The bounds of the int32 domains: a bound widened to one of them says nothing, since every value lies between them.
-
-
-def get_complexity_mul_eq(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return 1
-
-
-@njit(cache=True)
-def get_triggers_mul_eq(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers for this propagator.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

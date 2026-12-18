@@ -23,7 +23,7 @@ from nucs.examples.magic_sequence.magic_sequence_problem import MagicSequencePro
 from nucs.numba_helper import addresses_from_functions
 from nucs.problems.problem import Problem
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX, explain_naive
-from nucs.propagators.neq_propagator import compute_domains_neq, get_complexity_neq, get_triggers_neq
+from nucs.propagators.neq_propagator import compute_domains_neq, get_triggers_neq
 from nucs.propagators.propagators import (
     ALG_COUNT_EQ,
     ALG_DUMMY,
@@ -33,6 +33,7 @@ from nucs.propagators.propagators import (
     EXPLAIN_FCTS,
     GET_STATE_FCTS,
     SIGN_COMPUTE_DOMAINS,
+    get_complexity_constant,
     register_propagator,
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
@@ -94,7 +95,7 @@ def explain_with_a_later_literal(
 
 def neq_triangle(explain_fct: Callable) -> Problem:
     # three variables in [0, 1], all different: no solution, and each decision makes the neq propagators set literals
-    alg = register_propagator(get_triggers_neq, get_complexity_neq, compute_domains_neq, explain_fct=explain_fct)
+    alg = register_propagator(get_triggers_neq, get_complexity_constant, compute_domains_neq, explain_fct=explain_fct)
     problem = Problem([(0, 1)] * 3)
     for x, y in [(0, 1), (0, 2), (1, 2)]:
         problem.add_propagator(alg, [x, y])

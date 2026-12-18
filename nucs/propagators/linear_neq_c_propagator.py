@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from collections.abc import Sequence
 
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
@@ -24,36 +23,6 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-
-
-def get_complexity_linear_neq_c(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n
-
-
-def get_state_linear_neq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
-
-    :param n: the number of variables, unused here
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: Sequence[int]
-
-    :return: (trailed_nb, hint_nb) = (0, 1)
-    :rtype: tuple[int, int]
-    """
-    return 0, 1
 
 
 @njit(cache=True)

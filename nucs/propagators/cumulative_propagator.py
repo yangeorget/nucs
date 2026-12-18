@@ -19,7 +19,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -39,24 +38,6 @@ def get_complexity_cumulative(n: int, parameters: NDArray) -> int:
     :rtype: int
     """
     return n * n * n
-
-
-@njit(cache=True)
-def get_triggers_cumulative(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever a bound of a start-time variable changes.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
@@ -378,25 +359,6 @@ def get_complexity_cumulative_var(n: int, parameters: NDArray) -> int:
     """
     tasks = n // 2
     return tasks * tasks * tasks
-
-
-@njit(cache=True)
-def get_triggers_cumulative_var(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Triggered whenever a start bound or a duration bound changes (a rising duration minimum grows a
-    compulsory part).
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 def is_vacuous_cumulative_var(n: int, parameters: Sequence[int], domains: Sequence[tuple[int, int]]) -> bool:

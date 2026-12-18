@@ -18,7 +18,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -43,54 +42,6 @@ def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
     for index, value in enumerate(chain):
         table[value - base] = index
     return [len(chain), base, *chain, *table]
-
-
-def get_complexity_value_precede_chain(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n
-
-
-def get_state_value_precede_chain(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    """
-    Returns the size of the state block: the change report cell, untrailed.
-
-    :param n: the number of variables, unused here
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: Sequence[int]
-
-    :return: (trailed_nb, hint_nb) = (0, 1)
-    :rtype: tuple[int, int]
-    """
-    return 0, 1
-
-
-@njit(cache=True)
-def get_triggers_value_precede_chain(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers for this propagator.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX  # a change of a bound can lower the length of the chain
 
 
 @njit(cache=True)

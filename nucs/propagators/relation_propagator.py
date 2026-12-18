@@ -18,27 +18,10 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-
-
-def get_complexity_relation(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables, unused here
-    :type n: int
-    :param parameters: the parameters
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return len(parameters)
-
 
 # The state block: the tuples ruled out (trailed), the change report, then the permutation of the live tuples (hints).
 STATE_DEAD_NB = 0
@@ -69,24 +52,6 @@ def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
     tuple_nb = len(parameters) // n if n else 0
     return 1, 2 + tuple_nb + 2 * n
-
-
-@njit(cache=True)
-def get_triggers_relation(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever there is a change in the domain of a variable.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

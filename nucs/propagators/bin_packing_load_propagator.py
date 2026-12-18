@@ -16,7 +16,7 @@ import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MIN_MAX, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
 from nucs.propagators.explanations import explain_naive, write_literal
 
 # Budgets for the exact subset-sum reasoning, so that one call stays cheap; above them, the propagator uses only the
@@ -98,24 +98,6 @@ def get_complexity_bin_packing_load(n: int, parameters: NDArray) -> int:
     item_nb = len(parameters) - 1
     bin_nb = n - item_nb
     return item_nb * item_nb * bin_nb
-
-
-@njit(cache=True)
-def get_triggers_bin_packing_load(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Wakes on each bound change: the bins give the loads, and the loads prune the bins.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

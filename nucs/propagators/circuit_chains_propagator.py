@@ -19,7 +19,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -32,21 +31,6 @@ CHAINS_CIRCUIT = 1  # a fixed circuit over each node
 CHAINS_SELF_LOOP = 2  # a node fixed to itself
 CHAINS_SHARED_SUCCESSOR = 3  # two nodes fixed to the same successor
 CHAINS_SHORT_CYCLE = 4  # a fixed cycle over fewer than all the nodes
-
-
-def get_complexity_circuit_chains(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n
 
 
 def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -65,25 +49,6 @@ def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, in
     :rtype: tuple[int, int]
     """
     return 0, 3 * n
-
-
-@njit(cache=True)
-def get_triggers_circuit_chains(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers: a bound can land on an excluded label with no new fixed successor, so each bound change
-    counts.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
