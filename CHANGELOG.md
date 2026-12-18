@@ -62,14 +62,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
-- **The propagator modules no longer define the contract functions whose body is shared.** 126 functions had one of
-  seven bodies: `return EVENT_MASK_MIN_MAX` (50 `get_triggers_*`), `return n` (28 `get_complexity_*`), `return 1`
+- **Breaking: the propagator modules no longer define the contract functions whose body is shared.** 126 functions had
+  one of seven bodies: `return EVENT_MASK_MIN_MAX` (50 `get_triggers_*`), `return n` (28 `get_complexity_*`), `return 1`
   (20), `return (0, 1)` (14 `get_state_*`), and three others. `nucs.propagators.propagators` now has seven shared
   functions, which the registrations use: `get_triggers_min_max`, `get_triggers_condition_min`,
   `get_complexity_constant`, `get_complexity_linear`, `get_complexity_quadratic`, `get_complexity_parameter_nb` and
   `get_state_change_report`. A program that imported a removed function, for example `get_triggers_sum_leq_c`, imports
-  the shared function instead. The functions were not in the reference documentation. The search does not change: an
-  A/B on 5 FlatZinc models and `queens_12` gave the same trees and no measurable difference in solve or wall time.
+  the shared function instead. The search does not change: an A/B on 5 FlatZinc models and `queens_12` gave the same
+  trees and no measurable difference in solve or wall time.
 
 ### Fixed
 
