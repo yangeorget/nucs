@@ -23,6 +23,12 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.count_eq_c_propagator import (
+    SCAN_COUNT_MAX_BELOW,
+    SCAN_COUNT_MIN_ABOVE,
+    _load_count_live_set,
+    _scan_count_live_set,
+)
 
 STATE_LIVE_NB = 0  # trailed: the undetermined x_i, plus 1, so that 0 means "cold"
 STATE_COUNT_MIN = 1  # trailed: the x_i fixed to a
@@ -131,15 +137,7 @@ def compute_domains_count_leq_c(domains: NDArray, parameters: NDArray, prop_stat
     a = int(parameters[0])
     c = int(parameters[1])
     n = len(domains)
-    live_nb = prop_state[STATE_LIVE_NB]
-    if live_nb == 0:  # cold: the block is zero at init and after a restart
-        for i in range(n):
-            prop_state[STATE_LIVE + i] = i
-        live_nb = n
-        count_min = 0
-    else:
-        live_nb -= 1
-        count_min = prop_state[STATE_COUNT_MIN]
+    live_nb, count_min = _load_count_live_set(prop_state, n)
     count_max = count_min + live_nb
     # count_min only rises in a branch and count_max only falls, so a carried count can decide the constraint before the
     # scan
@@ -147,34 +145,13 @@ def compute_domains_count_leq_c(domains: NDArray, parameters: NDArray, prop_stat
         return PROP_INCONSISTENCY
     if count_max <= c:
         return PROP_ENTAILMENT
-    k = 0
-    while k < live_nb:
-        i = prop_state[STATE_LIVE + k]
-        domain = domains[i]
-        domain_min = domain[DOMAIN_MIN]
-        domain_max = domain[DOMAIN_MAX]
-        if domain_min > a or domain_max < a:
-            count_max -= 1
-            live_nb -= 1
-            prop_state[STATE_LIVE + k] = prop_state[STATE_LIVE + live_nb]
-            prop_state[STATE_LIVE + live_nb] = i
-            if count_max <= c:
-                prop_state[STATE_LIVE_NB] = live_nb + 1
-                prop_state[STATE_COUNT_MIN] = count_min
-                return PROP_ENTAILMENT
-        elif domain_min == a and domain_max == a:
-            count_min += 1
-            live_nb -= 1
-            prop_state[STATE_LIVE + k] = prop_state[STATE_LIVE + live_nb]
-            prop_state[STATE_LIVE + live_nb] = i
-            if count_min > c:
-                prop_state[STATE_LIVE_NB] = live_nb + 1
-                prop_state[STATE_COUNT_MIN] = count_min
-                return PROP_INCONSISTENCY
-        else:
-            k += 1
-    prop_state[STATE_LIVE_NB] = live_nb + 1
-    prop_state[STATE_COUNT_MIN] = count_min
+    live_nb, count_min, count_max, stop = _scan_count_live_set(
+        domains, prop_state, a, live_nb, count_min, count_max, c + 1, c
+    )
+    if stop == SCAN_COUNT_MAX_BELOW:
+        return PROP_ENTAILMENT
+    if stop == SCAN_COUNT_MIN_ABOVE:
+        return PROP_INCONSISTENCY
     changed = False
     if count_min == c:  # no more domains can be equal to a
         all_different = True
