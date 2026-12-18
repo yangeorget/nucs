@@ -57,7 +57,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   went from 742 to 269 (j60_28_3) and from 1,665 to 514 (j90_48_4), the values of Gecode with the same annotation; the
   Luby restarts alone gave 763 and 1,688. `LcgSolver` does not support it: with `--lcg`, `fzn-nucs` ignores the
   annotation with a warning, since a fixing at the root would be a fact that the learned clauses keep. `-f` ignores
-  it, as it ignores the other search annotations.
+  it, as it ignores the other search annotations. `scripts/warm_cache.py` compiles the new jitted function, so a
+  run with the annotation compiles nothing in its timed solve.
 
 ### Fixed
 
