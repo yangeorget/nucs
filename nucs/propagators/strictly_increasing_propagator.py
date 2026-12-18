@@ -72,13 +72,13 @@ def compute_domains_strictly_increasing(domains: NDArray, parameters: NDArray, p
     :rtype: int
     """
     n = len(domains)
-    # forward sweep: each x_i is strictly above its predecessor's minimum
+    # each x_i is above the minimum of its predecessor
     for i in range(1, n):
         domains[i][DOMAIN_MIN] = max(domains[i][DOMAIN_MIN], domains[i - 1][DOMAIN_MIN] + 1)
-    # backward sweep: each x_i is strictly below its successor's maximum
+    # each x_i is below the maximum of its successor
     for i in range(n - 2, -1, -1):
         domains[i][DOMAIN_MAX] = min(domains[i][DOMAIN_MAX], domains[i + 1][DOMAIN_MAX] - 1)
-    # consistency check and entailment detection (entailed when every pair is already strictly ordered)
+    # entailed when each pair is already strictly ordered
     entailed = True
     for i in range(n):
         if domains[i][DOMAIN_MIN] > domains[i][DOMAIN_MAX]:

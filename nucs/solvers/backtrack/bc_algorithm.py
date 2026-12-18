@@ -57,15 +57,11 @@ from nucs.statistics import (
 )
 
 
-# compiled without Numba's reference-counting runtime: _nrt=False, a private Numba option, which is why
-# tests/solvers/backtrack/test_bc_algorithm.py pins it. With the runtime on, every array an inline="always" helper takes
-# is increfed on entry and decrefed on exit, and those calls survive into the machine code -- three of each
-# per bound utrail_set writes, more around every slice and every queue operation, on the hottest loop in the
-# solver (see ARCHITECTURE.md). The price is two rules. Nothing in this function, or inlined into it, may allocate
-# an array or touch a typed list: either fails to compile with "NRT required but not enabled", so neither can
-# slip in unnoticed. And every jitted function it calls must be inline="always": one compiled on its own is
-# inlined by LLVM as whichever context first compiled it into the cache left it, refcounts included -- which
-# does not fail, it only makes the loop's speed depend on the cache's history.
+# Compiled without the refcount runtime (_nrt=False is a private Numba option: test_bc_algorithm.py pins it). With the
+# runtime, each array argument of an inlined helper gets an incref and a decref, and this is the hottest loop of the
+# solver (see ARCHITECTURE.md). Two rules follow. No code here may allocate an array or use a typed list: the compile
+# fails. Each jitted callee must be inline="always": a callee compiled alone keeps the refcounts of the context that
+# first cached it, and the speed then depends on the cache.
 @njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def bc_algorithm(
     statistics: NDArray,
@@ -144,15 +140,12 @@ def bc_algorithm(
     :rtype: int
     """
     choicepoint = choicepoint_top[0]
-    # the choice point's mark is loaded once: choicepoint_top does not move during a filtering, and neither does the
-    # mark of the choice point it is filtering
+    # the mark does not change during a filtering
     mark = choicepoints[choicepoint, CHOICEPOINT_UTRAIL_MARK]
     unbound_idx = unbound_index(state)
-    # the undo trail size lives in a local for the whole filtering and is published on the way out. Nothing
-    # outside this function reads it before then, and keeping it out of memory takes a load and a store
-    # off every bound the propagation narrows.
+    # a local for all the filtering, written back at the end: this removes a load and a store for each bound
     utrail_sz = utrail_top[0]
-    entailed_idx = len(domains) << 1  # the entailment flags follow the domain bounds in state
+    entailed_idx = len(domains) << 1
     statistics[STATS_IDX_ALG_BC_NB] += 1
     membership_offset = STORAGE_OFFSET + len(propagator_infos)
     while True:
@@ -162,8 +155,7 @@ def bc_algorithm(
             return PROBLEM_BOUND if state[unbound_idx] == 0 else PROBLEM_UNBOUND
         statistics[STATS_IDX_PROPAGATOR_FILTER_NB] += 1
         algorithm = propagator_infos[prop_idx, INFO_ALGORITHM]
-        # the per-algorithm tail of the statistics array: which algorithms the calls (and, below, the
-        # wasted calls) belong to, which is what makes a throughput investigation targeted
+        # the statistics of each algorithm
         algorithm_stats = STATS_MAX + STATS_ALG_WIDTH * algorithm
         statistics[algorithm_stats + STATS_ALG_IDX_FILTER_NB] += 1
         prop_var_start = offsets[prop_idx, OFFSETS_VARIABLE]
@@ -174,15 +166,13 @@ def bc_algorithm(
         reports_changes = flags & PROP_FLAG_REPORTS_CHANGES
         prop_state_start = offsets[prop_idx, OFFSETS_STATE]
         prop_state_end = offsets[prop_idx + 1, OFFSETS_STATE]
-        # where the untrailed hint suffix starts: the end of the trailed prefix, and the cell a reporting
-        # propagator answers in
+        # the hint suffix is not trailed; a reporting propagator writes its answer in its first cell
         prop_state_hint = offsets[prop_idx, OFFSETS_STATE_HINT]
         utrail_sz = utrail_state_prefix(
             state, utrail_log, utrail_indices, mark, utrail_sz, prop_state_start, prop_state_hint
         )
         if reports_changes:
-            # pre-set to "changed", so that the fast path below is taken only on a propagator that has
-            # positively said it wrote nothing -- one that forgets simply gets the scan it gets today
+            # "changed" by default, so that a propagator that does not report gets the scan
             state[prop_state_hint] = 1
         status = call_compute_domains(
             compute_domains_addrs,
@@ -200,12 +190,11 @@ def bc_algorithm(
             statistics[STATS_IDX_PROPAGATOR_ENTAILMENT_NB] += 1
             utrail_sz = record_entailment(entailed, utrail_log, utrail_indices, utrail_sz, entailed_idx, prop_idx)
         if reports_changes and status == PROP_CONSISTENCY and state[prop_state_hint] == 0:
-            # the propagator wrote no domain, so update_domains would scan every variable only to find
-            # no event and schedule nobody: skip it outright
+            # the propagator wrote no domain: there is nothing to scan
             count_no_change(statistics, algorithm_stats)
             continue
         if propagator_infos[prop_idx, INFO_COPIES]:
-            # the propagator has a variable more than once: its copies can disagree (see update_domains_of_copies)
+            # the propagator has a variable more than once, and the copies can disagree
             consistent, no_change, utrail_sz = update_domains_of_copies(
                 prop_idx if flags & PROP_FLAG_IDEMPOTENT else -1,
                 prop_var_start,

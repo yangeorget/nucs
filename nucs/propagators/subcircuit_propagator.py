@@ -39,9 +39,8 @@ def get_complexity_subcircuit(n: int, parameters: NDArray) -> int:
     :return: an int
     :rtype: int
     """
-    # A call is O(n) per pass, but ranking it as the O(n) propagators would queue it ahead of the element and
-    # reified propagators that narrow the successors, and wake it again after each of them: on a prize-collecting
-    # TSP, n here costs 2.8-3.4x the calls of n * n for the same tree, and 7-16% of the search rate.
+    # O(n) per pass, but with O(n) rank it goes before the element and reified propagators that narrow the successors,
+    # and wakes after each of them: on a prize-collecting TSP, 2.8-3.4x the calls for the same tree.
     return n * n
 
 
@@ -118,7 +117,7 @@ def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state
     n = len(domains)
     offset = int(parameters[0]) if len(parameters) > 0 else 0
     fixed_pred = prop_state[0:n]  # 1 + the fixed predecessor of each node, itself for a self-loop, or 0
-    chain_start = prop_state[n : 2 * n]  # 1 + the start a fixed chain's end cannot close onto, or 0
+    chain_start = prop_state[n : 2 * n]  # 1 + the start that the end of a fixed chain cannot close onto, or 0
     visited = prop_state[2 * n : 3 * n]
     for i in range(n):
         domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], offset)
@@ -142,10 +141,10 @@ def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state
         for i in range(n):
             if _is_committed(domains, i, offset, fixed_pred):
                 committed_nb += 1
-        # walk each fixed chain from its start: its end cannot close it while a committed node lies outside it
+        # the end of each fixed chain cannot close it while a committed node is outside it
         for start in range(n):
             if fixed_pred[start] != 0 or domains[start, DOMAIN_MIN] != domains[start, DOMAIN_MAX]:
-                continue  # a self-loop is its own predecessor, so it starts no chain
+                continue  # a self-loop starts no chain
             visited[start] = 1
             end = start
             length = 0
@@ -153,9 +152,9 @@ def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state
                 end = domains[end, DOMAIN_MIN] - offset
                 visited[end] = 1
                 length += 1
-            if length + 1 < committed_nb:  # every node of the chain is committed
+            if length + 1 < committed_nb:  # all the nodes of the chain are committed
                 chain_start[end] = start + 1
-        # a fixed node no chain walk reached, other than a self-loop, lies on a fixed cycle: the sub-circuit
+        # a fixed node that no walk reached, and not a self-loop, is on a fixed cycle: the sub-circuit
         for i in range(n):
             if visited[i] == 0 and domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX] and fixed_pred[i] != i + 1:
                 j = i
@@ -165,11 +164,11 @@ def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state
                 for k in range(n):
                     if visited[k] != ON_CYCLE:
                         if domains[k, DOMAIN_MIN] > k + offset or domains[k, DOMAIN_MAX] < k + offset:
-                            return PROP_INCONSISTENCY  # a committed node off the sub-circuit
+                            return PROP_INCONSISTENCY  # a committed node outside the sub-circuit
                         domains[k, DOMAIN_MIN] = domains[k, DOMAIN_MAX] = k + offset
                 return PROP_ENTAILMENT
         if fixed_nb == n:
-            return PROP_ENTAILMENT  # every node a self-loop
+            return PROP_ENTAILMENT  # all the nodes are self-loops
         changed = False
         for i in range(n):
             lo = domains[i, DOMAIN_MIN]

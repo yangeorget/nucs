@@ -66,8 +66,8 @@ def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :rtype: tuple[int, int]
     """
     bounds_nb = 2 * (n + 1)
-    m = (len(parameters) - 1) >> 1  # number of values
-    psum_nb = 2 * (m + 6)  # cells of one (2, m + 6) partial_sum table, as laid out by init_partial_sum_into
+    m = (len(parameters) - 1) >> 1  # the number of values
+    psum_nb = 2 * (m + 6)  # the cells of one (2, m + 6) partial_sum table (see init_partial_sum_into)
     return 0, 2 + 2 * psum_nb + 6 * bounds_nb + 5 * n + 2 * m + 1
 
 
@@ -228,8 +228,8 @@ def filter_lower_max(
         t[i] = h[i] = i1
         d[i] = get_sum(u, bounds[i1], bounds[i] - 1)
         if d[i] == 0:
-            # an interval of values with no capacity is full from the start: linked as the loop below links
-            # one it fills, it is skipped rather than driven below zero, which breaks the Hall test
+            # an interval of values with no capacity is full from the start: the loop skips it, else the Hall test
+            # breaks
             t[i] = i + 1
     for i in range(len(max_sorted_vars)):
         x = ranks[max_sorted_vars[i], DOMAIN_MIN]
@@ -242,7 +242,7 @@ def filter_lower_max(
             z = path_max(t, t[z])
             t[z] = j
         delta = d[z] - get_sum(u, bounds[y], bounds[z] - 1)
-        if delta < 0:  # moved above the path compression which is not the case in the paper
+        if delta < 0:  # before the path compression, which is not the case in the paper
             return False
         path_set(t, x + 1, z, z)  # path compression
         if h[x] > x:
@@ -252,7 +252,6 @@ def filter_lower_max(
                 domains[variable, DOMAIN_MIN] = bounds[w]
                 prop_state[0] = 1
             path_set(h, x, w, w)  # path compression
-            # changes = 1
         if delta == 0:
             j1 = j - 1
             path_set(h, h[y], j1, y)  # mark hall interval
@@ -291,7 +290,7 @@ def filter_upper_max(
             z = path_min(t, t[z])
             t[z] = j
         delta = d[z] - get_sum(u, bounds[z], bounds[y] - 1)
-        if delta < 0:  # moved above the path compression which is not the case in the paper
+        if delta < 0:  # before the path compression, which is not the case in the paper
             return False
         path_set(t, x - 1, z, z)  # path compression
         if h[x] < x:
@@ -301,7 +300,6 @@ def filter_upper_max(
                 domains[variable, DOMAIN_MAX] = bounds[w] - 1
                 prop_state[0] = 1
             path_set(h, x, w, w)  # path compression
-            # changes = 1
         if delta == 0:
             j1 = j + 1
             path_set(h, h[y], j1, y)  # mark hall interval
@@ -330,7 +328,7 @@ def filter_lower_min(
     for i in range(nb + 1, 0, -1):
         stable_sets[i] = stable_intervals[i] = i - 1
         c[i] = get_sum(l, bounds[i - 1], bounds[i] - 1)
-        if c[i] == 0:  # if the capacity between both bounds is zero, we have an unstable set between these two bounds
+        if c[i] == 0:  # a capacity of zero between the two bounds: an unstable set
             sets[i - 1] = w
         else:
             sets[w] = i - 1
@@ -341,13 +339,13 @@ def filter_lower_min(
             tl[i] = w
         else:
             tl[w] = w = i
-    for i in range(len(max_sorted_vars)):  # visit intervals in increasing max order
+    for i in range(len(max_sorted_vars)):  # in increasing max order
         x = ranks[max_sorted_vars[i], DOMAIN_MIN]
         y = ranks[max_sorted_vars[i], DOMAIN_MAX]
         z = path_max(tl, x + 1)
         j = tl[z]
         if z != x + 1:
-            # If bounds[z] - 1 belongs to a stable set, [bounds[x], bounds[z]) is a sub set of this stable set.
+            # when bounds[z] - 1 is in a stable set, [bounds[x], bounds[z]) is a subset of it
             w = path_max(stable_sets, x + 1)
             v = stable_sets[w]
             path_set(stable_sets, x + 1, w, w)  # path compression
@@ -362,35 +360,35 @@ def filter_lower_min(
             path_set(stable_intervals, stable_intervals[y], v, y)
             stable_intervals[y] = v
         else:
-            c[z] -= 1  # decrease the capacity between the two bounds
+            c[z] -= 1
             if c[z] == 0:
                 tl[z] = z + 1
                 z = path_max(tl, tl[z])
                 tl[z] = j
-            # If the lower bound belongs to an unstable or a stable set, remind the new value we might assign to
-            # the lower bound in case the variable doesn't belong to a stable set.
+            # when the lower bound is in an unstable or a stable set, keep the new value of the lower bound, in case the
+            # variable is not in a stable set
             if sets[x] > x:
                 w = path_max(sets, x)
                 new_mins[i] = w
                 path_set(sets, x, w, w)  # path compression
             else:
                 new_mins[i] = x  # do not shrink the variable
-            if c[z] == get_sum(l, bounds[y], bounds[z] - 1):  # if an unstable set is discovered
-                # consider stable and unstable sets beyond y (pathmax; the path is fully compressed)
+            if c[z] == get_sum(l, bounds[y], bounds[z] - 1):  # an unstable set is found
+                # the stable and unstable sets after y (the path is fully compressed)
                 y = max(y, sets[y])
                 path_set(sets, sets[y], j - 1, y)  # mark the new unstable set
                 sets[y] = j - 1
         path_set(tl, x + 1, z, z)  # path compression
-    if sets[nb] != 0:  # if there is a failure set
+    if sets[nb] != 0:  # a failure set
         return False
-    # Perform path compression over all elements in the stable interval data structure. This data structure will no
-    # longer be modified and will be accessed n or 2n times. Therefore, we can afford a linear time compression.
+    # Compress all the paths of the stable intervals: they do not change after this point, and the code reads them n or
+    # 2n times.
     for i in range(nb + 1, 0, -1):
         if stable_intervals[i] > i:
             stable_intervals[i] = w
         else:
             w = i
-    # For all variables that are not a subset of a stable set, shrink the lower bound.
+    # shrink the lower bound of each variable that is not in a stable set
     for i in range(n - 1, -1, -1):
         x = ranks[max_sorted_vars[i], DOMAIN_MIN]
         y = ranks[max_sorted_vars[i], DOMAIN_MAX]
@@ -400,7 +398,6 @@ def filter_lower_min(
             if domains[variable, DOMAIN_MIN] != new_min:
                 domains[variable, DOMAIN_MIN] = new_min
                 prop_state[0] = 1
-            # changes = 1
     return True
 
 
@@ -423,7 +420,7 @@ def filter_upper_min(
     w = 0
     for i in range(nb + 1):
         c[i] = get_sum(l, bounds[i], bounds[i + 1] - 1)
-        if c[i] == 0:  # if the capacity between both bounds is zero, we have an unstable set between these two bounds
+        if c[i] == 0:  # a capacity of zero between the two bounds: an unstable set
             tl[i] = w
         else:
             tl[w] = w = i
@@ -436,14 +433,12 @@ def filter_upper_min(
             sets[w] = i
             w = i
     sets[w] = nb + 1
-    for i in range(n - 1, -1, -1):  # visit intervals in decreasing max order
+    for i in range(n - 1, -1, -1):  # in decreasing max order
         x = ranks[min_sorted_vars[i], DOMAIN_MAX]
         y = ranks[min_sorted_vars[i], DOMAIN_MIN]
-        # solve the lower bound problem
         z = path_min(tl, x - 1)
         j = tl[z]
-        # If the variable is not in a discovered stable set
-        # Possible optimization: use the array stable_intervals to perform this test
+        # the variable is not in a known stable set (stable_intervals could do this test)
         if c[z] > get_sum(l, bounds[z], bounds[y] - 1):
             c[z] -= 1
             if c[z] == 0:
@@ -458,7 +453,7 @@ def filter_upper_min(
                 new_maxs[i] = x
             if c[z] == get_sum(l, bounds[z], bounds[y] - 1):
                 y = min(y, sets[y])
-                path_set(sets, sets[y], j + 1, y)  # loop
+                path_set(sets, sets[y], j + 1, y)
                 sets[y] = j + 1
         path_set(tl, x - 1, z, z)
     #  For all variables that are not subsets of a stable set, shrink the lower bound.
@@ -471,7 +466,6 @@ def filter_upper_min(
             if domains[variable, DOMAIN_MAX] != new_max:
                 domains[variable, DOMAIN_MAX] = new_max
                 prop_state[0] = 1
-            # changes = 1
     return True
 
 
@@ -496,7 +490,7 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
     :return: True when no assignment can violate the constraint
     :rtype: bool
     """
-    m = (len(parameters) - 1) >> 1  # number of values
+    m = (len(parameters) - 1) >> 1  # the number of values
     for j in range(m):
         if parameters[1 + m + j] < n:
             return False
@@ -529,8 +523,8 @@ def _is_entailed(domains: NDArray, parameters: NDArray, m: int, possible: NDArra
     :rtype: bool
     """
     first_value = parameters[0]
-    # the counts add up to the domains' total width in the cover, so a total above the summed upper capacities rules
-    # entailment out: a read-only pass that spares the counting when, as usual, the capacities are tight
+    # a total width above the sum of the upper capacities excludes entailment: this read-only pass usually avoids the
+    # counting
     width = 0
     for i in range(len(domains)):
         lo = max(domains[i, DOMAIN_MIN], first_value)
@@ -582,10 +576,10 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     :rtype: int
     """
     n = len(domains)
-    m = (len(parameters) - 1) >> 1  # number of values
+    m = (len(parameters) - 1) >> 1  # the number of values
     bounds_nb = 2 * (n + 1)
     psum_nb = 2 * (m + 6)
-    # cell 0 is the change report the engine pre-sets and reads back; this propagator's own state follows
+    # cell 0 is the change report; the state of the propagator follows
     psum_buffer = prop_state[2 : 2 + 2 * psum_nb]
     l = psum_buffer[:psum_nb].reshape(2, m + 6)
     u = psum_buffer[psum_nb:].reshape(2, m + 6)
@@ -604,35 +598,17 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     counts_start = zero_start + 2 * bounds_nb + n
     possible = scratch[counts_start : counts_start + m + 1]
     fixed = scratch[counts_start + m + 1 :]
-    # these three used to come from a fresh np.zeros every call; the persistent block needs the same
-    # re-zeroing done explicitly, since it is no longer implied by a fresh allocation.
-    #
-    # Two of the three are wider than they have to be, and the third is not, which is worth writing down
-    # because the asymmetry is not visible from here. filter_lower_min writes stable_intervals and
-    # stable_sets over [1, nb + 1] before it reads either, and nothing in the algorithm reaches above
-    # nb + 1: every value the two hold is a bound index no greater than that, path_max only ascends
-    # through them, and path_set only walks where path_max can reach. Index 0 is the one cell that is
-    # reachable and never written -- path_max is entered at stable_sets[y], which is 0 for the
-    # lowest-ranked bound -- so for those two, `[0] = 0` is the whole of what the fill is doing. new_mins
-    # gets no such argument: it is written inside one branch and read inside another, so whether a stale
-    # cell can be read at all rests on those two conditions agreeing, which is the algorithm's invariant
-    # and not something this code states.
-    #
-    # The narrow version was written and measured, and measures nothing: statistics identical on five gcc
-    # models, and 0.7-1.2% on sports(8), against a model that drifts 10.6% run to run on this machine.
-    # bounds_nb is 29 there, so all three arrays are ~284 bytes and never leave L1 however they are
-    # filled -- the same reason every array merge and shrink tried here has measured zero. It was left
-    # alone rather than landed: it trades a fill that is correct whatever the index ranges do for a
-    # reachability argument that nothing checks, and buys nothing for it.
-    prop_state[0] = 0  # raised at each write below: the engine skips the write-back scan while it stays 0
+    # The block is persistent, so it must be set to zero again at each call. filter_lower_min writes stable_intervals
+    # and stable_sets over [1, nb + 1] before it reads them, so only their cell 0 needs the zero; new_mins has no such
+    # guarantee. A narrower fill measured no gain: the arrays stay in L1.
+    prop_state[0] = 0  # raised at each write below; the engine skips the scan while it stays 0
     if _is_entailed(domains, parameters, m, possible, fixed):
         return PROP_ENTAILMENT
-    cold = prop_state[1] == 0  # the block is zeroed at solver init, so 0 means never called on this block
+    cold = prop_state[1] == 0  # the block is zero at init
     if cold:
         prop_state[1] = 1
-        # l and u are a function of parameters, which the engine never writes, so they are built once here
-        # rather than on every call. init_partial_sum_into walks the ds row instead of filling it, so the
-        # table has to start zeroed, exactly as the np.zeros this replaced left it.
+        # l and u depend only on the parameters: build them once. init_partial_sum_into does not fill the ds row, so the
+        # table must start at zero.
         psum_buffer.fill(0)
         init_partial_sum_into(l, parameters[0], m, parameters[1 : 1 + m])
         init_partial_sum_into(u, parameters[0], m, parameters[1 + m :])
@@ -681,9 +657,8 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
             n, nb, t, d, h, bounds, domains, ranks, min_sorted_vars, l, stable_intervals, new_mins, prop_state
         ):
             return PROP_INCONSISTENCY
-        # The passes can leave a bound on a value of capacity 0, which only the Hall reasoning of another call
-        # would move off: move it here, and run the passes again when that moved one, so that a call is its own
-        # fixpoint. Without a capacity of 0 this never moves anything.
+        # The passes can leave a bound on a value of capacity 0: move it, and run the passes again when it moved, so
+        # that a call is its own fixpoint.
         moved = skip_zero_capacities(domains, parameters, m)
         if moved < 0:
             return PROP_INCONSISTENCY
@@ -873,7 +848,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
     m = (len(parameters) - 1) >> 1
     first_value = int(parameters[0])
     last_value = first_value + m - 1
-    # no variable has a value outside the span of the domains: the searches stay in it
+    # no variable has a value outside the span of the domains
     span_lo = last_value
     span_hi = first_value
     for y in range(len(domains)):
@@ -890,11 +865,11 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
             for a in range(x_min, max(first_value, span_lo) - 1, -1):
                 up += gcc_capacity(parameters, m, n, a, True)
                 if up >= n:
-                    # the n - 1 other variables cannot fill a larger interval either
+                    # the n - 1 other variables cannot fill a larger interval
                     break
                 row = gcc_explain_full(domains, var_idx, a, value - 1, up, 1, out)
                 if row >= 0:
-                    # row 0 is the bound of x that puts x in front of the interval
+                    # row 0 is the bound of x that puts x before the interval
                     write_literal(out, 0, var_idx, DOMAIN_MIN, a)
                     return row
             # the lower capacities: x takes a value in [value, b]
@@ -914,7 +889,7 @@ def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, 
                     break
                 row = gcc_explain_full(domains, var_idx, value + 1, b, up, 1, out)
                 if row >= 0:
-                    # row 0 is the bound of x that puts x in front of the interval
+                    # row 0 is the bound of x that puts x before the interval
                     write_literal(out, 0, var_idx, DOMAIN_MAX, b)
                     return row
             low = 0

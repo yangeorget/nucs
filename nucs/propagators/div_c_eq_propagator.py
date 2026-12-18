@@ -97,10 +97,10 @@ def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     x = domains[0]
     y = domains[1]
     c = int(parameters[0])
-    if c == 0:  # division by zero is undefined: the constraint holds for no value
+    if c == 0:  # division by zero: no value satisfies the constraint
         return PROP_INCONSISTENCY
-    m = abs(c)  # x div c = -(x div m); work with the positive magnitude and flip the sign for c < 0
-    # tighten y to the image of x's bounds; _tdiv is monotonic non-decreasing in x
+    m = abs(c)  # x div c = -(x div m): use the positive m and change the sign for c < 0
+    # _tdiv is monotone in x
     q_xmin = _tdiv(x[DOMAIN_MIN], m)
     q_xmax = _tdiv(x[DOMAIN_MAX], m)
     if c > 0:
@@ -113,15 +113,14 @@ def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     y[DOMAIN_MAX] = min(y[DOMAIN_MAX], new_y_max)
     if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
-    # prune x to the preimage of y's bounds, mapping y back to the quotient q = x div m
+    # prune x to the preimage of the bounds of y
     if c > 0:
         ql = y[DOMAIN_MIN]
         qu = y[DOMAIN_MAX]
     else:
         ql = -y[DOMAIN_MAX]
         qu = -y[DOMAIN_MIN]
-    # smallest x with (x div m) >= ql is the lower edge of the ql block; largest x with (x div m) <= qu is
-    # the upper edge of the qu block
+    # the smallest x with (x div m) >= ql, and the largest x with (x div m) <= qu
     new_x_min = ql * m if ql > 0 else ql * m - m + 1
     new_x_max = qu * m + m - 1 if qu >= 0 else qu * m
     x[DOMAIN_MIN] = max(x[DOMAIN_MIN], new_x_min)

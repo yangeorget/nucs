@@ -61,7 +61,7 @@ def get_triggers_lexleq(n: int, variable: int, parameters: NDArray) -> int:
 # The state block: the two resumable positions of the automaton, then the change report.
 STATE_Q = 0  # trailed: alpha in the paper
 STATE_R = 1  # trailed: beta in the paper
-STATE_REPORT = 2  # the first hint cell, which is where the engine looks
+STATE_REPORT = 2  # the first hint cell
 
 
 def get_state_lexleq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -263,6 +263,6 @@ def compute_domains_lexleq(domains: NDArray, parameters: NDArray, prop_state: ND
     """
     n = len(domains) >> 1
     prop_state[STATE_REPORT] = 0  # cleared here and raised again by any write, see tighten_max
-    # resume the scan past the prefix already known equal, rather than walking it again: see get_state_lexleq
+    # start the scan after the prefix that is already known equal (see get_state_lexleq)
     q = prop_state[STATE_Q]
     return compute_domains_1(domains[:n], domains[n:], n, q, q, prop_state[STATE_R], 0, prop_state)

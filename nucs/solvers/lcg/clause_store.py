@@ -71,40 +71,37 @@ from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_is
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.state import tighten_at
 
-# The column of clause_lits after the literal: the node of the literal, -1 when the literal has had no watch since the
-# last rebuild of the nodes.
+# The column of clause_lits after the literal: its node, -1 when it has had no watch since the last rebuild.
 LIT_NODE = LIT_WIDTH
 CLAUSE_LIT_WIDTH = LIT_WIDTH + 1
 
-# The columns of nodes. Watches is a flat array: clause c owns the watches 2c and 2c + 1, and watches[w] is the next
-# watch of the node of w, -1 at the end.
-# the value of the literal, negated when the bound of the node is a MAX. It fits in an int32: only [x >= INT32_MIN]
-# would not, and this literal is always true, so no clause has it
+# The columns of nodes. Clause c owns the watches 2c and 2c + 1; watches[w] is the next watch of the node of w, -1 at
+# the end. NODE_KEY is the value of the literal, negated for a MAX bound; it fits in an int32, because no clause has [x
+# >= INT32_MIN].
 NODE_KEY = 0
-NODE_NEXT = 1  # the next node of the same bound, in the order of the keys, -1 at the end
-NODE_WATCH = 2  # the first watch of the node, -1 when the node has none
+NODE_NEXT = 1  # in the order of the keys, -1 at the end
+NODE_WATCH = 2  # -1 when none
 NODE_WIDTH = 3
 
 # The cells of store_top.
-STORE_CLAUSE_NB = 0  # the number of clauses in the store
-STORE_LIT_NB = 1  # the number of literals of these clauses
-STORE_UNIT_NB = 2  # the number of clauses with one literal, in unit_lits
-STORE_REDUCTION_CONFLICT_NB = 3  # the number of conflicts (STATS_LCG_IDX_CONFLICT_NB) at which the next reduction runs
-STORE_NODE_NB = 4  # the number of nodes in use
+STORE_CLAUSE_NB = 0
+STORE_LIT_NB = 1
+STORE_UNIT_NB = 2  # in unit_lits
+STORE_REDUCTION_CONFLICT_NB = 3  # the conflict count of the next reduction
+STORE_NODE_NB = 4
 STORE_WIDTH = 5
 
-# The reductions of the store, as in Glucose: the first one after REDUCTION_FIRST conflicts, and each next one after
-# REDUCTION_INCREMENT conflicts more than the interval before it.
+# The reductions of the store, as in Glucose: the first after REDUCTION_FIRST conflicts, and each interval
+# REDUCTION_INCREMENT conflicts longer than the one before.
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
-REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is kept while the walk marks it
-# the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: the reduction
-# keeps each clause with this LBD, with or without a mark of use (reduce_clause_store)
+REDUCTION_GLUE_LBD = 2  # the reduction keeps a marked clause with an LBD of at most this value
+# the LBD of the clause of a nogood of the decisions (such as that of a solution): the reduction always keeps it
 KEPT_CLAUSE_LBD = 0
 
-# What propagate_clauses returns when no clause fails; a clause that fails returns its index instead.
-CLAUSES_PROPAGATED = -1  # the propagation visited the watches of all the rows
-CLAUSES_ITRAIL_FULL = -2  # the implication trail has no room for the next row
+# What propagate_clauses returns when no clause fails; a failed clause returns its index.
+CLAUSES_PROPAGATED = -1
+CLAUSES_ITRAIL_FULL = -2
 
 
 @njit(cache=True, inline="always")
@@ -121,7 +118,7 @@ def bound_key(side: int, value: int) -> int:
     :return: the key
     :rtype: int
     """
-    # in 64 bits: the negation of the lowest int32 does not fit in 32 bits
+    # 64 bits: the negation of the lowest int32 does not fit in 32 bits
     key = int(np.int64(value))
     return key if side == DOMAIN_MIN else -key
 
@@ -236,7 +233,7 @@ def watch_literal(
     """
     node = clause_lits[lit, LIT_NODE]
     if node < 0:
-        # the literal [x >= v] becomes false by a change of x.max, and [x <= v] by a change of x.min
+        # [x >= v] becomes false when x.max changes, [x <= v] when x.min changes
         bound = clause_lits[lit, LIT_VAR_SIDE] ^ 1
         node = find_node(
             bound_head, nodes, bound_start, store_top, bound, bound_key(bound & 1, clause_lits[lit, LIT_VALUE])
@@ -464,7 +461,7 @@ def propagate_clauses(
                     previous = watch
                     watch = next_watch
                     continue
-                # a literal that is not false takes the place of the watched one
+                # a literal that is not false replaces the watched one
                 replacement = start + 2
                 end = clause_start[clause + 1]
                 while replacement < end and lit_is_false(
@@ -563,7 +560,7 @@ def store_clause(
     clause_lits[start : start + lit_nb, LIT_NODE] = -1
     clause_start[clause + 1] = start + lit_nb
     clause_lbd[clause] = lbd
-    clause_used[clause] = 0  # the assertion at the backjump is not a use: each new clause sets its literal once
+    clause_used[clause] = 0  # the assertion at the backjump is not a use
     store_top[STORE_CLAUSE_NB] = clause + 1
     store_top[STORE_LIT_NB] = start + lit_nb
     return clause
@@ -683,7 +680,7 @@ def attach_clause(
     """
     start = clause_start[clause]
     end = clause_start[clause + 1]
-    # the rank of a literal: the row that made it false, and above all the rows for a literal that is not false
+    # the rank of a literal: the row that made it false, or above all the rows when it is not false
     first = second = -1
     first_rank = second_rank = -2
     free_nb = 0
@@ -701,7 +698,7 @@ def attach_clause(
             first, first_rank = lit, rank
         elif rank > second_rank:
             second, second_rank = lit, rank
-    # the two best literals go to the first two positions; the first swap can move the second best literal
+    # the two best literals go first; the first swap can move the second best one
     swap_lits(clause_lits, start, first)
     swap_lits(clause_lits, start + 1, first if second == start else second)
     for slot in range(2):
@@ -709,12 +706,10 @@ def attach_clause(
             clause_lits, bound_head, nodes, bound_start, watches, store_top, (clause << 1) | slot, start + slot
         )
     if free_nb == 0:
-        # the caller analyzes the clause as a conflict, then backjumps. A backjump that keeps the second watch false and
-        # frees the first one makes the clause unit, and no later change of the bound of the second watch visits it:
-        # the walks start after the node of the last row of the bound (design/proposals/lcg.md, 4.8). Thus the
-        # propagation goes back to the row that made the second watch false, and visits it again. The clause gets no mark
-        # of use, as the walk would give it at a failure: the analysis learns a new clause from it at once, and the
-        # search uses the new clause (design/proposals/lcg.md, 6.4, "By use": only the walk sets the mark)
+        # The caller analyzes the clause, then backjumps. A backjump can make the clause unit with its second watch
+        # still false, and no later walk visits it (design/proposals/lcg.md, 4.8). Thus the propagation goes back to the
+        # row that made the second watch false. The clause gets no mark of use: only the walk sets the mark (lcg.md,
+        # 6.4).
         if second_rank >= 0:
             clause_head[0] = min(clause_head[0], second_rank)
         return False
@@ -933,11 +928,11 @@ def reduce_clause_store(
     kept = np.ones(clause_nb, dtype=np.bool_)
     for row in range(itrail_sz):
         if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
-            kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: not a candidate, and kept below
+            kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: kept, and not a candidate
     lbds = clause_lbd[:clause_nb]
     used = clause_used[:clause_nb] != 0
     candidates = np.nonzero(kept & (lbds > KEPT_CLAUSE_LBD) & np.logical_not(used & (lbds <= REDUCTION_GLUE_LBD)))[0]
-    # the clauses with no mark first, then the highest LBD: a stable sort keeps the oldest first among equals
+    # the clauses with no mark first, then the highest LBD; the stable sort keeps the oldest first
     order_keys = used[candidates].astype(np.int64) * (np.int64(1) << 32) - lbds[candidates]
     deleted = candidates[np.argsort(order_keys, kind="mergesort")[: len(candidates) >> 1]]
     kept[:] = True
@@ -949,15 +944,15 @@ def reduce_clause_store(
         if kept[clause]:
             start = clause_start[clause]
             end = clause_start[clause + 1]
-            # the literals move down, never up: a copy in increasing order reads each cell before it writes it
+            # the literals move only down: a copy in increasing order reads each cell before it writes it
             for lit in range(start, end):
                 clause_lits[lit_nb + lit - start, LIT_VAR_SIDE] = clause_lits[lit, LIT_VAR_SIDE]
                 clause_lits[lit_nb + lit - start, LIT_VALUE] = clause_lits[lit, LIT_VALUE]
             lit_nb += end - start
-            # clause_sz + 1 <= clause + 1: the cell of the next clause is still read after this write
+            # the cell of the next clause is still read after this write
             clause_start[clause_sz + 1] = lit_nb
             clause_lbd[clause_sz] = clause_lbd[clause]
-            clause_used[clause_sz] = 0  # a new window starts for each clause that the reduction keeps
+            clause_used[clause_sz] = 0  # each kept clause starts a new window
             new_clauses[clause] = clause_sz
             clause_sz += 1
     store_top[STORE_CLAUSE_NB] = clause_sz
@@ -1012,7 +1007,7 @@ def rebuild_nodes(
     """
     clause_nb = store_top[STORE_CLAUSE_NB]
     clause_lits[: store_top[STORE_LIT_NB], LIT_NODE] = -1
-    # one sort key for each watch: its bound in the high 32 bits, the key of its literal, made positive, in the low ones
+    # the bound of the watch in the high 32 bits, the key of its literal, made positive, in the low ones
     watch_keys = np.empty(clause_nb << 1, dtype=np.int64)
     for watch in range(clause_nb << 1):
         lit = clause_start[watch >> 1] + (watch & 1)

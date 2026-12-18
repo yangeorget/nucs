@@ -72,7 +72,7 @@ def min_earliest_start_var_heuristic(
     for variable in decision_variables:
         earliest_start = domains[variable, DOMAIN_MIN]
         latest_start = domains[variable, DOMAIN_MAX]
-        # unbound, and lexicographically better on (earliest_start, latest_start)
+        # unbound, and better on (earliest_start, latest_start)
         if earliest_start < latest_start and (
             earliest_start < best_earliest_start
             or (earliest_start == best_earliest_start and latest_start < best_latest_start)

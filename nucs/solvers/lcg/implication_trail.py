@@ -40,36 +40,34 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MI
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK
 
 # The columns of a row of itrail.
-ITRAIL_VAR_SIDE = 0  # the bound that changed, (variable << 1) | side, which is also its index in state
-ITRAIL_VALUE = 1  # the new value of the bound
-ITRAIL_PREV = 2  # the row of the previous change of the same bound, -1 when there is none
-ITRAIL_CHOICEPOINT = 3  # the choice point of the change, its decision level
-ITRAIL_REASON_KIND = 4  # why the bound changed, one of REASON_*
+ITRAIL_VAR_SIDE = 0  # (variable << 1) | side, also its index in state
+ITRAIL_VALUE = 1
+ITRAIL_PREV = 2  # -1 when none
+ITRAIL_CHOICEPOINT = 3  # its decision level
+ITRAIL_REASON_KIND = 4  # one of REASON_*
 ITRAIL_REASON_DATA = 5  # the propagator for REASON_PROPAGATOR, the clause for REASON_CLAUSE, -1 otherwise
-ITRAIL_REASON_POS = 6  # for REASON_PROPAGATOR, the first row of the propagator call, -1 otherwise
-# for REASON_PROPAGATOR, the index of the variable among the variables of the propagator, -1 otherwise. A propagator can
-# have a variable twice, and each copy has its own index: this is the copy whose write moved the bound.
+ITRAIL_REASON_POS = 6  # REASON_PROPAGATOR only: the first row of the propagator call, -1 otherwise
+# REASON_PROPAGATOR only: the index of the copy of the variable whose write moved the bound, -1 otherwise
 ITRAIL_REASON_VAR_IDX = 7
-# after the walk of the row by the clause propagation, the last node of the bound that is false at the value of the row,
-# -1 when no node is false: the walk of the next change of the bound starts after it (design/proposals/lcg.md, 4.8)
+# the last node of the bound that is false at the value of the row, -1 when none: the next walk of the bound starts
+# after it (design/proposals/lcg.md, 4.8)
 ITRAIL_NODE = 8
-# a row lower on the chain of the same bound, -1 past the first row of the chain, and the number of steps down the chain
-# that this jump crosses (design/proposals/lcg.md, 4.9)
+# a lower row on the chain of the same bound (-1 past the first row) and the number of steps that it crosses (lcg.md,
+# 4.9)
 ITRAIL_JUMP = 9
 ITRAIL_SPAN = 10
 ITRAIL_WIDTH = 11
 
 # The kinds of reasons.
-REASON_DECISION = 0  # a decision of the search
-REASON_PROPAGATOR = 1  # a propagator made the change
-REASON_CLAUSE = 2  # a learned clause made the change (from step 9)
-REASON_ROOT = 3  # a fact that holds for the rest of the search, such as the bound of the best objective
+REASON_DECISION = 0
+REASON_PROPAGATOR = 1
+REASON_CLAUSE = 2
+REASON_ROOT = 3  # a fact for the rest of the search, such as the bound of the best objective
 
-# The rows that a step of the search can write outside the propagation: a decision moves one bound, and a backjump
-# moves one bound for the asserting literal of the learned clause and one bound for the objective.
+# The rows that a step can write outside the propagation: a decision moves one bound; a backjump moves the bound of the
+# asserting literal and that of the objective.
 ITRAIL_STEP_ROW_NB = 2
 
-# What the debug replay check returns when the implication trail agrees with state.
 ITRAIL_VALID = -1
 
 
@@ -403,8 +401,8 @@ def allocate_itrail(domain_nb: int) -> tuple[NDArray, NDArray, NDArray]:
              when the bound has its root value
     :rtype: Tuple[NDArray, NDArray, NDArray]
     """
-    # The implication trail holds only the changes on the current path. The floor is that of the undo trail; the
-    # second term gives a wide model 16 changes of each bound before the first growth.
+    # only the changes on the current path; the second term gives a wide model 16 changes of each bound before the first
+    # growth
     itrail = np.empty((max(1 << 16, 32 * domain_nb), ITRAIL_WIDTH), dtype=np.int32)
     itrail_top = np.zeros((1,), dtype=np.int32)
     itrail_last = np.full(2 * domain_nb, -1, dtype=np.int32)

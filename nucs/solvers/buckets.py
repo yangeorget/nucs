@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 
 from nucs.problems.problem import BUCKET_NB
 
-# the queue array starts with a head and a tail per bucket (see buckets_create)
+# a head and a tail per bucket, then the links
 STORAGE_OFFSET = BUCKET_NB << 1
 
 
@@ -72,8 +72,7 @@ def buckets_empty(buckets: NDArray, propagator_nb: int) -> None:
     buckets[-1] = BUCKET_NB
 
 
-# always inlined, like buckets_pop: bc_algorithm is compiled without the reference-counting runtime, and a helper
-# compiled on its own is inlined into it with the refcounts of whichever context first compiled it into the cache
+# inlined: bc_algorithm is compiled without the refcount runtime, and a helper compiled alone brings refcounts into it
 @njit(cache=True, inline="always")
 def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int) -> None:
     """
@@ -96,12 +95,12 @@ def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int)
         return
     if bucket >= BUCKET_NB:
         bucket = BUCKET_NB - 1
-    buckets[STORAGE_OFFSET + idx] = -1  # new tail has no successor
+    buckets[STORAGE_OFFSET + idx] = -1
     old_tail = buckets[BUCKET_NB + bucket]
     if old_tail == -1:
-        buckets[bucket] = idx  # bucket was empty, set head
+        buckets[bucket] = idx  # the bucket was empty
     else:
-        buckets[STORAGE_OFFSET + old_tail] = idx  # link previous tail to new node
+        buckets[STORAGE_OFFSET + old_tail] = idx
     buckets[BUCKET_NB + bucket] = idx
     buckets[membership_idx] = 1
     buckets[-1] = min(buckets[-1], bucket)
@@ -125,7 +124,7 @@ def buckets_pop(buckets: NDArray, membership_offset: int) -> int:
     new_head = buckets[STORAGE_OFFSET + idx]
     buckets[bucket] = new_head
     if new_head == -1:
-        buckets[BUCKET_NB + bucket] = -1  # bucket now empty, clear tail too
+        buckets[BUCKET_NB + bucket] = -1  # the bucket is empty
     buckets[membership_offset + idx] = 0
     buckets[-1] = bucket
     return idx

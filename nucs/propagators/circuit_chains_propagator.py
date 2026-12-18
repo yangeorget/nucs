@@ -26,7 +26,7 @@ from nucs.constants import (
 )
 from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds, write_literal
 
-# what scan_fixed_successors finds in the fixed successors of a box
+# what scan_fixed_successors finds
 CHAINS_OPEN = 0  # fixed chains only: the rules of _excluded apply
 CHAINS_CIRCUIT = 1  # a fixed circuit over each node
 CHAINS_SELF_LOOP = 2  # a node fixed to itself
@@ -120,7 +120,7 @@ def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_s
     n = len(domains)
     offset = int(parameters[0])
     fixed_pred = prop_state[0:n]  # 1 + the fixed predecessor of each node, or 0
-    chain_start = prop_state[n : 2 * n]  # 1 + the start a fixed chain's end cannot close onto, or 0
+    chain_start = prop_state[n : 2 * n]  # 1 + the start that the end of a fixed chain cannot close onto, or 0
     visited = prop_state[2 * n : 3 * n]
     for i in range(n):
         domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], offset)
@@ -213,7 +213,7 @@ def scan_fixed_successors(
             if fixed_pred[j] != 0:
                 return CHAINS_SHARED_SUCCESSOR, fixed_pred[j] - 1, i
             fixed_pred[j] = i + 1
-    # walk each fixed chain from its start: its end cannot close it unless it spans every node
+    # the end of each fixed chain cannot close it, unless the chain has all the nodes
     for start in range(n):
         if fixed_pred[start] != 0 or domains[start, DOMAIN_MIN] != domains[start, DOMAIN_MAX]:
             continue
@@ -226,7 +226,7 @@ def scan_fixed_successors(
             length += 1
         if length < n - 1:
             chain_start[end] = start + 1
-    # a fixed node no chain walk reached lies on a fixed cycle, which must span every node
+    # a fixed node that no walk reached is on a fixed cycle, which must have all the nodes
     for i in range(n):
         if visited[i] == 0 and domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             j = i
@@ -286,7 +286,7 @@ def explain_circuit_chains(
     n = len(domains)
     offset = int(parameters[0])
     if var_idx >= 0 and (value <= offset if side == DOMAIN_MIN else value >= offset + n - 1):
-        return 0  # a label of a node: the constraint alone gives the literal
+        return 0  # the constraint alone gives the literal
     if var_idx < 0:
         for k in range(n):
             if domains[k, DOMAIN_MIN] > offset + n - 1:

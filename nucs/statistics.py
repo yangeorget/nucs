@@ -37,12 +37,11 @@ STATS_MAX = 11
     STATS_IDX_SOLVER_RESTART_NB,
 ) = tuple(range(STATS_MAX))
 
-# The statistics array carries a per-algorithm tail after the STATS_MAX global counters: two counters per
-# registered algorithm, at STATS_MAX + STATS_ALG_WIDTH * algorithm. It rides along in the same array so the
-# jitted consistency-algorithm signature does not have to grow a parameter for it.
+# Two counters per registered algorithm, after the STATS_MAX global counters, at STATS_MAX + STATS_ALG_WIDTH *
+# algorithm: in the same array, so that the jitted signature does not change.
 STATS_ALG_WIDTH = 2
-STATS_ALG_IDX_FILTER_NB = 0  # calls made
-STATS_ALG_IDX_FILTER_NO_CHANGE_NB = 1  # calls that pruned nothing
+STATS_ALG_IDX_FILTER_NB = 0
+STATS_ALG_IDX_FILTER_NO_CHANGE_NB = 1  # the calls that pruned nothing
 
 STATS_LBL_ALG_BC_NB = "ALG_BC_NB"
 STATS_LBL_PROPAGATOR_ENTAILMENT_NB = "PROPAGATOR_ENTAILMENT_NB"
@@ -56,25 +55,20 @@ STATS_LBL_SOLVER_CHOICE_NB = "SOLVER_CHOICE_NB"
 STATS_LBL_SOLVER_ELAPSED_TIME = "SOLVER_ELAPSED_TIME_MS"
 STATS_LBL_SOLVER_RESTART_NB = "SOLVER_RESTART_NB"
 
-# The statistics of the learning of LcgSolver, in an array of their own, so that the array of BacktrackSolver and its
-# propagation loop do not change. The global counters come first, then one cell for each registered algorithm, at
-# STATS_LCG_MAX + algorithm: the explanations that the conflict analysis asked of the propagators of the algorithm.
-# The explanation counters measure the work of the analysis: they include the explanations of an analysis that gives
-# no asserting clause and starts again on the decisions of the path.
-# The means are not counters: the mean length of the learned clauses is STATS_LCG_IDX_LEARNED_LIT_NB divided by
-# STATS_LCG_IDX_CONFLICT_NB, and the mean LBD is STATS_LCG_IDX_LEARNED_LBD_SUM divided by STATS_LCG_IDX_CONFLICT_NB.
-# The empty clause, at most one at the end of a search, counts as a conflict with no literal and an LBD of 0.
+# The statistics of LcgSolver, in their own array, so that BacktrackSolver does not change. The global counters, then
+# one cell per algorithm at STATS_LCG_MAX + algorithm: the explanations that the analysis asked of its propagators. The
+# mean clause length is LEARNED_LIT_NB / CONFLICT_NB, the mean LBD LEARNED_LBD_SUM / CONFLICT_NB. The empty clause
+# counts as a conflict with no literal and an LBD of 0.
 STATS_LCG_MAX = 7
 (
-    # the levels that the backjumps removed, from the level of the search, not of the conflict: chronological
-    # backtracking would remove 1 for each conflict
+    # from the level of the search, not of the conflict: chronological backtracking would remove 1 for each conflict
     STATS_LCG_IDX_BACKJUMP_LEVEL_NB,
-    STATS_LCG_IDX_CLAUSE_EXPLANATION_NB,  # the explanations that the conflict analysis asked of the learned clauses
-    STATS_LCG_IDX_CONFLICT_NB,  # the conflicts that the analysis turned into a clause, the nogoods of solutions included
-    STATS_LCG_IDX_DELETED_CLAUSE_NB,  # the clauses that the reductions of the store deleted
-    STATS_LCG_IDX_LEARNED_LBD_SUM,  # the sum of the LBDs of the learned clauses
-    STATS_LCG_IDX_LEARNED_LIT_NB,  # the literals of the learned clauses
-    STATS_LCG_IDX_REDUCTION_NB,  # the reductions of the store of the learned clauses
+    STATS_LCG_IDX_CLAUSE_EXPLANATION_NB,
+    STATS_LCG_IDX_CONFLICT_NB,  # the nogoods of the solutions included
+    STATS_LCG_IDX_DELETED_CLAUSE_NB,
+    STATS_LCG_IDX_LEARNED_LBD_SUM,
+    STATS_LCG_IDX_LEARNED_LIT_NB,
+    STATS_LCG_IDX_REDUCTION_NB,
 ) = tuple(range(STATS_LCG_MAX))
 
 STATS_LCG_LBL_BACKJUMP_LEVEL_NB = "LCG_BACKJUMP_LEVEL_NB"
@@ -131,7 +125,7 @@ def statistics_as_dictionary(statistics: NDArray, algorithm_names: Sequence[str]
         STATS_LBL_SOLVER_CHOICE_DEPTH: int(statistics[STATS_IDX_SOLVER_CHOICE_DEPTH]),
         STATS_LBL_SOLVER_RESTART_NB: int(statistics[STATS_IDX_SOLVER_RESTART_NB]),
         STATS_LBL_SOLUTION_NB: int(statistics[STATS_IDX_SOLUTION_NB]),
-        # the statistics array accumulates nanoseconds, the reported statistic is in milliseconds
+        # nanoseconds in the array, milliseconds in the report
         STATS_LBL_SOLVER_ELAPSED_TIME: int(statistics[STATS_IDX_SOLVER_ELAPSED_TIME]) // 1_000_000,
     }
     for algorithm, name in enumerate(algorithm_names):

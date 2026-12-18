@@ -150,7 +150,6 @@ def select_variable(
     :return: the search that owns the decision, and the variable, -1 when no search has an unbound variable
     :rtype: Tuple[int, int]
     """
-    # search_idx is set before the loop so that it has a value on every path
     search_idx = 0
     variable = -1
     conflict_variable = search_control[SEARCH_CONTROL_CONFLICT_VARIABLE]

@@ -86,7 +86,7 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
     :return: False when the resource is overloaded (inconsistent), True otherwise
     :rtype: bool
     """
-    # collect the boundaries of the non-empty compulsory parts
+    # the bounds of the non-empty compulsory parts
     bounds = np.empty(2 * n, dtype=np.int64)
     bound_nb = 0
     for i in range(n):
@@ -96,9 +96,9 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
             bounds[bound_nb + 1] = ect
             bound_nb += 2
     if bound_nb == 0:
-        return True  # no compulsory part: nothing forces the profile, nothing to filter
+        return True  # no compulsory part: nothing to filter
     sorted_bounds = np.sort(bounds[:bound_nb])
-    # the distinct boundaries delimit the profile segments [seg_start, seg_end)
+    # the segments [seg_start, seg_end) of the profile
     seg_start = np.empty(bound_nb, dtype=np.int64)
     seg_end = np.empty(bound_nb, dtype=np.int64)
     seg_nb = 0
@@ -107,19 +107,19 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
             seg_start[seg_nb] = sorted_bounds[idx - 1]
             seg_end[seg_nb] = sorted_bounds[idx]
             seg_nb += 1
-    # the profile height of each segment (sum of the demands of the tasks whose compulsory part covers it)
+    # the height of each segment: the demands of the compulsory parts that cover it
     seg_height = np.zeros(seg_nb, dtype=np.int64)
     for s in range(seg_nb):
         a = seg_start[s]
         b = seg_end[s]
         total = 0
         for j in range(n):
-            if p[j] > 0 and h[j] > 0 and lst[j] <= a and est[j] + p[j] >= b:  # cp of j covers [a, b)
+            if p[j] > 0 and h[j] > 0 and lst[j] <= a and est[j] + p[j] >= b:  # the compulsory part of j covers [a, b)
                 total += h[j]
         if total > capacity:
             return False  # overload
         seg_height[s] = total
-    # push each task past the regions where it would not fit alongside the others' profile
+    # push each task past the segments where it does not fit
     for i in range(n):
         if h[i] == 0 or p[i] == 0:
             continue
@@ -129,10 +129,10 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
         for s in range(seg_nb):
             if seg_end[s] <= tau:
                 continue
-            if seg_start[s] >= tau + p[i]:  # the segment starts after the placement window, none left
+            if seg_start[s] >= tau + p[i]:  # the segment starts after the placement window
                 break
             height_without_i = seg_height[s]
-            if i_has_cp and lst[i] <= seg_start[s] and ect >= seg_end[s]:  # this segment includes i itself
+            if i_has_cp and lst[i] <= seg_start[s] and ect >= seg_end[s]:  # this segment includes i
                 height_without_i -= h[i]
             if height_without_i > capacity - h[i]:  # task i cannot overlap this segment
                 tau = seg_end[s]
@@ -186,10 +186,9 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
     rights = np.sort(rights)
     new_est = est.copy()
     new_lst = lst.copy()
-    # A task i moves on an interval only when h[i] * (intersection - work_i) > the slack of the interval (the two tests
-    # below, with avail = slack + h[i] * work_i). The intersection is at most p[i] and work_i is at least 0, so no task
-    # moves on an interval whose slack is at least the largest h * p: the loop over the tasks is skipped there. On
-    # nside, where energetic reasoning takes half of the time and never prunes, most intervals are of this kind.
+    # A task moves on an interval only when h[i] * (intersection - work_i) > slack. The intersection is at most p[i], so
+    # no task moves on an interval whose slack is at least the largest h * p: skip the tasks there. On nside, energetic
+    # reasoning took half of the time and never pruned.
     max_hp = 0
     for i in range(n):
         if p[i] > 0 and h[i] > 0:
@@ -206,7 +205,7 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
                 continue
             length = t2 - t1
             cap_energy = capacity * length
-            # total minimum (mandatory) energy of all tasks over [t1, t2)
+            # the minimum energy of all the tasks over [t1, t2)
             energy = 0
             for j in range(n):
                 if p[j] > 0 and h[j] > 0:
@@ -221,7 +220,7 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
             if energy > cap_energy:
                 return False  # overload
             if cap_energy - energy >= max_hp:
-                continue  # no task can move on this interval
+                continue
             for i in range(n):
                 if h[i] == 0 or p[i] == 0:
                     continue
@@ -232,16 +231,16 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
                 right = t2 - lst[i]
                 work_i = min(work_i, right)
                 work_i = max(work_i, 0)
-                avail = cap_energy - (energy - h[i] * work_i)  # energy this interval leaves for task i
+                avail = cap_energy - (energy - h[i] * work_i)  # the energy that this interval leaves for task i
                 if avail < 0:
                     continue
                 slack = avail // h[i]
-                # raise the earliest start if task i, left-shifted, would not fit
+                # raise the earliest start when task i, shifted left, does not fit
                 left_intersection = min(est[i] + p[i], t2) - max(est[i], t1)
                 if left_intersection > 0 and h[i] * left_intersection > avail:
                     raised = t2 - slack
                     new_est[i] = max(new_est[i], raised)
-                # lower the latest start if task i, right-shifted, would not fit
+                # lower the latest start when task i, shifted right, does not fit
                 right_intersection = min(lst[i] + p[i], t2) - max(lst[i], t1)
                 if right_intersection > 0 and h[i] * right_intersection > avail:
                     lowered = t1 + slack - p[i]
@@ -281,10 +280,9 @@ def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, c
     """
     mest = np.empty(n, dtype=np.int64)
     mlst = np.empty(n, dtype=np.int64)
-    # raise earliest start times
     if not _filter_est(est, lst, p, h, n, capacity):
         return False
-    # lower latest start times by mirroring time (a start s maps to -(s + p)) and reusing the filter
+    # lower the latest starts: mirror the time (s becomes -(s + p)) and use the same filter
     for i in range(n):
         mest[i] = -(lst[i] + p[i])
         mlst[i] = -(est[i] + p[i])
@@ -292,11 +290,10 @@ def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, c
         return False
     for i in range(n):
         lst[i] = -mest[i] - p[i]
-    # energetic reasoning: stronger interval-based filtering of both bounds
     if not _filter_energetic(est, lst, p, h, n, capacity):
         return False
     for i in range(n):
-        if est[i] > lst[i]:  # the start window has emptied
+        if est[i] > lst[i]:  # the start window is empty
             return False
     return True
 
@@ -362,7 +359,7 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
         p[i] = parameters[i]
         h[i] = parameters[n + i]
         if h[i] > capacity and p[i] > 0:
-            return PROP_INCONSISTENCY  # a single task already exceeds the capacity
+            return PROP_INCONSISTENCY  # one task is above the capacity
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
     ground_nb = 0
@@ -373,7 +370,7 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
             return PROP_INCONSISTENCY
         if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             ground_nb += 1
-    # When every start time is fixed and the profile fits, the constraint can no longer be violated.
+    # all the starts are fixed and the profile fits
     if ground_nb == n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
@@ -467,10 +464,10 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
     for i in range(n):
         est[i] = domains[i, DOMAIN_MIN]
         lst[i] = domains[i, DOMAIN_MAX]
-        p[i] = domains[n + i, DOMAIN_MIN]  # the minimum duration: a sound lower bound on the compulsory part
+        p[i] = domains[n + i, DOMAIN_MIN]  # the minimum duration: a lower bound of the compulsory part
         h[i] = parameters[i]
         if h[i] > capacity and p[i] > 0:
-            return PROP_INCONSISTENCY  # a single task already exceeds the capacity
+            return PROP_INCONSISTENCY  # one task is above the capacity
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
     for i in range(n):
@@ -482,7 +479,7 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
     for i in range(2 * n):
         if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             ground_nb += 1
-    # entail only when every start and every duration is fixed (a free duration can still change the profile)
+    # entailed only when all the starts and durations are fixed: a free duration can change the profile
     if ground_nb == 2 * n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

@@ -79,11 +79,10 @@ def compute_domains_element_eq(domains: NDArray, parameters: NDArray, prop_state
     l = parameters
     i = domains[0]
     v = domains[1]
-    # i could be updated only once
     i[DOMAIN_MIN] = max(i[DOMAIN_MIN], 0)
     i[DOMAIN_MAX] = min(i[DOMAIN_MAX], len(l) - 1)
     if i[DOMAIN_MIN] > i[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY  # no index of l left: the scan below would not narrow v, it would empty it
+        return PROP_INCONSISTENCY  # no index of l is left: the scan below would empty v
     l_v_min = sys.maxsize
     l_v_max = -sys.maxsize
     old_v_min = v[DOMAIN_MIN]
@@ -91,12 +90,12 @@ def compute_domains_element_eq(domains: NDArray, parameters: NDArray, prop_state
     non_intersecting_idx = -1
     for idx in range(i[DOMAIN_MIN], i[DOMAIN_MAX] + 1):
         l_idx = l[idx]
-        if old_v_max < l_idx or old_v_min > l_idx:  # no intersection
+        if old_v_max < l_idx or old_v_min > l_idx:
             if non_intersecting_idx == -1:
                 non_intersecting_idx = idx
             if idx == i[DOMAIN_MIN]:
                 i[DOMAIN_MIN] += 1
-        else:  # intersection
+        else:
             non_intersecting_idx = -1
             l_v_min = min(l_v_min, l_idx)
             l_v_max = max(l_v_max, l_idx)

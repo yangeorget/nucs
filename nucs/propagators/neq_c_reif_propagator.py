@@ -81,17 +81,17 @@ def compute_domains_neq_c_reif(domains: NDArray, parameters: NDArray, prop_state
             return PROP_INCONSISTENCY
         x[:] = c
         return PROP_ENTAILMENT
-    elif b[DOMAIN_MIN] == 1:  # b is true: x != c (bounds can only drop c when it sits on a bound)
+    elif b[DOMAIN_MIN] == 1:  # b is true: x != c (only a bound can remove c)
         if x[DOMAIN_MIN] == c:
-            if x[DOMAIN_MAX] == c:  # x = c: stepping a bound past an int32 limit overflows
+            if x[DOMAIN_MAX] == c:  # x = c: a step past an int32 limit overflows
                 return PROP_INCONSISTENCY
             x[DOMAIN_MIN] = c + 1
         elif x[DOMAIN_MAX] == c:
             x[DOMAIN_MAX] = c - 1
-    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed -> b = 1
+    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed: b = 1
         b[:] = 1
         return PROP_ENTAILMENT
-    elif x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed -> b = 0
+    elif x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed: b = 0
         b[:] = 0
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

@@ -73,9 +73,8 @@ def compute_domains_member(domains: NDArray, parameters: NDArray, prop_state: ND
     """
     x = domains[0]
     n = len(parameters)
-    # Domains are intervals, so filtering is bound-consistent: raise the lower bound to the smallest
-    # allowed value that is still in range, lower the upper bound to the largest one. Holes between
-    # allowed values cannot be represented and are therefore left in place.
+    # Bound consistency: raise the min to the smallest allowed value in range, lower the max to the largest. The holes
+    # stay.
     lo = 0
     while lo < n and parameters[lo] < x[DOMAIN_MIN]:
         lo += 1
@@ -88,8 +87,7 @@ def compute_domains_member(domains: NDArray, parameters: NDArray, prop_state: ND
     new_max = parameters[hi]
     x[DOMAIN_MIN] = max(x[DOMAIN_MIN], new_min)
     x[DOMAIN_MAX] = min(x[DOMAIN_MAX], new_max)
-    # The allowed values in range are consecutive integers covering the whole interval: the constraint
-    # can never be violated again.
+    # the allowed values fill the interval: the constraint always holds
     if hi - lo == new_max - new_min:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

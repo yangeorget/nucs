@@ -25,9 +25,9 @@ from nucs.constants import (
 )
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm
 
-STATE_REPORT = 0  # the engine's change-report cell, which must be the first cell of the hint suffix
-STATE_COLD = 1  # 0 until this block has been used once, so a zeroed block seeds the permutations
-STATE_ORDER = 2  # the two sort permutations, n of each, by upper bound then by lower bound
+STATE_REPORT = 0  # the change report: it must be the first hint cell
+STATE_COLD = 1  # 0 before the first use, so that a zero block seeds the permutations
+STATE_ORDER = 2  # n by upper bound, then n by lower bound
 
 
 def get_state_nvalue(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -105,26 +105,24 @@ def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: ND
     n = len(domains) - 1
     x = domains[:n]
     y = domains[n]
-    if n == 0:  # no variables: zero distinct values
+    if n == 0:
         if y[DOMAIN_MIN] > 0 or y[DOMAIN_MAX] < 0:
             return PROP_INCONSISTENCY
         y[DOMAIN_MIN] = 0
         y[DOMAIN_MAX] = 0
         return PROP_CONSISTENCY
-    # the two orders used to come from a fresh np.argsort each, which is two allocations per call and a
-    # sort seeded from scratch; they are kept in the state block instead and re-sorted from their own
-    # previous contents, which costs the inversions since the last call rather than a full sort
+    # the orders stay in the state block and are re-sorted from their previous contents: no allocation, and the cost is
+    # the inversions since the last call
     order_max = prop_state[STATE_ORDER : STATE_ORDER + n]
     order_min = prop_state[STATE_ORDER + n : STATE_ORDER + 2 * n]
-    if prop_state[STATE_COLD] == 0:  # cold: the block is zeroed at solver init, so 0 means never used
+    if prop_state[STATE_COLD] == 0:  # cold: the block is zero at init
         prop_state[STATE_COLD] = 1
         argsort_into(order_max, x, DOMAIN_MAX)
         argsort_into(order_min, x, DOMAIN_MIN)
     else:
         argsort_into_warm(order_max, x, DOMAIN_MAX)
         argsort_into_warm(order_min, x, DOMAIN_MIN)
-    # lower bound: the maximum number of pairwise-disjoint domains must take distinct values
-    # (interval-scheduling greedy over domains sorted by their upper bound)
+    # lower bound: the largest set of disjoint domains needs distinct values (a greedy pass by upper bound)
     low = 0
     last_end = 0
     for k in range(n):
@@ -132,13 +130,13 @@ def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: ND
         if low == 0 or x[i, DOMAIN_MIN] > last_end:
             low += 1
             last_end = x[i, DOMAIN_MAX]
-    # upper bound: at most min(n, number of integers in the union of the domains) distinct values exist
+    # upper bound: min(n, the size of the union of the domains)
     union = 0
     cur_lo = x[order_min[0], DOMAIN_MIN]
     cur_hi = x[order_min[0], DOMAIN_MAX]
     for k in range(1, n):
         i = order_min[k]
-        if x[i, DOMAIN_MIN] > cur_hi + 1:  # gap -> close the current merged block
+        if x[i, DOMAIN_MIN] > cur_hi + 1:  # a gap: close the current block
             union += cur_hi - cur_lo + 1
             cur_lo = x[i, DOMAIN_MIN]
             cur_hi = x[i, DOMAIN_MAX]
@@ -156,11 +154,9 @@ def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: ND
     if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
     if low == up:
-        # every assignment left in these domains has exactly this many distinct values, and y is now fixed
-        # to it: the constraint cannot be violated in this subtree. Both bounds are monotone -- narrowing
-        # only makes more domains pairwise disjoint and only shrinks their union -- so this cannot come undone
+        # all the assignments have this many distinct values, and y is fixed to it; narrowing cannot undo this
         return PROP_ENTAILMENT
-    if y[DOMAIN_MAX] == 1:  # a single distinct value: every x_i must be equal
+    if y[DOMAIN_MAX] == 1:  # one distinct value: all the x_i are equal
         lo = x[0, DOMAIN_MIN]
         hi = x[0, DOMAIN_MAX]
         for i in range(1, n):
@@ -174,5 +170,5 @@ def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: ND
                 x[i, DOMAIN_MAX] = hi
                 changed = True
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

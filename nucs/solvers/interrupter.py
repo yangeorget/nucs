@@ -20,10 +20,10 @@ from collections.abc import Callable
 
 import numpy as np
 
-# the cells of the array, one flag for each writer, which sets it; the compiled search stops when either is set
-INTERRUPTION_EXTERNAL = 0  # interrupt(): final, every later search stops too
-INTERRUPTION_DEADLINE = 1  # a timeout: cleared once the search it belongs to is over
-INTERRUPTION_WIDTH = 2  # the number of cells
+# one flag for each writer; the search stops when one of them is set
+INTERRUPTION_EXTERNAL = 0  # final: all the later searches stop too
+INTERRUPTION_DEADLINE = 1  # cleared at the end of its search
+INTERRUPTION_WIDTH = 2
 
 
 class Interrupter:
@@ -39,7 +39,7 @@ class Interrupter:
         """
         Initializes an interrupter that asks nothing yet.
         """
-        # read by run_search_loop at every node, and written possibly from another thread
+        # read at each node, written from another thread
         self.cells = np.zeros(INTERRUPTION_WIDTH, dtype=np.bool)
 
     def interrupt(self) -> None:
@@ -79,8 +79,7 @@ class Interrupter:
 
         def disarm() -> None:
             timer.cancel()
-            # a timer that fired before the cancel may still be writing: once it has ended, its cell can only be
-            # written by the clear below
+            # after the join, only the clear below writes the cell
             timer.join()
             self.cells[INTERRUPTION_DEADLINE] = False
 

@@ -16,8 +16,7 @@ from nucs.heuristics.heuristics import DOM_HEURISTIC_MAX_VALUE
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.searches import Search
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.employee_scheduling
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.employee_scheduling
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     args = parser.parse_args()
@@ -27,8 +26,7 @@ if __name__ == "__main__":
         **solver_kwargs_from_args(
             args,
             searches=[Search(decision_variables=problem.requested_shifts, dom_heuristic=DOM_HEURISTIC_MAX_VALUE)],
-            # last-conflict (measured 2026-11-03): 405 choices instead of 1,245, for the same optimum;
-            # tests/examples/test_employee_scheduling.py checks both
+            # last-conflict: 405 choices instead of 1,245 (tests/examples/test_employee_scheduling.py)
             last_conflict=True,
         ),
     )

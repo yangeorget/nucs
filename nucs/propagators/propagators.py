@@ -377,29 +377,25 @@ from nucs.propagators.value_precede_propagator import (
     get_triggers_value_precede,
 )
 
-# The array arguments are typed C-contiguous (::1) rather than any-layout (:) so the hot loops in every
-# propagator and in the consistency algorithm index with a plain offset instead of a stride multiply.
-# All these arrays are contiguous np.empty/np.zeros/np.ones allocations threaded through unchanged.
-# prop_state is this propagator's own slice of solver-owned memory (see get_state_default below): a
-# trailed prefix of backtrackable cells followed by an untrailed hint suffix, both int32, both C-contiguous
-# for the same reason domains and parameters are. Almost every propagator ignores it; alldifferent and gcc
-# use the hint suffix as scratch space and, for alldifferent, as warm-started sort permutations.
-SIGN_COMPUTE_DOMAINS = int64(int32[:, ::1], int32[::1], int32[::1])  # domains, parameters, prop_state
+# The arrays are C-contiguous (::1), so that the hot loops use an offset and not a stride. prop_state is the slice of
+# the propagator in the solver memory: a trailed prefix, then an untrailed hint suffix. alldifferent and gcc use the
+# hint suffix as scratch space.
+SIGN_COMPUTE_DOMAINS = int64(int32[:, ::1], int32[::1], int32[::1])
 TYPE_COMPUTE_DOMAINS = types.FunctionType(SIGN_COMPUTE_DOMAINS)
 
 SIGN_GET_TRIGGERS = int64(uint64, uint64, int32[::1])
 TYPE_GET_TRIGGERS = types.FunctionType(SIGN_GET_TRIGGERS)
 
-# How LcgSolver asks a propagator why it set a literal, or why it failed (see nucs.propagators.explanations). The
-# solver calls it only during the conflict analysis, and in the debug mode, never in the propagation loop.
+# How LcgSolver asks a propagator why it set a literal or why it failed (see nucs.propagators.explanations). Only the
+# conflict analysis and the debug mode call it.
 SIGN_EXPLAIN = int64(
-    int32[:, ::1],  # domains: the bounds of the variables of the propagator when the call read them
-    int32[::1],  # parameters
-    int64,  # var_idx: the variable of the literal, as the index of the copy that the call narrowed; -1 for a failure
+    int32[:, ::1],  # domains: the bounds that the call read
+    int32[::1],
+    int64,  # var_idx: the index of the copy that the call narrowed; -1 for a failure
     int64,  # side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-    int64,  # value
-    int32[:, ::1],  # out: the explanation, one row [var_idx, side, value] for each literal
-)  # returns the number of rows written in out
+    int64,
+    int32[:, ::1],  # out: one row [var_idx, side, value] for each literal
+)  # the number of rows
 TYPE_EXPLAIN = types.FunctionType(SIGN_EXPLAIN)
 
 GET_TRIGGERS_FCTS: list[Callable] = []
@@ -408,21 +404,14 @@ COMPUTE_DOMAINS_FCTS: list[Callable] = []
 IS_VACUOUS_FCTS: list[Callable] = []
 GET_STATE_FCTS: list[Callable] = []
 EXPLAIN_FCTS: list[Callable] = []
-# The PROP_FLAG_* properties of each algorithm, packed into one word and indexed by algorithm. Packed
-# rather than one array per property because this is what a consistency algorithm receives and forwards:
-# a second array would be a second parameter through SIGN_CONSISTENCY_ALG, and so a breaking change to
-# every custom consistency algorithm, for something a spare bit already carries.
-# A list, appended to like the five above, rather than the array the consistency algorithm wants:
-# np.append returns a new array, so growing one would rebind this name, and any module that had imported
-# it by value would keep an array one entry short of every algorithm registered since -- indexing past it
-# for the new one. Problem.init makes the array, beside propagator_infos[:, INFO_ALGORITHM] that indexes it.
+# The PROP_FLAG_* of each algorithm, in one word: a second array would be a new parameter of SIGN_CONSISTENCY_ALG and
+# break the custom algorithms. A list, not an array: np.append makes a new array, and a module that imported the old one
+# would miss the new algorithms. Problem.init makes the array.
 ALGORITHM_FLAGS: list[int] = []
 
-# How a consistency algorithm calls a propagator: through the compiled address of its compute_domains, read
-# out of an int64 array resolved once at solver init, rather than through a typed list of functions. Indexing
-# a typed list needs Numba's reference-counting runtime, and bc_algorithm is compiled without it.
-# Chosen at import because an address means nothing without the JIT: the pure-Python variant ignores it and
-# calls the registered function. Inlined rather than cached on its own, so it adds no per-process cache load.
+# A consistency algorithm calls a propagator by the compiled address of its compute_domains: a typed list needs the
+# refcount runtime, which bc_algorithm does not have. Without the JIT, an address has no meaning, so the Python variant
+# calls the function. Inlined, so it adds no cache load.
 if NUMBA_DISABLE_JIT:
 
     def call_compute_domains(
@@ -796,8 +785,8 @@ ALG_ELEMENT_L_EQ_C_ALLDIFFERENT = register_propagator(
     reports_changes=True,
 )
 ALG_EQ = register_propagator(get_triggers_eq, get_complexity_eq, compute_domains_eq)
-# A half reification makes a part of the inferences of its full reification: the explain function of the full
-# reification also explains it (EQ_C_IMP here, and EQ_IMP, LEQ_C_IMP, NEQ_C_IMP and NEQ_IMP below).
+# A half reification makes a part of the inferences of its full reification, so the explain function of the full
+# reification also explains it.
 ALG_EQ_C_IMP = register_propagator(
     get_triggers_eq_c_imp, get_complexity_eq_c_imp, compute_domains_eq_c_imp, explain_fct=explain_eq_c_reif
 )

@@ -105,7 +105,7 @@ class BacktrackSolver(TreeSearchSolver):
         logger.info(
             f"BacktrackSolver uses consistency algorithm {get_consistency_algorithm_name(consistency_algorithm)}"
         )
-        # a typed list of 1 function under the JIT, a plain Python list otherwise (see build_function_ptrs)
+        # a typed list under the JIT, a Python list without it
         self.consistency_alg_fcts = build_function_ptrs(
             [CONSISTENCY_ALG_FCTS[consistency_algorithm]], SIGN_CONSISTENCY_ALG
         )
@@ -359,7 +359,7 @@ def run_search_loop(
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
             return SOLVER_RUNNING, get_solution(domains)
-        # the variable to branch on, -1 when there is none, and the search that owns it
+        # -1 when there is no variable to branch on
         search_idx = 0
         variable = -1
         if problem_status == PROBLEM_UNBOUND:
@@ -381,8 +381,7 @@ def run_search_loop(
                 var_heuristic_params_offsets,
                 var_heuristic_params_shapes,
             )
-        # either the problem is inconsistent, or no search can claim a variable although variables remain
-        # unbound -- a choice point whose domains admit no assignment. Both are dead ends: backtrack.
+        # the problem is inconsistent, or no search can take an unbound variable: backtrack
         if variable == -1:
             record_failure(search_control)
             if not backtrack(
@@ -402,7 +401,7 @@ def run_search_loop(
             ):
                 return SOLVER_RUNNING, None
             continue
-        # the heuristic only says where to split; branch owns the two choice points it takes to do so
+        # the heuristic gives the split; branch pushes the choice points
         kind, value = dom_heuristic_fcts[search_idx](
             domains,
             variable,

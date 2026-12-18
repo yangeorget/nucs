@@ -41,10 +41,10 @@ def get_complexity_count_leq_c(n: int, parameters: NDArray) -> int:
     return n
 
 
-STATE_LIVE_NB = 0  # trailed: how many x_i are still undetermined, biased by 1 so 0 reads as "cold"
-STATE_COUNT_MIN = 1  # trailed: how many x_i are already fixed to a
-STATE_REPORT = 2  # the engine's change-report cell, which must be the first cell of the hint suffix
-STATE_LIVE = 3  # the live permutation: the undetermined x_i occupy its first STATE_LIVE_NB - 1 places
+STATE_LIVE_NB = 0  # trailed: the undetermined x_i, plus 1, so that 0 means "cold"
+STATE_COUNT_MIN = 1  # trailed: the x_i fixed to a
+STATE_REPORT = 2  # the change report: it must be the first hint cell
+STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
 
 
 def get_state_count_leq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -88,8 +88,7 @@ def get_triggers_count_leq_c(n: int, variable: int, parameters: NDArray) -> int:
     return EVENT_MASK_MIN_MAX
 
 
-# inlined into the dispatch above: the narrow path is the one a short constraint takes on every
-# call, and the call itself was measurable against it
+# inlined: a short constraint takes this path at each call
 @njit(cache=True, inline="always")
 def _compute_domains_count_leq_c_plain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
@@ -111,8 +110,7 @@ def _compute_domains_count_leq_c_plain(domains: NDArray, parameters: NDArray, pr
     c = int(parameters[1])
     count_max = len(domains)
     count_min = 0
-    # the test that the live path makes before its scan: the scan tests a count only when a domain moves it, so a c
-    # outside 0..n reached no test
+    # the live path does this test before its scan
     if count_min > c:
         return PROP_INCONSISTENCY
     if count_max <= c:
@@ -129,7 +127,7 @@ def _compute_domains_count_leq_c_plain(domains: NDArray, parameters: NDArray, pr
             if count_min > c:
                 return PROP_INCONSISTENCY
     changed = False
-    if count_min == c:  # we cannot have more domains equal to a
+    if count_min == c:  # no more domains can be equal to a
         all_different = True
         for domain in domains:
             domain_min = domain[DOMAIN_MIN]
@@ -147,7 +145,7 @@ def _compute_domains_count_leq_c_plain(domains: NDArray, parameters: NDArray, pr
         if all_different:
             return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -172,18 +170,17 @@ def compute_domains_count_leq_c(domains: NDArray, parameters: NDArray, prop_stat
     c = int(parameters[1])
     n = len(domains)
     live_nb = prop_state[STATE_LIVE_NB]
-    if live_nb == 0:  # cold: a zeroed block, which is what the solver allocates and what a restart restores
+    if live_nb == 0:  # cold: the block is zero at init and after a restart
         for i in range(n):
             prop_state[STATE_LIVE + i] = i
         live_nb = n
         count_min = 0
     else:
-        live_nb -= 1  # stored biased by 1
+        live_nb -= 1
         count_min = prop_state[STATE_COUNT_MIN]
     count_max = count_min + live_nb
-    # the carried counts settle the constraint outright often enough to be worth testing before the scan:
-    # count_min only rises down a branch and count_max only falls, so a carried count_min above c proves
-    # the true one is too, and a carried count_max at or below c proves the same of the true one
+    # count_min only rises in a branch and count_max only falls, so a carried count can decide the constraint before the
+    # scan
     if count_min > c:
         return PROP_INCONSISTENCY
     if count_max <= c:
@@ -217,7 +214,7 @@ def compute_domains_count_leq_c(domains: NDArray, parameters: NDArray, prop_stat
     prop_state[STATE_LIVE_NB] = live_nb + 1
     prop_state[STATE_COUNT_MIN] = count_min
     changed = False
-    if count_min == c:  # we cannot have more domains equal to a
+    if count_min == c:  # no more domains can be equal to a
         all_different = True
         for k in range(live_nb):
             domain = domains[prop_state[STATE_LIVE + k]]
@@ -227,10 +224,10 @@ def compute_domains_count_leq_c(domains: NDArray, parameters: NDArray, prop_stat
             elif domain[DOMAIN_MAX] == a:  # live, so its min is below a
                 domain[DOMAIN_MAX] = a - 1
                 changed = True
-            else:  # a is strictly inside, so this domain cannot be pushed off it
+            else:  # a is inside the domain
                 all_different = False
         if all_different:
             return PROP_ENTAILMENT
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

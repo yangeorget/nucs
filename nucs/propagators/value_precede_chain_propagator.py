@@ -24,7 +24,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
 )
 
-STATE_REPORT = 0  # the engine's change-report cell
+STATE_REPORT = 0  # the change report
 
 
 def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
@@ -93,7 +93,7 @@ def get_triggers_value_precede_chain(n: int, variable: int, parameters: NDArray)
     :return: an event mask
     :rtype: int
     """
-    return EVENT_MASK_MIN_MAX  # any bound change may lower how far the chain can be realised
+    return EVENT_MASK_MIN_MAX  # a change of a bound can lower the length of the chain
 
 
 @njit(cache=True)
@@ -122,12 +122,12 @@ def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, p
     table_start = 2 + k
     table_sz = len(parameters) - table_start
     changed = False
-    fixed = True  # whether every position so far is fixed
+    fixed = True  # all the positions so far are fixed
     r = -1
     for i in range(len(domains)):
         lo = domains[i, DOMAIN_MIN]
         hi = domains[i, DOMAIN_MAX]
-        forbidden = r + 2  # the lowest chain index position i cannot take
+        forbidden = r + 2  # the lowest chain index that position i cannot take
         new_lo = lo
         while new_lo <= hi:
             j = new_lo - base
@@ -154,10 +154,10 @@ def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, p
             r += 1
         fixed = fixed and new_lo == new_hi
         if r == k - 1:
-            # nothing is forbidden past here; with a fixed prefix, every chain value has already occurred in order
+            # nothing is forbidden after this point; with a fixed prefix, all the chain values already occurred in order
             if fixed:
                 return PROP_ENTAILMENT
             break
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

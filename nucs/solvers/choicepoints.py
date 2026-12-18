@@ -30,19 +30,16 @@ from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.state import tighten_at, unbound_index, utrail_undo
 from nucs.statistics import STATS_IDX_SOLVER_BACKTRACK_NB
 
-# Choice point metadata columns.
-# One row per choice point, holding what *describes* it rather than what it changed: the positions of the two
-# trails at its decision point, and the single-bound tightening to apply when the search resumes it.
-# None of it is trailed -- trailing the decision would erase the very thing backtrack is about to apply.
-# LcgSolver writes only the two marks: its learned clauses, not a parked alternative, give the next branch, so the
-# three columns of the alternative are not written on its choice points.
-CHOICEPOINT_UTRAIL_MARK = 0  # the undo trail size when the choice point branched, the point utrail_undo restores to
-CHOICEPOINT_VARIABLE = 1  # the variable of the parked alternative
-CHOICEPOINT_BOUND = 2  # the side of its domain the alternative tightens
-CHOICEPOINT_VALUE = 3  # the value the alternative tightens that side to
-# the implication trail size when the choice point branched, the point itrail_pop restores to: only LcgSolver writes it
+# The columns of a choice point: the trail sizes when it branched, and the tightening that the search applies when it
+# resumes it. They are not trailed, because backtrack must apply the alternative after the undo. LcgSolver writes only
+# the two marks: its learned clauses give the next branch.
+CHOICEPOINT_UTRAIL_MARK = 0  # the size that utrail_undo restores
+CHOICEPOINT_VARIABLE = 1
+CHOICEPOINT_BOUND = 2
+CHOICEPOINT_VALUE = 3
+# the size that itrail_pop restores, LcgSolver only
 CHOICEPOINT_ITRAIL_MARK = 4
-CHOICEPOINT_WIDTH = 5  # the number of columns of a choice point
+CHOICEPOINT_WIDTH = 5
 
 
 @njit(cache=True)
@@ -218,8 +215,7 @@ def branch(
     mark = utrail_top[0]
     if kind == DECISION_EQ:
         value = min(max(value, domain_min), domain_max)
-        # an EQ at either end of the domain has an empty alternative on that side, so it is a two-way
-        # split: normalizing here is what keeps the ternary case to genuinely ternary splits
+        # an EQ at a bound of the domain is a two-way split
         if value == domain_min:
             kind = DECISION_LE
         elif value == domain_max:
@@ -236,13 +232,13 @@ def branch(
         choicepoint_top[0] = choicepoint + 1
         new_min, new_max = value + 1, domain_max
     else:
-        # the shallower alternative is resumed last
+        # the search resumes the alternative with the smaller depth last
         park_alternative(choicepoints, choicepoint, mark, variable, DOMAIN_MIN, value + 1)
         park_alternative(choicepoints, choicepoint + 1, mark, variable, DOMAIN_MAX, value - 1)
         choicepoints[choicepoint + 2, CHOICEPOINT_UTRAIL_MARK] = mark
         choicepoint_top[0] = choicepoint + 2
         new_min, new_max = value, value
-    # the undo trail size is the mark: the choice point has just been pushed at it
+    # the choice point was pushed at the mark
     events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, mark, variable, new_min, new_max)
     utrail_top[0] = utrail_sz
     return events
@@ -421,7 +417,7 @@ def backtrack(
             bb[BB_VALUE],
             bb[BB_BOUND],
         )
-        if events < 0:  # the choice point cannot hold an improving solution, keep popping
+        if events < 0:  # the choice point cannot hold a better solution
             continue
         if events != EVENT_MASK_NONE:
             update_propagators(

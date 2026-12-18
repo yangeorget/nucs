@@ -52,9 +52,8 @@ from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 
 logger = logging.getLogger(__name__)
 
-# FlatZinc variable-selection annotations mapped to NuCS variable heuristics; unlisted ones
-# (impact, Gecode's afc_size_max, ...) fall back to the default, with a warning -- silently
-# solving a different search than the model asked for reads as slowness rather than as a missing feature.
+# The variable selectors of FlatZinc. An unknown selector gives the default and a warning: a silent change of the search
+# looks like slowness.
 _VAR_HEURISTICS = {
     "input_order": VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     "first_fail": VAR_HEURISTIC_SMALLEST_DOMAIN,
@@ -66,8 +65,7 @@ _VAR_HEURISTICS = {
     "occurrence": VAR_HEURISTIC_MAX_DEGREE,
     "most_constrained": VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
 }
-# FlatZinc value-selection annotations mapped to NuCS domain heuristics; likewise for the unlisted ones
-# (indomain_interval, outdomain_min, ...).
+# The value selectors of FlatZinc, with the same rule for an unknown one.
 _DOM_HEURISTICS = {
     "indomain_min": DOM_HEURISTIC_MIN_VALUE,
     "indomain_max": DOM_HEURISTIC_MAX_VALUE,
@@ -78,7 +76,7 @@ _DOM_HEURISTICS = {
 }
 
 
-# the MiniZinc restart annotations whose only argument is the scale
+# the restart annotations whose only argument is the scale
 _SCALED_RESTARTS = {
     "restart_constant": RESTART_CONSTANT,
     "restart_linear": RESTART_LINEAR,
@@ -121,18 +119,16 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
     return RESTART_POLICY_NEVER
 
 
-# The free search (-f) defaults, measured on 41 challenge instances in 60 s against the models' own searches:
-# last-conflict won 9 and lost 0 against the same free search without it; Luby restarts at scale 500 won 10 and
-# lost 3 (proofs that got slower) against the free search without restarts.
-# The annotations that give warm start values (stdlib_ann.mzn): warm_start(x, v), and warm_start_array of them.
+# The free search (-f) defaults, measured on 41 challenge instances in 60 s: last-conflict won 9 and lost 0; Luby
+# restarts at scale 500 won 10 and lost 3. The annotations that give warm start values (stdlib_ann.mzn).
 WARM_START_ANNOTATIONS = ("warm_start", "warm_start_array")
 FREE_SEARCH_LAST_CONFLICT = True
 RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
-# LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
-# (design/proposals/lcg.md, 7.0, step 26)
+# LcgSolver against BacktrackSolver with -f, 16 medium instances in 120 s: won 11, lost 3 (design/proposals/lcg.md, 7.0,
+# step 26)
 FREE_SEARCH_LCG = True
-# The annotation of a Large Neighborhood Search (stdlib_ann.mzn): relax_and_reconstruct(x, p). A neighborhood acts at the
-# restarts, so a model that asks for one and gives no restart annotation restarts as the free search does.
+# relax_and_reconstruct(x, p) (stdlib_ann.mzn). A neighborhood acts at the restarts, so with no restart annotation the
+# search restarts as the free search does.
 RELAX_AND_RECONSTRUCT = "relax_and_reconstruct"
 RESTART_POLICY_NEIGHBORHOOD = RESTART_POLICY_FREE_SEARCH
 
@@ -249,19 +245,19 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
             warm_phases.extend(_flatten_searches(model, annotation))
         elif not search:
             search = _flatten_searches(model, annotation)
-    # on the solve item, a warm start is a hint: the search annotation keeps its variables and its selectors, and the
-    # warm phase takes only the variables that no search annotation lists, before the catch-all
+    # a warm start is a hint: the search annotation keeps its variables, and the warm phase takes only the other
+    # variables, before the catch-all
     nested = search + warm_phases
     if nested:
         searches: list[Search] = []
         seen: set = set()
         for variables, var_heuristic, dom_heuristic in nested:
-            group = [v for v in variables if v not in seen]  # a variable belongs to the first search listing it
+            group = [v for v in variables if v not in seen]  # a variable belongs to the first search that lists it
             seen.update(group)
             if group:
                 searches.append(Search(group, var_heuristic, [[]], dom_heuristic, [[]]))
         remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
-        if remaining:  # ground every remaining variable with the defaults
+        if remaining:  # the remaining variables, with the defaults
             searches.append(Search(remaining))
         return searches or SEARCHES_DEFAULT
     return SEARCHES_DEFAULT
@@ -298,7 +294,7 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
                 annotated.append(variable)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
     if not lcg:
-        # dom/wdeg takes the smallest value: the warm start needs a search of its own that tries the saved values
+        # dom/wdeg takes the smallest value: the warm start needs its own search that tries the saved values
         warm = list(warm_start_values(model))
         if warm:
             warm_set = set(warm)

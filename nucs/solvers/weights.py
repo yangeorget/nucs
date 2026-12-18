@@ -35,11 +35,10 @@ import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-# the cells after the weights, as indices from the end of the array, so that they do not depend on the number of
-# propagators
-WEIGHTS_INCREMENT = -2  # the increment that the next failure adds
-WEIGHTS_GROWTH = -1  # the factor by which each failure multiplies the increment
-WEIGHTS_RESCALE_LIMIT = 1e100  # the increment above which the weights and the increment are rescaled
+# indices from the end of the array, so that they do not depend on the number of propagators
+WEIGHTS_INCREMENT = -2  # added by the next failure
+WEIGHTS_GROWTH = -1  # multiplies the increment at each failure
+WEIGHTS_RESCALE_LIMIT = 1e100  # above it, the weights and the increment are rescaled
 WEIGHTS_RESCALE_FACTOR = 1e-100
 
 
@@ -65,7 +64,7 @@ def weights_init(propagator_nb: int, decay: float = 1.0, decay_name: str = "weig
     return weights
 
 
-# always inlined: bc_algorithm is compiled without the reference-counting runtime and calls it (see bc_algorithm)
+# inlined: bc_algorithm is compiled without the refcount runtime
 @njit(cache=True, inline="always")
 def weights_bump(propagator_weights: NDArray, propagator: int) -> None:
     """
@@ -107,7 +106,7 @@ def weights_grow(weights: NDArray) -> None:
     """
     increment = weights[WEIGHTS_INCREMENT] * weights[WEIGHTS_GROWTH]
     if increment > WEIGHTS_RESCALE_LIMIT:
-        for idx in range(len(weights) + WEIGHTS_INCREMENT):  # the weights, the cells before the increment
+        for idx in range(len(weights) + WEIGHTS_INCREMENT):
             weights[idx] *= WEIGHTS_RESCALE_FACTOR
         increment *= WEIGHTS_RESCALE_FACTOR
     weights[WEIGHTS_INCREMENT] = increment

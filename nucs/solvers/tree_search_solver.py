@@ -60,35 +60,27 @@ from nucs.statistics import (
 
 logger = logging.getLogger(__name__)
 
-# Why a search loop returned.
-# The undo trail and the choice point stack are caller-allocated, so they cannot grow inside @njit. Rather than
-# sizing them for a worst case that never happens -- depth x (2 x domain_nb + 1) entries, which would
-# give back the memory this representation wins -- the search stops and says which one is full, and the
-# solver grows it and resumes. Nothing of the search is lost: the state, the undo trail marks and the
-# positions all stay valid across the reallocation.
-SOLVER_RUNNING = 0  # nothing filled up: the search returned a solution or exhausted itself
-SOLVER_UTRAIL_FULL = 1  # the search stopped because the undo trail needs more room, not because it is over
-SOLVER_CHOICEPOINTS_FULL = 2  # likewise for the stack of choice points
-SOLVER_INTERRUPTED = 3  # the search stopped because interrupt() asked it to, from outside the compiled loop
-SOLVER_RESTART = 4  # the descent reached its failure limit: the solver restarts from the root and resumes
+# Why a search loop returned. The undo trail and the choice point stack cannot grow inside @njit: when one is full, the
+# search stops, the solver grows it and the search resumes with no loss.
+SOLVER_RUNNING = 0  # a solution, or the search is over
+SOLVER_UTRAIL_FULL = 1  # the undo trail is full
+SOLVER_CHOICEPOINTS_FULL = 2  # the choice point stack is full
+SOLVER_INTERRUPTED = 3  # interrupt() stopped the search
+SOLVER_RESTART = 4  # the descent reached its failure limit
 
-# The cells of search_control, the state of the restarts and of last-conflict that the compiled loop reads and writes.
-# It is solver state, not choice-point state: nothing about it is trailed.
-SEARCH_CONTROL_RESTART_LIMIT = 0  # the failures after which the descent restarts, -1 for no restart
-SEARCH_CONTROL_FAILURE_NB = 1  # the failures since the search last started from the root
-SEARCH_CONTROL_LAST_CONFLICT = 2  # 1 when last-conflict is on, 0 otherwise
-SEARCH_CONTROL_CONFLICT_VARIABLE = 3  # the variable of the last decision that led to a failure, -1 when none
-SEARCH_CONTROL_DECISION_VARIABLE = 4  # the variable of the last decision, -1 once a refutation follows it
+# The cells of search_control: the state of the restarts and of last-conflict. This is solver state: it is not trailed.
+SEARCH_CONTROL_RESTART_LIMIT = 0  # -1 for no restart
+SEARCH_CONTROL_FAILURE_NB = 1  # the failures since the last start from the root
+SEARCH_CONTROL_LAST_CONFLICT = 2
+SEARCH_CONTROL_CONFLICT_VARIABLE = 3  # -1 when none
+SEARCH_CONTROL_DECISION_VARIABLE = 4  # -1 after a refutation
 SEARCH_CONTROL_WIDTH = 5
 
-# Undo trail entries a step of the search needs beyond one per cell of the backtrackable state.
-# The barrier in utrail_set trails each cell at most once per choice point, so a fixpoint cannot need more
-# than len(state) entries however long it runs. The tightenings the search applies around it are not
-# covered by that budget: each writes at a mark the undo trail holds nothing for yet, so every one of their
-# writes is trailed. A tightening writes at most TIGHTENING_UTRAIL_ENTRY_NB entries (see nucs.solvers.state);
-# a step applies at most two of them -- branch's decision is one, while backtracking a choice point applies
-# its parked alternative and then the branch-and-bound objective bound.
-STEP_TIGHTENING_NB = 2  # an alternative then the objective bound, the longer of the two ways out of a step
+# The undo trail entries that a step needs in addition to one per cell of the state. The barrier trails each cell at
+# most once per choice point, but the tightenings around the fixpoint write at a new mark, so all their writes are
+# trailed. A step applies at most two tightenings (a decision, or an alternative and then the objective bound), each of
+# at most TIGHTENING_UTRAIL_ENTRY_NB entries.
+STEP_TIGHTENING_NB = 2
 
 
 class TreeSearchSolver(Solver):
@@ -145,7 +137,6 @@ class TreeSearchSolver(Solver):
         :type neighborhood: Optional[RandomNeighborhood]
         """
         super().__init__(problem, log_level)
-        # every search keeps its own decision variables, variable and domain heuristics and their parameters
         self.flat_searches = flatten_searches(searches, problem.domain_nb)
         for description in self.flat_searches.searches_as_printable():
             logger.info(f"{type(self).__name__} uses {description}")
@@ -154,7 +145,7 @@ class TreeSearchSolver(Solver):
             logger.info(f"{type(self).__name__} uses {neighborhood}")
             if restart_policy == RESTART_POLICY_NEVER:
                 logger.warning("A neighborhood without restarts acts only when a descent exhausts it")
-        # the neighborhood, and the values of its variables in the best solution of the current optimization
+        # the values are those of the best solution of the current optimization
         self.neighborhood = neighborhood
         self.neighborhood_values = np.zeros(0 if neighborhood is None else len(neighborhood.variables), dtype=np.int64)
         self.neighborhood_generator = None if neighborhood is None else neighborhood.generator()
@@ -184,10 +175,10 @@ class TreeSearchSolver(Solver):
         # _tighten_objective_at_root know there is no bound to apply. In OPTIM_RESET, the root already holds the
         # bound, so backtrack finds it applied and changes nothing.
         self.bb = np.full(BB_WIDTH, -1, dtype=np.int32)
-        # read by the search loop at every node, and written by interrupt() and by the deadline of a search
+        # written by interrupt() and by the deadline of a search
         self.interrupter = Interrupter()
         self.restart_policy = restart_policy
-        # the restart limit is drawn by each search, the other cells are reset with the root by _reset_to_root
+        # each search draws the restart limit; _reset_to_root resets the other cells
         self.search_control = np.full(SEARCH_CONTROL_WIDTH, -1, dtype=np.int64)
         self.search_control[SEARCH_CONTROL_LAST_CONFLICT] = last_conflict
         logger.debug("Initializing choice points")
@@ -196,27 +187,22 @@ class TreeSearchSolver(Solver):
         logger.debug("Initializing statistics")
         self.statistics = statistics_init(get_algorithm_nb())
         logger.debug("Statistics initialized")
-        # the failure weight of each propagator: global, never trailed and never reset, so that what one solve
-        # learns about the constraints serves the next one too
+        # global, not trailed and not reset: what a solve learns serves the next one
         self.propagator_weights = weights_init(problem.propagator_nb, weight_decay)
-        # the activity of each variable, for the same reason global, never trailed and never reset; only the conflict
-        # analysis of LcgSolver raises it, so under BacktrackSolver all the activities stay equal
+        # global, not trailed and not reset; only the conflict analysis of LcgSolver changes it
         self.variable_activity = weights_init(problem.domain_nb, activity_decay, "activity decay")
-        # the value of each variable in the last solution, which DOM_HEURISTIC_SAVED_VALUE reads; LcgSolver also saves
-        # the value of a variable when a backjump or a restart unbinds it. Never trailed and never reset.
+        # the values of the last solution, for DOM_HEURISTIC_SAVED_VALUE; LcgSolver also saves a value when a backjump
+        # or a restart unbinds the variable
         self.saved_values = np.full(problem.domain_nb, SAVED_VALUE_NONE, dtype=np.int64)
-        # the compiled compute_domains address of each algorithm, which the propagation loop calls a propagator
-        # through; resolving only the algorithms used by the problem keeps the init cost proportional to the problem
-        # instead of the whole propagator library; without the JIT this is a placeholder that call_compute_domains
-        # ignores
+        # only the algorithms of the problem, so that the init cost depends on the problem; a placeholder without the
+        # JIT
         self.compute_domains_addrs = addresses_from_functions(
             COMPUTE_DOMAINS_FCTS,
             SIGN_COMPUTE_DOMAINS,
             np.unique(self.problem.propagator_infos[:, INFO_ALGORITHM]),
             ALG_DUMMY,
         )
-        # the function tables threaded into the search loop: Numba typed lists under the JIT, plain Python lists
-        # otherwise (see build_function_ptrs)
+        # Numba typed lists under the JIT, Python lists without it
         self.var_heuristic_fcts = build_function_ptrs(
             [VAR_HEURISTIC_FCTS[h] for h in self.flat_searches.var_heuristics], SIGN_VAR_HEURISTIC
         )
@@ -243,7 +229,7 @@ class TreeSearchSolver(Solver):
         :rtype: bool
         """
         self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = -1
-        # the search resumes on a refutation, and a failure that follows one does not name a conflict variable
+        # after a refutation, a failure does not name a conflict variable
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
         return self._backtrack()
 
@@ -252,7 +238,6 @@ class TreeSearchSolver(Solver):
             f"Optimizing and iterating over the solutions: {'minimizing' if bound == DOMAIN_MIN else 'maximizing'} "
             f"variable {variable} in {mode} mode, {format_timeout(timeout)}"
         )
-        # minimizing a variable means tightening the DOMAIN_MAX side of its domain, and vice versa
         tightened_bound = DOMAIN_MAX if bound == DOMAIN_MIN else DOMAIN_MIN
         for solution in self._iterate_solutions(
             lambda found: self._advance_after_optimum(variable, found[variable], tightened_bound, mode),
@@ -285,31 +270,26 @@ class TreeSearchSolver(Solver):
         disarm = self.interrupter.arm_deadline(timeout)
         try:
             t0 = time.perf_counter_ns()
-            # no solution yet, so the search has no objective bound; _advance_after_optimum arms it.
-            # An enumeration disarms it here too: the solver may have been optimized with before.
+            # no objective bound before the first solution; the solver can be used again after an optimization
             self.bb[BB_VARIABLE] = -1
-            # the failure limits of the descents: each search draws its own, from the first one, and each restart
-            # takes the next one (see _next_solution)
+            # each search draws its limits again, and each restart takes the next one
             self.restart_limits = self.restart_policy.limits()
             self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = next(self.restart_limits)
-            # each search draws the same neighborhoods
             if self.neighborhood is not None:
                 self.neighborhood_generator = self.neighborhood.generator()
             self._start_search()
-            # a previous search may have left the root tightened by its objective, or wiped out: start from the
-            # initial domains, keeping what the propagator weights learned
+            # a previous search can leave the root tightened or empty; the propagator weights stay
             self._reset_to_root()
             while (solution := self._next_solution()) is not None:
                 self.statistics[STATS_IDX_SOLVER_ELAPSED_TIME] += time.perf_counter_ns() - t0
                 yield solution
                 t0 = time.perf_counter_ns()
-                # no check of the budget here: the timer stops the next call of the search loop at its first node,
-                # and a search that advance() finds over has nothing left that a timeout could have cut
+                # no budget check here: the timer stops the next call of the search loop
                 if not advance(solution):
                     break
             self.statistics[STATS_IDX_SOLVER_ELAPSED_TIME] += time.perf_counter_ns() - t0
         finally:
-            # also when the consumer abandons the iteration, so that the timer cannot stop a later search
+            # also when the consumer stops the iteration, so that the timer cannot stop a later search
             disarm()
 
     def _next_solution(self) -> NDArray | None:
@@ -328,9 +308,9 @@ class TreeSearchSolver(Solver):
                         self.neighborhood_values[:] = solution[self.neighborhood.variable_array]
                     return solution
                 if self.neighborhood_fixed_nb == 0:
-                    # the descent searched the whole space under the bound of the objective
+                    # a proof: the descent searched all the space under the objective bound
                     return None
-                # the descent exhausted a neighborhood only, which proves nothing
+                # an exhausted neighborhood proves nothing
                 if not self._restart():
                     return None
                 continue
@@ -343,7 +323,7 @@ class TreeSearchSolver(Solver):
                 if not self._restart():
                     return None
             elif status == SOLVER_INTERRUPTED:
-                # a timeout and interrupt() both cut the search: what it found is not proven
+                # a cut search proves nothing
                 self.interrupted = True
                 if self.interrupter.cells[INTERRUPTION_EXTERNAL]:
                     logger.info("Interrupted, stopping the search")
@@ -366,7 +346,7 @@ class TreeSearchSolver(Solver):
         self.search_control[SEARCH_CONTROL_RESTART_LIMIT] = next(self.restart_limits)
         self._reset_to_root()
         if not self._tighten_objective_at_root():
-            # the root cannot hold a better solution: the best solution so far is proven optimal
+            # a proof: the root cannot hold a better solution
             return False
         self._fix_neighborhood()
         return True
@@ -410,7 +390,6 @@ class TreeSearchSolver(Solver):
         self.search_control[SEARCH_CONTROL_FAILURE_NB] = 0
         self.search_control[SEARCH_CONTROL_CONFLICT_VARIABLE] = -1
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
-        # the number of the variables that the neighborhood of the descent fixes at the root
         self.neighborhood_fixed_nb = 0
         choicepoint_init(
             self.state,
@@ -423,8 +402,7 @@ class TreeSearchSolver(Solver):
             self.problem.unbound_variable_nb,
             self.problem.offsets,
         )
-        # the search may have stopped at a failure: the failed filtering left propagators in the queue, and backtrack
-        # added more, which buckets_init removes before it adds every propagator
+        # the search can stop at a failure with propagators in the queue
         buckets_init(self.triggered_propagators, self.problem.propagator_infos[:, INFO_PRIORITY])
         self._record_root()
 
@@ -522,9 +500,8 @@ class TreeSearchSolver(Solver):
         :return: whether the search can continue
         :rtype: bool
         """
-        # arm the objective in both modes: OPTIM_RESET applies it at the root, and OPTIM_PRUNE lets backtrack
-        # apply it to each choice point the search resumes, so the choice points it kills are dropped as they are
-        # reached rather than up front
+        # OPTIM_RESET applies the bound at the root; OPTIM_PRUNE lets backtrack apply it to each choice point that the
+        # search resumes
         self.bb[BB_VARIABLE] = variable
         self.bb[BB_BOUND] = bound
         self.bb[BB_VALUE] = value
@@ -536,11 +513,11 @@ class TreeSearchSolver(Solver):
             self._fix_neighborhood()
             return True
         logger.debug("Pruning choice points")
-        # the search resumes on a refutation, and a failure that follows one does not name a conflict variable
+        # after a refutation, a failure does not name a conflict variable
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
         if self._backtrack():
             return True
-        # no choice point is left: a proof when the descent searched the whole space, the end of a neighborhood else
+        # no choice point is left: a proof, or the end of a neighborhood
         return self.neighborhood_fixed_nb > 0 and self._restart()
 
     def get_statistics_as_dictionary(self) -> dict[str, int]:
@@ -588,26 +565,13 @@ def allocate_search_arrays(
     state = np.zeros(unbound_count_offset + 1, dtype=np.int32)
     domains = state[:propagator_entailment_offset].reshape(domain_nb, 2)
     entailed = state[propagator_entailment_offset:propagator_state_offset]
-    # the guard lets a choice point trail each *trailable* cell at most once -- every domain bound, every
-    # entailment flag, the count, and the trailed prefix of each propagator's state block -- so a fixpoint
-    # cannot need more than that many entries, whatever it does; the tightenings the search applies around
-    # it write at their own mark and are counted on top. The solver grows the undo trail when this much room is
-    # no longer there. Counted rather than taken as len(state), which would include the untrailed hint
-    # suffixes: bc_algorithm only ever trails block p's prefix below offsets[p, OFFSETS_STATE_HINT], so a
-    # hint cell can never reach the undo trail, and a wide alldifferent would otherwise inflate utrail_log -- 16x
-    # utrail_headroom rows of 2 int32 -- by 128 bytes per scratch cell it can never use.
+    # The barrier trails each trailable cell at most once per choice point, so a fixpoint needs at most this many
+    # entries; the tightenings around it are counted on top. This is not len(state): the hint cells are never trailed,
+    # and a wide alldifferent would waste memory for them.
     trailable_nb = propagator_state_offset + problem.state_trailed_width + 1
     utrail_headroom = trailable_nb + STEP_TIGHTENING_NB * TIGHTENING_UTRAIL_ENTRY_NB
-    # Both starting sizes are a flat floor for the models the flat floor already covers, and a
-    # model-derived one for the wide models it does not reach. The flat halves are measured: across the
-    # 27 benchmark models the undo trail never exceeds 4096 entries and the stack never exceeds 64 rows, so
-    # 65536 and 8192 leave every one of them growing exactly zero times -- raising them further would buy
-    # nothing and give back the memory trailing was introduced to win.
-    # The model-derived halves are where growth actually happens. A live undo trail runs between 2 and 12
-    # times headroom on those same models, so 16 covers the observed band with margin; a stack deep
-    # enough to matter is bounded by the decisions on the path, which scales with domain_nb. Both bind
-    # only past a few thousand variables -- exactly where a doubling copies the most, and where the
-    # allocation is small next to the triggers and propagator arrays a model that wide already carries.
+    # A fixed floor that covers the 27 benchmark models with no growth, and a size from the model for the wide models.
+    # The undo trail of these models runs at 2 to 12 times the headroom; the stack depth grows with domain_nb.
     utrail_log = np.empty((max(1 << 16, 16 * utrail_headroom), 2), dtype=np.int32)
     utrail_top = np.zeros((1,), dtype=np.int32)
     utrail_indices = np.full(len(state), -1, dtype=np.int32)

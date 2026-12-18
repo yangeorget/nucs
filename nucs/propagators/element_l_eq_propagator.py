@@ -96,27 +96,26 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
     l = domains[:-2]
     i = domains[-2]
     v = domains[-1]
-    # i could be updated only once
-    # i and v are the only domains this can narrow, and old_v_min/old_v_max below already snapshot v
+    # only i and v can narrow here; old_v_min and old_v_max below already copy v
     old_i_min = i[DOMAIN_MIN]
     old_i_max = i[DOMAIN_MAX]
     l_changed = False
     i[DOMAIN_MIN] = max(i[DOMAIN_MIN], 0)
     i[DOMAIN_MAX] = min(i[DOMAIN_MAX], len(l) - 1)
     if i[DOMAIN_MIN] > i[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY  # no index of l left: the scan below would not narrow v, it would empty it
+        return PROP_INCONSISTENCY  # no index of l is left: the scan below would empty v
     l_v_min = sys.maxsize
     l_v_max = -sys.maxsize
     old_v_min = v[DOMAIN_MIN]
     old_v_max = v[DOMAIN_MAX]
     non_intersecting_idx = -1
     for idx in range(i[DOMAIN_MIN], i[DOMAIN_MAX] + 1):
-        if old_v_max < l[idx, DOMAIN_MIN] or old_v_min > l[idx, DOMAIN_MAX]:  # no intersection
+        if old_v_max < l[idx, DOMAIN_MIN] or old_v_min > l[idx, DOMAIN_MAX]:
             if non_intersecting_idx == -1:
                 non_intersecting_idx = idx
             if idx == i[DOMAIN_MIN]:
                 i[DOMAIN_MIN] += 1
-        else:  # intersection
+        else:
             non_intersecting_idx = -1
             l_v_min = min(l_v_min, l[idx, DOMAIN_MIN])
             l_v_max = max(l_v_max, l[idx, DOMAIN_MAX])
@@ -142,7 +141,7 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
         or v[DOMAIN_MIN] != old_v_min
         or v[DOMAIN_MAX] != old_v_max
     ):
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -317,7 +316,7 @@ def explain_element(
     lo = max(i_min, 0)
     hi = min(i_max, m - 1)
     row = 0
-    # the bounds of v that the cut indices need: [v >= v_lo] when has_v_lo, [v <= v_hi] when has_v_hi
+    # the bounds of v that the cut indices need
     has_v_lo = has_v_hi = False
     v_lo = v_min
     v_hi = v_max
@@ -374,7 +373,7 @@ def explain_element(
             row = write_literal(out, row, v_pos, DOMAIN_MIN, v_lo)
         if has_v_hi:
             row = write_literal(out, row, v_pos, DOMAIN_MAX, v_hi)
-    # the bounds of i that the cut, or the range, starts from, when the constraint does not imply them
+    # the bounds of i that the cut or the range starts from, when the constraint does not imply them
     if (var_idx != i_pos or side == DOMAIN_MIN) and i_min > 0:
         row = write_literal(out, row, i_pos, DOMAIN_MIN, i_min)
     if (var_idx != i_pos or side == DOMAIN_MAX) and i_max < m - 1:

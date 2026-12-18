@@ -21,14 +21,11 @@ from numba.extending import intrinsic
 from numba.typed import List as NumbaList  # type: ignore
 from numpy.typing import NDArray
 
-# Numba's own parse of the setting (an int, so NUMBA_DISABLE_JIT=0 means the JIT is on): reading the raw
-# variable instead would take the string "0" as true and run the no-JIT paths under the JIT.
+# Numba's parse of the setting: the raw variable "0" would read as true
 NUMBA_DISABLE_JIT = bool(config.DISABLE_JIT)  # type: ignore[attr-defined]  # set dynamically by Numba
 
-# These function tables are Numba typed lists under the JIT and plain Python lists under
-# NUMBA_DISABLE_JIT; both are indexed and measured the same way, so they are typed structurally as
-# read-only sequences. The Callable element signatures mirror SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC in
-# nucs.heuristics.heuristics (under the JIT the element is actually a Numba FunctionType, which has no Python type).
+# Numba typed lists under the JIT, Python lists without it: typed as read-only sequences. The signatures mirror
+# SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC.
 VariableHeuristicFunctions = Sequence[
     Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
 ]

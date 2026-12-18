@@ -19,27 +19,27 @@ from numpy.typing import NDArray
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MIN_MAX, PROP_CONSISTENCY, PROP_INCONSISTENCY
 from nucs.propagators.explanations import explain_naive, write_literal
 
-# Budgets bounding the exact subset-sum reasoning so a single call stays cheap on large instances; beyond
-# them the propagator falls back to the (always sound) load bounds and O(1) item rules.
-SUBSET_SUM_CAP = 4096  # maximum total candidate weight for which the reachability array is built
-ITEM_SUBSET_CAP = 48  # maximum number of candidates for which per-item no-sum pruning is run
+# Budgets for the exact subset-sum reasoning, so that one call stays cheap; above them, the propagator uses only the
+# load bounds and the O(1) item rules.
+SUBSET_SUM_CAP = 4096  # the largest total candidate weight for the reachability array
+ITEM_SUBSET_CAP = 48  # the largest number of candidates for the no-sum pruning per item
 
 # The status of an item for one bin, in the explanation.
-ITEM_IN = 0  # the item is fixed to the bin
+ITEM_IN = 0
 ITEM_OUT = 1  # a bound of the item excludes the bin
 ITEM_CANDIDATE = 2  # the item can be in the bin or not
 
 # What the explanation asks one bin to prove.
-BIN_QUERY_FAIL = 0  # the bin has no valid load
-BIN_QUERY_LOAD_MIN = 1  # the load is at least the bound
-BIN_QUERY_LOAD_MAX = 2  # the load is at most the bound
-BIN_QUERY_EXCLUDE = 3  # the item t is not in the bin
-BIN_QUERY_FORCE = 4  # the item t is in the bin
+BIN_QUERY_FAIL = 0
+BIN_QUERY_LOAD_MIN = 1
+BIN_QUERY_LOAD_MAX = 2
+BIN_QUERY_EXCLUDE = 3
+BIN_QUERY_FORCE = 4
 
-NEED_NONE = 1 << 40  # no bound needed, in the table of the bounds that the explanation needs
+NEED_NONE = 1 << 40  # in the table of the bounds that the explanation needs
 
-# The explanation of one bin builds the subset sums up to item_nb + 3 times, in O(item_nb * W) each, and a literal can
-# ask each bin: above this bound on bin_nb * (item_nb + 3) * item_nb * (W + 1), the explanation is the naive one.
+# An explanation of one bin builds the subset sums up to item_nb + 3 times, in O(item_nb * W) each: above this work, the
+# explanation is the naive one.
 EXPLAIN_WORK_CAP = 1 << 18
 
 
@@ -231,9 +231,8 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     prefix = np.empty(cols_cap, dtype=np.int32)
     counts = np.empty(cols_cap, dtype=np.int32)
     bin_high = bin_low + bin_nb - 1
-    # each item is in a bin, as in the decomposition of MiniZinc: an item on a value that is not a bin was in no load.
-    # The first call, in the fixpoint at the root, sets these bounds; explain_bin_packing_load gives no row for a bound
-    # that only puts an item in the bins.
+    # each item is in a bin, as in the MiniZinc decomposition. The first call sets these bounds at the root; the
+    # explanation gives no row for them.
     for i in range(item_nb):
         item = domains[bin_nb + i]
         item[DOMAIN_MIN] = max(item[DOMAIN_MIN], bin_low)
@@ -243,7 +242,7 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
     for j in range(bin_nb):
         v = bin_low + j
         required = 0
-        total = 0  # sum of the candidate weights
+        total = 0
         nc = 0
         for i in range(item_nb):
             item = domains[bin_nb + i]
@@ -257,18 +256,18 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
                     total += w
                     nc += 1
         load = domains[j]
-        # load bounds: required <= load[j] <= required + (all candidates)
+        # required <= load[j] <= required + all the candidates
         load[DOMAIN_MIN] = max(load[DOMAIN_MIN], required)
         load[DOMAIN_MAX] = min(load[DOMAIN_MAX], required + total)
         if load[DOMAIN_MIN] > load[DOMAIN_MAX]:
             return PROP_INCONSISTENCY
         if nc == 0:
-            continue  # the load is fully determined by the fixed items
+            continue  # the fixed items give the load
         if total <= SUBSET_SUM_CAP:
             reach = _reach(cand_w, nc, -1, total)
             lo = load[DOMAIN_MIN] - required
             hi = load[DOMAIN_MAX] - required
-            # tighten the load to the sub-range its candidates can actually sum to
+            # tighten the load to the sums that its candidates can reach
             min_c = -1
             for s in range(lo, hi + 1):
                 if reach[s]:
@@ -286,10 +285,9 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
             lo = load[DOMAIN_MIN] - required
             hi = load[DOMAIN_MAX] - required
             if nc <= ITEM_SUBSET_CAP:
-                # reachability without candidate t is the subsets before t combined with those after it.
-                # suf[t] holds the subsets of candidates t..nc-1, built once from the right; prefix holds
-                # the subsets of 0..t-1, carried forward as the loop advances. Between them every "without
-                # t" question is answered without rebuilding anything.
+                # The sums without candidate t: the subsets before t combined with the subsets after t. suf[t] holds the
+                # subsets of the candidates t..nc-1, built once from the right; prefix holds the subsets of 0..t-1,
+                # built as the loop advances.
                 cols = total + 1
                 for sm in range(cols):
                     suffix[nc * cols + sm] = 0
@@ -309,15 +307,15 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
                 for t in range(nc):
                     item = domains[bin_nb + cand_idx[t]]
                     w = cand_w[t]
-                    if item[DOMAIN_MIN] != item[DOMAIN_MAX]:  # not already committed by an earlier rule
-                        # running count of the suffix, so "does it reach anything in [a, b]" is O(1)
+                    if item[DOMAIN_MIN] != item[DOMAIN_MAX]:  # not already fixed by an earlier rule
+                        # a running count of the suffix, so that a range test is O(1)
                         src = (t + 1) * cols
                         running = 0
                         for sm in range(cols):
                             running += suffix[src + sm]
                             counts[sm] = running
                         without_total = total - w
-                        # can the item still be in bin j? the others must fill [lo - w, hi - w]
+                        # can the item be in bin j? the others must fill [lo - w, hi - w]
                         if not _any_split(prefix, counts, lo - w, hi - w, total, without_total):
                             if item[DOMAIN_MIN] == v:
                                 item[DOMAIN_MIN] += 1
@@ -325,21 +323,21 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
                                 item[DOMAIN_MAX] -= 1
                             if item[DOMAIN_MIN] > item[DOMAIN_MAX]:
                                 return PROP_INCONSISTENCY
-                        # can the item still be out of bin j? the others alone must fill [lo, hi]
+                        # can the item be out of bin j? the others must fill [lo, hi]
                         elif not _any_split(prefix, counts, lo, hi, total, without_total):
                             item[DOMAIN_MIN] = v
                             item[DOMAIN_MAX] = v
-                    for sm in range(total, w - 1, -1):  # advance the prefix past candidate t
+                    for sm in range(total, w - 1, -1):
                         if prefix[sm - w]:
                             prefix[sm] = 1
         else:
-            # large candidate weight: fall back to the cheap sound rules
+            # the candidate weight is large: only the cheap rules
             for t in range(nc):
                 item = domains[bin_nb + cand_idx[t]]
                 if item[DOMAIN_MIN] == item[DOMAIN_MAX]:
                     continue
                 w = cand_w[t]
-                if required + w > load[DOMAIN_MAX]:  # the item cannot fit in bin j
+                if required + w > load[DOMAIN_MAX]:  # the item does not fit in bin j
                     if item[DOMAIN_MIN] == v:
                         item[DOMAIN_MIN] += 1
                     elif item[DOMAIN_MAX] == v:
@@ -349,7 +347,7 @@ def compute_domains_bin_packing_load(domains: NDArray, parameters: NDArray, prop
                 elif required + total - w < load[DOMAIN_MIN]:  # nothing else can fill bin j
                     item[DOMAIN_MIN] = v
                     item[DOMAIN_MAX] = v
-    # total-weight channeling: each item is in a bin, so the loads sum to the total weight
+    # each item is in a bin, so the loads sum to the total weight
     weight_sum = 0
     for i in range(item_nb):
         weight_sum += parameters[1 + i]
@@ -586,8 +584,8 @@ def explain_bin(
     set_bin_statuses(domains, parameters, j, status)
     load_lo = max(domains[j, DOMAIN_MIN], 0)  # a load is a sum of non-negative weights
     load_hi = min(domains[j, DOMAIN_MAX], weight_sum)
-    # the step -1 checks the bounds that the call read, the steps 0 and 1 relax the bounds of the load, and the step
-    # 2 + k relaxes the item k; one call of bin_proves keeps the code that Numba inlines small
+    # step -1 checks the bounds that the call read, steps 0 and 1 relax the load, step 2 + k relaxes item k; one call of
+    # bin_proves keeps the inlined code small
     for step in range(-1, item_nb + 2):
         try_lo = load_lo
         try_hi = load_hi
@@ -831,8 +829,8 @@ def explain_bin_packing_load(
     load_bounds = cells[weight_sum + 1 + item_nb + 2 * n :].reshape((bin_nb, 2))
     need[:, DOMAIN_MIN] = -NEED_NONE
     need[:, DOMAIN_MAX] = NEED_NONE
-    # the parts read the items in the bins, as the propagator does; the rows below skip the bounds that only put an
-    # item in the bins, so each row is true in the bounds that the call read
+    # the rows below skip the bounds that only put an item in the bins, so each row is true in the bounds that the call
+    # read
     inside = domains.copy()
     for i in range(item_nb):
         inside[bin_nb + i, DOMAIN_MIN] = max(inside[bin_nb + i, DOMAIN_MIN], bin_low)

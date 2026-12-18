@@ -40,11 +40,10 @@ def get_complexity_relation(n: int, parameters: NDArray) -> int:
     return len(parameters)
 
 
-# The state block: the number of tuples ruled out (trailed), the change report, then the live-tuple
-# permutation (both hints).
-STATE_DEAD_NB = 0  # trailed
-STATE_REPORT = 1  # the first hint cell, which is where the engine looks
-STATE_INITIALIZED = 2  # whether the permutation below has been built
+# The state block: the tuples ruled out (trailed), the change report, then the permutation of the live tuples (hints).
+STATE_DEAD_NB = 0
+STATE_REPORT = 1  # the first hint cell
+STATE_INITIALIZED = 2  # the permutation below is built
 STATE_LIVE = 3
 
 
@@ -123,19 +122,15 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
     tuple_nb = len(parameters) // n
     live = prop_state[STATE_LIVE:]
     if prop_state[STATE_INITIALIZED] == 0:
-        # cold: a zeroed block is not a permutation, and the report cell cannot stand in for this flag
-        # because the engine pre-sets it to 1 before every call. The flag is a hint rather than trailed
-        # because what it guards stays a permutation for good: only the live count says how much is alive.
+        # cold: a zero block is not a permutation. The report cell cannot be the flag, because the engine sets it to 1
+        # before each call. The flag is not trailed: the permutation stays valid, and only the live count changes.
         prop_state[STATE_INITIALIZED] = 1
         for t in range(tuple_nb):
             live[t] = t
     live_nb = tuple_nb - prop_state[STATE_DEAD_NB]
-    # One pass over the tuples still alive. A tuple is valid when every value lies within the current domain
-    # bounds; one that is not is swapped out of the live prefix, since narrowing can never bring it back.
-    # We accumulate, per column, the min and max over the valid tuples in the hint cells after the permutation (we
-    # cannot write the result into domains yet, since the bounds are still needed to test validity). The cells are
-    # indexed flat: a (n, 2) view made by reshape gave back almost all the cost of the allocation that it replaces
-    # (1.01 times faster on spot5, against 1.09 times with flat indexing).
+    # One pass over the live tuples. A tuple outside the bounds leaves the live prefix for good. The min and max of each
+    # column over the valid tuples go in the hint cells after the permutation, not in domains: the bounds are still
+    # needed for the test. Flat indexing: a reshape view gave back the cost (1.01x against 1.09x on spot5).
     bounds = prop_state[STATE_LIVE + tuple_nb : STATE_LIVE + tuple_nb + 2 * n]
     valid_nb = 0
     position = 0
@@ -151,8 +146,8 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
             live_nb -= 1
             swapped = live[live_nb]
             live[live_nb] = live[position]
-            live[position] = swapped  # the departing tuple is kept, so the prefix stays a permutation
-            continue  # the tuple swapped into this position has not been tested yet
+            live[position] = swapped  # the tuple that leaves stays, so the prefix is still a permutation
+            continue  # the tuple swapped into this position is not tested yet
         if valid_nb == 0:
             for col in range(n):
                 value = parameters[offset + col]
@@ -180,5 +175,5 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
     if valid_nb == 1:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

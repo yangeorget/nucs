@@ -96,9 +96,8 @@ def compute_domains_linear_eq_c(domains: NDArray, parameters: NDArray, prop_stat
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min / domain_sum_max bracket the value of (sum a_i * x_i - a_n): domain_sum_min is
-    # its largest possible value, domain_sum_max its smallest (the swapped naming is shared with the
-    # geq/leq propagators). The bounds are recomputed and re-filtered until a fixpoint is reached.
+    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest (the geq and leq
+    # propagators share these reversed names).
     domain_sum_min = domain_sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
@@ -110,26 +109,18 @@ def compute_domains_linear_eq_c(domains: NDArray, parameters: NDArray, prop_stat
         else:
             domain_sum_min += factor * x_min
             domain_sum_max += factor * x_max
-    # If the sum is forced strictly above or below a_n the equality is unsatisfiable. This single
-    # global test catches every inconsistency, so the per-variable x[DOMAIN_MIN] > x[DOMAIN_MAX] check that used
-    # to sit inside the filtering loop below is redundant and was dropped.
+    # the sum is above or below a_n: this one test finds each inconsistency
     if domain_sum_max > 0 or domain_sum_min < 0:
         return PROP_INCONSISTENCY
-    # The two bounds meet exactly when every variable is bound or has a zero factor, which is what the
-    # loop above used to count: subtracting them term by term leaves sum |a_i| * (x_max - x_min), a sum of
-    # non-negative terms, each zero only for a variable that cannot move the total. Reading entailment off
-    # the two accumulators instead takes a compare and an add per variable out of the scan -- and with them
-    # a data-dependent branch, in the one loop here that is otherwise straight-line arithmetic.
+    # The two bounds are equal only when each variable is bound or has a zero factor. This test removes a compare, an
+    # add and a branch from the scan.
     if domain_sum_min == domain_sum_max:
         return PROP_ENTAILMENT
-    # Narrow to the fixpoint within the call, as Gecode's linear propagators do, instead of one pass the engine
-    # would requeue: a narrowed bound tightens one of the two accumulators at once, so the variables that follow in
-    # the same phase already use it, and the phases repeat only while the other accumulator moved.
-    # The phase reading domain_sum_max lowers positive-factor maxima and raises negative-factor minima, which lowers
-    # domain_sum_min; the phase reading domain_sum_min raises positive-factor minima and lowers negative-factor
-    # maxima, which raises domain_sum_max.
+    # Narrow to the fixpoint in the call, as Gecode does: a narrowed bound changes an accumulator at once, so the next
+    # variables of the phase use it, and the phases repeat only while the other accumulator moves. The phase that reads
+    # domain_sum_max lowers domain_sum_min; the phase that reads domain_sum_min raises domain_sum_max.
     changed = False
-    by_sum_max = True  # whether the phase reading domain_sum_max has work to do
+    by_sum_max = True  # the phase that reads domain_sum_max has work to do
     by_sum_min = True
     while by_sum_max or by_sum_min:
         if by_sum_max:
@@ -193,7 +184,7 @@ def compute_domains_linear_eq_c(domains: NDArray, parameters: NDArray, prop_stat
     if domain_sum_min == domain_sum_max:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

@@ -94,8 +94,7 @@ if TYPE_CHECKING:
 
 Handler = Callable[["FznModel", list[Term]], None]
 
-# The widest contiguous value range a global_cardinality is allowed to span: its propagator takes one lower
-# and one upper capacity per value, so the parameter array grows with the range, not with the cover.
+# The widest value range of a global_cardinality: the parameters have two capacities per value of the range.
 GCC_MAX_VALUE_NB = 1 << 20
 
 
@@ -182,7 +181,7 @@ def _bool_lin_eq(model: "FznModel", args: list[Term]) -> None:
     variables = model.var_list_of(args[1])
     c = model.var_index_of(args[2])
     if coeffs and all(a == 1 for a in coeffs):
-        # a plain count of true booleans: the cheaper unit-coefficient propagator (sum(b_i) = c)
+        # a count of true booleans: the cheaper sum propagator
         model.problem.add_propagator(ALG_SUM_EQ, variables + [c])
     elif coeffs and all(a == -1 for a in coeffs):  # -sum(b_i) = c  ==  sum(b_i) + c = 0
         model.problem.add_propagator(ALG_SUM_EQ_C, variables + [c], [0])
@@ -230,7 +229,7 @@ def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> 
             hi += a * v_min
     s = model.problem.add_variable((lo, hi))
     if all(a == 1 for a in coeffs):
-        # a plain sum: the cheaper unit-coefficient propagator (sum(variables) = s)
+        # a plain sum: the cheaper sum propagator
         model.problem.add_propagator(ALG_SUM_EQ, variables + [s])
     else:
         model.problem.add_propagator(ALG_LINEAR_EQ_C, variables + [s], coeffs + [-1, 0])
@@ -832,7 +831,7 @@ def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
         model.problem.add_propagator(ALG_ABS_EQ, [variable, absolute])
     model.problem.add_propagator(ALG_SUM_EQ, [abs_p, abs_r, abs_x])
     model.problem.add_propagator(ALG_LEQ_C, [abs_r, abs_y], [-1])
-    # redundant: on non-negative bounds, mul_eq bounds abs(q) also when y can be 0 or change sign
+    # redundant: mul_eq bounds abs(q) also when y can be 0 or change sign
     model.problem.add_propagator(ALG_MUL_EQ, [abs_q, abs_y, abs_p])
 
 
@@ -1057,7 +1056,7 @@ def _value_precede_chain(model: "FznModel", args: list[Term]) -> None:
     if len(chain) < 2:
         return
     if len(set(chain)) < len(chain) or max(chain) - min(chain) >= 4 * len(chain):
-        # repeated values, or a value table too sparse to index: one value_precede per consecutive pair
+        # repeated values, or a value table too sparse to index: one value_precede per pair
         for i in range(len(chain) - 1):
             model.problem.add_propagator(ALG_VALUE_PRECEDE, variables, [chain[i], chain[i + 1]])
         return
@@ -1443,9 +1442,8 @@ def _global_cardinality_low_up(model: "FznModel", args: list[Term]) -> None:
     full_lb = [capacities[value][0] if value in capacities else 0 for value in range(lo, hi + 1)]
     full_ub = [capacities[value][1] if value in capacities else n for value in range(lo, hi + 1)]
     if all(bound == 0 for bound in full_lb) and all(bound >= n for bound in full_ub):
-        # No value is required and none is capped below the number of variables, so every assignment
-        # satisfies the constraint. Posting it would add a global that can only ever be woken to conclude
-        # nothing -- the shape MiniZinc produces whenever a cover's own capacities do not bite.
+        # No value is required and no capacity is below the number of variables: each assignment satisfies the
+        # constraint, so it is not posted.
         return
     model.problem.add_propagator(ALG_GCC, variables, [lo] + full_lb + full_ub)
 

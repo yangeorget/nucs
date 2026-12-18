@@ -72,15 +72,15 @@ class RestartPolicy:
     The values are checked when the object is made, so that a wrong policy fails before any search.
     """
 
-    policy: str = RESTART_NEVER  # one of RESTART_POLICIES
-    scale: int = 100  # the number of failures the policy multiplies, at least 1
-    base: float = 1.5  # the ratio of the geometric policy, above 1
+    policy: str = RESTART_NEVER
+    scale: int = 100  # at least 1
+    base: float = 1.5  # above 1
 
     def __post_init__(self) -> None:
         """
         Checks the policy and its parameters.
         """
-        restart_limits(self.policy, self.scale, self.base)  # raises ValueError on a wrong policy, scale or base
+        restart_limits(self.policy, self.scale, self.base)  # raises ValueError for a wrong policy, scale or base
 
     def limits(self) -> Iterator[int]:
         """
@@ -122,7 +122,7 @@ def luby(i: int) -> int:
         i -= (1 << (k - 1)) - 1  # the same term in the previous block
 
 
-RESTART_POLICY_NEVER = RestartPolicy()  # the default of BacktrackSolver; frozen, so one object serves every solver
+RESTART_POLICY_NEVER = RestartPolicy()  # frozen, so one object serves all the solvers
 
 
 def parse_restart(text: str) -> RestartPolicy:
@@ -142,4 +142,4 @@ def parse_restart(text: str) -> RestartPolicy:
     policy = parts[0].strip().lower()
     scale = int(parts[1]) if len(parts) > 1 else 100
     base = float(parts[2]) if len(parts) > 2 else 1.5
-    return RestartPolicy(policy, scale, base)  # raises on a wrong policy, scale or base
+    return RestartPolicy(policy, scale, base)

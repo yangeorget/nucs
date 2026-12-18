@@ -37,20 +37,13 @@ from nucs.heuristics.variable.smallest_minimal_value_var_heuristic import smalle
 
 VAR_HEURISTIC_FCTS: list[Callable] = []
 DOM_HEURISTIC_FCTS: list[Callable] = []
-VAR_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based selection (eg from the CLI)
-DOM_HEURISTICS: dict[str, int] = {}  # heuristic name to index, for name-based selection (eg from the CLI)
+VAR_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
+DOM_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
 
-# A domain heuristic is a pure decision function: it reads the current domains and returns where to split
-# them, as (kind, value). It mutates nothing -- the solver applies the decision. It also gets the saved value of
-# each variable (SAVED_VALUE_NONE when there is none), which only the saved-value heuristic reads.
-#
-# The pair is int32, and that matters. A heuristic is declared @njit(cache=True) with no signature and
-# compiled for this one later, by _get_wrapper_address, so how the pair crosses back is an ABI question.
-# Declared as a UniTuple(int64, 2) it is silently wrong: Numba infers `return DECISION_LE,
-# domains[variable, DOMAIN_MIN]` as the heterogeneous Tuple(int64, int32), and the wrapper *zero-extends* the
-# int32, so a split value of -5 arrives as 4294967291. Nothing widens at an int32 pair -- the kind
-# narrows from a 0/1/2 constant, losslessly, and the value is already int32 -- so the natural expression
-# is correct without the author casting anything. Verified down to INT32_MIN.
+# A domain heuristic returns where to split, as (kind, value); the solver applies the decision. Only the saved-value
+# heuristic reads the saved values. The pair must be int32: Numba infers `return DECISION_LE, domains[variable,
+# DOMAIN_MIN]` as Tuple(int64, int32), and with a UniTuple(int64, 2) signature the wrapper zero-extends the int32, so -5
+# becomes 4294967291. With int32 nothing widens.
 SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
     int32[:, ::1],  # domains
     int64,  # variable
@@ -58,11 +51,8 @@ SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
     int64[:, :],  # dom_heuristic_params
 )
 
-# A variable heuristic sees the constraint network as well as the domains -- which propagators are entailed, the
-# variables of each propagator, the propagators that watch each variable (the trigger table, see watchers) --, the
-# failure weight of each propagator, and the activity of each variable, which only the conflicts of LcgSolver raise.
-# Most heuristics read only the domains; the degree heuristics read the network, the dom/wdeg heuristic reads the
-# network and the weights, and the activity heuristic reads the activities.
+# A variable heuristic sees the domains, the network (the entailed flags, the variables of each propagator, the
+# triggers), the propagator weights and the variable activities (only LcgSolver changes them).
 SIGN_VAR_HEURISTIC = int64(
     uint32[::1],  # decision_variables
     int32[:, ::1],  # domains

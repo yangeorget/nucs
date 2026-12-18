@@ -28,9 +28,9 @@ from nucs.constants import (
 from nucs.propagators.explanations import explain_naive, write_literal
 
 # How explain_linear reads the factors a_i and the constant c of sum(a_i * x_i) <op> c.
-LINEAR_TERMS_FACTORS = 0  # a_i is parameters[i], c is the last parameter: the linear_* propagators
-LINEAR_TERMS_ONES = 1  # a_i is 1, c is parameters[0]: the sum_*_c propagators
-LINEAR_TERMS_SUM_EQ = 2  # a_i is 1, but -1 for the last variable, and c is 0: sum_eq
+LINEAR_TERMS_FACTORS = 0  # a_i is parameters[i], c is the last parameter: linear_*
+LINEAR_TERMS_ONES = 1  # a_i is 1, c is parameters[0]: sum_*_c
+LINEAR_TERMS_SUM_EQ = 2  # a_i is 1, -1 for the last variable, and c is 0: sum_eq
 
 # The relation <op> of sum(a_i * x_i) <op> c, for explain_linear.
 LINEAR_RELATION_LEQ = 0
@@ -109,9 +109,8 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min / domain_sum_max bracket the value of (sum a_i * x_i - a_n): domain_sum_min is
-    # its largest possible value, domain_sum_max its smallest. The constraint holds when this value
-    # can be <= 0, i.e. domain_sum_max <= 0; it is entailed once domain_sum_min <= 0.
+    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest. The constraint can hold
+    # when domain_sum_max <= 0; it is entailed when domain_sum_min <= 0.
     domain_sum_min = domain_sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
@@ -127,9 +126,8 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
         return PROP_ENTAILMENT
     if domain_sum_max > 0:
         return PROP_INCONSISTENCY
-    # A single pass reaches the fixpoint: the bounds are derived from domain_sum_max, and
-    # tightening x_max (factor > 0) or x_min (factor < 0) never changes domain_sum_max, so a
-    # second pass would compute the same bounds. domain_sum_min is updated to detect entailment.
+    # One pass reaches the fixpoint: the bounds come from domain_sum_max, and the writes do not change it.
+    # domain_sum_min detects the entailment.
     changed = False
     for i in range(n):
         factor = factors[i]
@@ -154,7 +152,7 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     if domain_sum_min <= 0:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

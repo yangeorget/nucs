@@ -75,14 +75,13 @@ def compute_domains_mod_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     x = domains[0]
     y = domains[1]
     z = domains[2]
-    # y must be non-zero (division by zero is undefined): trim a zero bound
+    # y must not be zero: trim a zero bound
     if y[DOMAIN_MIN] == 0:
         y[DOMAIN_MIN] = 1
     if y[DOMAIN_MAX] == 0:
         y[DOMAIN_MAX] = -1
     if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
-    # both operands fixed: the remainder is determined
     if x[DOMAIN_MIN] == x[DOMAIN_MAX] and y[DOMAIN_MIN] == y[DOMAIN_MAX]:
         xi = int64(x[DOMAIN_MIN])
         yi = int64(y[DOMAIN_MIN])
@@ -98,13 +97,13 @@ def compute_domains_mod_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     # |z| < |y| <= y_abs_max, and the remainder takes the sign of the dividend x
     y_abs_max = max(abs(int64(y[DOMAIN_MIN])), abs(int64(y[DOMAIN_MAX])))
     z_mag = y_abs_max - 1
-    z_lo = 0 if x[DOMAIN_MIN] >= 0 else -z_mag  # x cannot be negative -> z cannot be negative
-    z_hi = 0 if x[DOMAIN_MAX] <= 0 else z_mag  # x cannot be positive -> z cannot be positive
+    z_lo = 0 if x[DOMAIN_MIN] >= 0 else -z_mag  # x is not negative, so z is not negative
+    z_hi = 0 if x[DOMAIN_MAX] <= 0 else z_mag  # x is not positive, so z is not positive
     z[DOMAIN_MIN] = max(z[DOMAIN_MIN], z_lo)
     z[DOMAIN_MAX] = min(z[DOMAIN_MAX], z_hi)
     if z[DOMAIN_MIN] > z[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
-    # conversely |y| > |z|: when z is bound away from 0 it lower-bounds |y|
+    # |y| > |z|: when z is not 0, it bounds |y| from below
     if z[DOMAIN_MIN] > 0:
         z_abs_min = z[DOMAIN_MIN]
     elif z[DOMAIN_MAX] < 0:
@@ -113,9 +112,9 @@ def compute_domains_mod_eq(domains: NDArray, parameters: NDArray, prop_state: ND
         z_abs_min = 0
     if z_abs_min > 0:
         need = z_abs_min + 1  # |y| >= |z| + 1
-        if y[DOMAIN_MIN] > 0:  # y is positive
+        if y[DOMAIN_MIN] > 0:
             y[DOMAIN_MIN] = max(y[DOMAIN_MIN], need)
-        elif y[DOMAIN_MAX] < 0:  # y is negative
+        elif y[DOMAIN_MAX] < 0:
             y[DOMAIN_MAX] = min(y[DOMAIN_MAX], -need)
         if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
             return PROP_INCONSISTENCY

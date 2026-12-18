@@ -34,12 +34,12 @@ from numpy.typing import NDArray
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 
 # The columns of a row of an explanation.
-EXPLAIN_VAR_IDX = 0  # the variable of the literal, as an index into the variables of the propagator
+EXPLAIN_VAR_IDX = 0  # the index of the variable in the variables of the propagator
 EXPLAIN_SIDE = 1  # DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-EXPLAIN_VALUE = 2  # the value of the literal
+EXPLAIN_VALUE = 2
 EXPLAIN_WIDTH = 3
 
-# The widest bounds of a variable, which an explanation by deletion gives to a bound that it removes.
+# The widest bounds, which an explanation by deletion gives to a bound that it removes.
 INT32_MIN = -(1 << 31)
 INT32_MAX = (1 << 31) - 1
 

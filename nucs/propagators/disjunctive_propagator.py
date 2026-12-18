@@ -26,12 +26,11 @@ from nucs.constants import (
 )
 from nucs.propagators.explanations import INT32_MAX, INT32_MIN, explain_naive, write_kept_bounds, write_literal
 
-# The earliest completion time of an empty set of tasks: small enough that adding durations to it stays below any
-# real time, large enough that doing so cannot overflow.
+# The earliest completion of an empty set: a sum with durations stays below any real time and does not overflow.
 NEG = -(1 << 60)
 
-# The sort permutations kept in the state block, per direction (forward, then time-mirrored): the tasks by earliest
-# start, by decreasing latest completion, by latest completion, by latest start and by earliest completion.
+# The sort permutations in the state block, per direction (forward, then mirrored): by earliest start, by decreasing
+# latest completion, by latest completion, by latest start and by earliest completion.
 PERM_EST = 0
 PERM_LCT_DESC = 1
 PERM_LCT = 2
@@ -39,11 +38,11 @@ PERM_LST = 3
 PERM_ECT = 4
 PERM_NB = 5
 
-# The rules of the explanation cost O(n^3), and its deletion calls the propagator 2n times: above this number of
-# tasks, the explanation is the naive one.
+# The rules of the explanation cost O(n^3) and the deletion calls the propagator 2n times: above this number of tasks,
+# the explanation is the naive one.
 EXPLAIN_TASK_CAP = 32
 
-# The rules of the explanation, which explain_disjunctive tries on the bounds that the call read.
+# The rules that explain_disjunctive tries.
 RULE_NONE = 0
 RULE_OVERLOAD = 1  # the tasks inside [a, b] need more than b - a
 RULE_EDGE_FINDING = 2  # i and the tasks inside [a, b] do not fit unless i is last
@@ -581,7 +580,7 @@ def compute_domains_disjunctive(domains: NDArray, parameters: NDArray, prop_stat
     if n <= 1:
         return PROP_ENTAILMENT
     perms = prop_state[1:].reshape(2, PERM_NB, n)
-    if prop_state[0] == 0:  # cold: the block is zeroed at solver init, so the permutations are not yet any
+    if prop_state[0] == 0:  # cold: the block is zero at init
         prop_state[0] = 1
         for direction in range(2):
             for perm in range(PERM_NB):
@@ -792,7 +791,7 @@ def find_edge_finding(
                     count += 1
             if count == 0 or a + energy + p[i] <= b or 1 + 2 * count >= best_rows:
                 continue
-            # tail is the duration of the tasks of Omega taken so far, all with est >= a2, thus a2 + tail <= ECT
+            # tail: the duration of the tasks of Omega so far, all with est >= a2, so a2 + tail <= ECT
             tail = 0
             for q in range(n):
                 k = order[q]
@@ -1048,7 +1047,7 @@ def explain_disjunctive(
         else:
             est[k] = domains[k, DOMAIN_MIN]
             lst[k] = domains[k, DOMAIN_MAX]
-    # the tasks by decreasing est, by an insertion sort: n is at most EXPLAIN_TASK_CAP
+    # an insertion sort: n is at most EXPLAIN_TASK_CAP
     for k in range(n):
         q = k
         while q > 0 and est[order[q - 1]] < est[k]:

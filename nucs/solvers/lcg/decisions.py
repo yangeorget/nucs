@@ -39,7 +39,7 @@ from nucs.solvers.choicepoints import CHOICEPOINT_UTRAIL_MARK, bounds_after_tigh
 from nucs.solvers.lcg.literals import lit_is_unassigned
 from nucs.solvers.state import tighten_at
 
-# The cells of pending_lit, the second literal of an interior EQ: its var_side, -1 when there is none, and its value.
+# The cells of pending_lit, the second literal of an interior EQ: its var_side (-1 when none) and its value.
 PENDING_LIT_VAR_SIDE = 0
 PENDING_LIT_VALUE = 1
 
@@ -153,7 +153,7 @@ def decide(
     choicepoint_top[0] = choicepoint + 1
     cell_idx = variable << 1
     new_min, new_max = bounds_after_tightening(state[cell_idx], state[cell_idx | 1], var_side & 1, value)
-    # the undo trail size is the mark: the choice point has just been pushed at it
+    # the choice point was pushed at the mark
     events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, mark, variable, new_min, new_max)
     utrail_top[0] = utrail_sz
     return events

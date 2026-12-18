@@ -247,7 +247,7 @@ def compute_domains_arg_extremum(domains: NDArray, parameters: NDArray, is_max: 
         narrow_extremum_bound(domains, is_max, j, DOMAIN_MAX, u - 1 if j < first_u else u)
     if lo < hi:
         return PROP_CONSISTENCY
-    # a fixed index must reach x_first, and must be larger than it when first comes before the index
+    # a fixed index must reach x_first, and be larger than it when first comes before the index
     if first != lo:
         # the candidate test makes sure that x_lo can reach this bound
         narrow_extremum_bound(domains, is_max, lo, DOMAIN_MIN, a + (1 if first < lo else 0))
@@ -311,7 +311,7 @@ def write_index_reason(
     below_end = min(p, hi + 1, n)
     above_start = max(q + 1, lo, 0, below_end)
     above_end = min(hi + 1, n)
-    # the smallest value of x_first that excludes all these positions; it makes their literals as weak as possible
+    # the smallest value of x_first that excludes all these positions: it makes their literals as weak as possible
     t = first_min
     for i in range(max(lo, 0), below_end):
         t = max(t, extremum_bound(domains, is_max, i, DOMAIN_MAX) + 1 - (1 if first < i else 0))

@@ -149,8 +149,7 @@ def count_no_change(statistics: NDArray, algorithm_stats: int) -> None:
     statistics[algorithm_stats + STATS_ALG_IDX_FILTER_NO_CHANGE_NB] += 1
 
 
-# always inlined: LLVM's cost model declines to inline a function this size, but the caller is the
-# per-propagator-call hot path and inlining it measurably speeds up propagator-cheap models
+# inlined: LLVM does not inline a function this size, and this is the hot path of each propagator call
 @njit(cache=True, inline="always")
 def update_domains(
     skip_prop_idx: int,
@@ -212,8 +211,7 @@ def update_domains(
     no_changes = True
     for var_idx in range(prop_var_end - prop_var_start):
         variable = propagator_variables[prop_var_start + var_idx]
-        # read the bounds out of state rather than out of the domains view of it: they are the same two
-        # int32, but only this way can the compiler see that tighten_at is about to reload them
+        # read the bounds from state, so that the compiler sees that tighten_at reloads them
         cell_idx = variable << 1
         if state[cell_idx] != state[cell_idx | 1]:
             events, utrail_sz = tighten_at(
@@ -241,8 +239,7 @@ def update_domains(
     return no_changes, utrail_sz
 
 
-# always inlined: the propagation loop calls this for every variable a filtering narrows, and it is compiled
-# without the reference-counting runtime, which every callee of it has to be inlined into (see bc_algorithm)
+# inlined: it is a callee of bc_algorithm, which is compiled without the refcount runtime
 @njit(cache=True, inline="always")
 def update_domains_of_copies(
     skip_prop_idx: int,

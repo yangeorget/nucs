@@ -22,8 +22,7 @@ from nucs.examples.jobshop.jobshop_problem import JobShopProblem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.solver import OPTIM_PRUNE
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.jobshop --dataset datasets/examples/jobshop/mt06.json
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.jobshop --dataset datasets/examples/jobshop/mt06.json
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("--dataset", default="datasets/examples/jobshop/mt06.json")

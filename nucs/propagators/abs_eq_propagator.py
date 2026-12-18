@@ -76,10 +76,8 @@ def compute_domains_abs_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     """
     y = domains[0]
     x = domains[1]
-    # Three cases on the sign of y. When y is strictly positive (resp. negative) abs is monotone,
-    # so x and y are tied together: the mirrored assignments below leave x and y with identical
-    # bounds, hence testing x alone suffices for inconsistency and entailment (entailment as soon
-    # as x is bound, which avoids being re-woken for nothing).
+    # Three cases on the sign of y. When y is positive (or negative), abs is monotone: after the writes below, x and y
+    # have the same bounds, so the tests on x are sufficient, and the propagator is entailed when x is bound.
     if y[DOMAIN_MIN] > 0:
         if y[DOMAIN_MIN] > x[DOMAIN_MIN]:
             x[DOMAIN_MIN] = y[DOMAIN_MIN]
@@ -107,8 +105,7 @@ def compute_domains_abs_eq(domains: NDArray, parameters: NDArray, prop_state: ND
         if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
             return PROP_ENTAILMENT
     else:
-        # 0 lies in y's range: x ranges in [0, max(-y[DOMAIN_MIN], y[DOMAIN_MAX])] and y in [-x[DOMAIN_MAX], x[DOMAIN_MAX]].
-        # Here y drives the result, so entailment is reported once y is bound.
+        # 0 is in the range of y: y gives the result, so the propagator is entailed when y is bound
         x[DOMAIN_MIN] = max(x[DOMAIN_MIN], 0)
         max_y = max(-y[DOMAIN_MIN], y[DOMAIN_MAX])
         x[DOMAIN_MAX] = min(x[DOMAIN_MAX], max_y)

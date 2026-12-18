@@ -47,23 +47,21 @@ class SquarePlacementProblem(Problem):
         """
         self.width = width
         self.height = height
-        self.sizes = sorted(sizes, reverse=True)  # largest first: stronger propagation and a cleaner symmetry break
+        self.sizes = sorted(sizes, reverse=True)  # largest first: stronger propagation and a better symmetry break
         n = len(self.sizes)
         self.square_nb = n
-        # x_i in [0, width - s_i], y_i in [0, height - s_i]
         x_domains = [(0, width - s) for s in self.sizes]
         y_domains = [(0, height - s) for s in self.sizes]
-        # symmetry breaking: pin the largest square's bottom-left corner to the lower-left quadrant
+        # symmetry breaking: the largest square is in the lower-left quadrant
         x_domains[0] = (0, (width - self.sizes[0]) // 2)
         y_domains[0] = (0, (height - self.sizes[0]) // 2)
         super().__init__(x_domains + y_domains)
         xs = list(range(n))
         ys = list(range(n, 2 * n))
-        # diffn: the squares (rectangles of size s_i x s_i) do not overlap
         self.add_propagator(ALG_DIFFN, xs + ys, self.sizes + self.sizes)
-        # cumulative along x: at every column the heights of the covering squares fit within the height
+        # at each column, the heights of the covering squares fit in the height
         self.add_propagator(ALG_CUMULATIVE, xs, self.sizes + self.sizes + [height])
-        # cumulative along y: at every row the widths of the covering squares fit within the width
+        # at each row, the widths of the covering squares fit in the width
         self.add_propagator(ALG_CUMULATIVE, ys, self.sizes + self.sizes + [width])
 
     def recommended_searches(self) -> list[Search]:

@@ -16,11 +16,11 @@ from numba import float64, int32, int64, uint8, uint32
 
 from nucs.solvers.backtrack.bc_algorithm import bc_algorithm
 
-# the built-in consistency algorithm; register_consistency_algorithm adds the others after it
+# register_consistency_algorithm adds the other algorithms after it
 CONSISTENCY_ALG_BC = 0
 
-CONSISTENCY_ALG_FCTS: list[Callable] = [bc_algorithm]  # the functions, by index
-CONSISTENCY_ALGS: dict[str, int] = {"BC": CONSISTENCY_ALG_BC}  # name to index, for a selection by name (from the CLI)
+CONSISTENCY_ALG_FCTS: list[Callable] = [bc_algorithm]
+CONSISTENCY_ALGS: dict[str, int] = {"BC": CONSISTENCY_ALG_BC}  # for a selection by name from the CLI
 
 SIGN_CONSISTENCY_ALG = int64(
     int64[::1],  # statistics

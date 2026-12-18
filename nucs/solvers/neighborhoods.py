@@ -48,9 +48,9 @@ class RandomNeighborhood:
     neighborhood are the same.
     """
 
-    variables: Sequence[int]  # the variables that a neighborhood can fix
-    fix_percentage: int  # the probability, in percent, that a neighborhood fixes each variable, from 0 to 100
-    seed: int = 0  # the seed of the generator of the draws
+    variables: Sequence[int]
+    fix_percentage: int  # from 0 to 100
+    seed: int = 0
     variable_array: NDArray = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:

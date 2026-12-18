@@ -68,9 +68,9 @@ from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_ne
 from nucs.solvers.weights import weights_add, weights_grow
 from nucs.statistics import STATS_LCG_IDX_CLAUSE_EXPLANATION_NB, STATS_LCG_MAX
 
-# The cells of a conflict, the start of the analysis: what failed, and the number of rows of the implication trail when
-# it failed. The nogood of a conflict of kind CONFLICT_LITERAL is the literal (DATA, VALUE); the nogood of a conflict of
-# kind CONFLICT_DECISIONS is the set of the decisions on the path, whose negation blocks the path.
+# The cells of a conflict: what failed, and the size of the implication trail at the failure. The nogood of
+# CONFLICT_LITERAL is the literal (DATA, VALUE); the nogood of CONFLICT_DECISIONS is the set of the decisions on the
+# path.
 CONFLICT_KIND = 0
 CONFLICT_DATA = 1  # the propagator, the clause, or the bound of the literal
 CONFLICT_VALUE = 2  # the value of the literal
@@ -81,33 +81,32 @@ CONFLICT_WIDTH = 4
 CONFLICT_NONE = -1  # no conflict waits for its analysis
 CONFLICT_PROPAGATOR = 0  # a propagator failed
 CONFLICT_CLAUSE = 1  # a learned clause failed
-CONFLICT_LITERAL = 2  # a literal must not hold: [obj >= best] after a solution, when minimizing
-CONFLICT_DECISIONS = 3  # the decisions on the path must not all hold: after a solution, or at a dead end
+CONFLICT_LITERAL = 2  # [obj >= best] after a solution, when minimizing
+CONFLICT_DECISIONS = 3  # after a solution, or at a dead end
 
 # The columns of marks, one row for each bound (var_side).
-MARK_ROW = 0  # the row that made the marked literal true first, or MARK_NONE, or MARK_DONE
-MARK_VALUE = 1  # the value of the marked literal
+MARK_ROW = 0  # the row that first made the marked literal true, or MARK_NONE, or MARK_DONE
+MARK_VALUE = 1
 MARK_WIDTH = 2
 
 # The values of MARK_ROW when the bound has no marked literal.
-MARK_NONE = -1  # the bound is not on the stack of the marked bounds
-MARK_DONE = -2  # the literal of the bound was replaced with its explanation; the bound is still on the stack
+MARK_NONE = -1  # not on the stack of the marked bounds
+MARK_DONE = -2  # the explanation replaced the literal; the bound is still on the stack
 
-# The columns of clause_log_info, one row for each learned clause that the debug mode logs.
-CLAUSE_LOG_START = 0  # the first row of the clause in clause_log
-CLAUSE_LOG_LIT_NB = 1  # the number of literals of the clause
-CLAUSE_LOG_LEVEL = 2  # the level of the conflict
-CLAUSE_LOG_ASSERTION_LEVEL = 3  # the assertion level, -1 when the clause does not assert a literal
-CLAUSE_LOG_SOLUTION_NB = 4  # the number of solutions that the search had found when it learned the clause
+# The columns of clause_log_info, one row for each logged clause (debug mode).
+CLAUSE_LOG_START = 0
+CLAUSE_LOG_LIT_NB = 1
+CLAUSE_LOG_LEVEL = 2
+CLAUSE_LOG_ASSERTION_LEVEL = 3  # -1 when the clause asserts no literal
+CLAUSE_LOG_SOLUTION_NB = 4  # the solutions found when the search learned the clause
 CLAUSE_LOG_WIDTH = 5
 
 # The cells of clause_log_top.
-CLAUSE_LOG_TOP_CLAUSE_NB = 0  # the number of clauses in the log
-CLAUSE_LOG_TOP_LIT_NB = 1  # the number of literals in the log
+CLAUSE_LOG_TOP_CLAUSE_NB = 0
+CLAUSE_LOG_TOP_LIT_NB = 1
 CLAUSE_LOG_TOP_WIDTH = 2
 
-# The cell of level_stamps that holds the last stamp. A clause has no literal of level 0 (see mark_literal), so the
-# cell of level 0 is free.
+# The cell of level_stamps that holds the last stamp. No clause has a literal of level 0, so this cell is free.
 LEVEL_STAMPS_LAST = 0
 
 
@@ -256,7 +255,7 @@ def mark_literal(
     return marked_nb, level_delta, True
 
 
-# compiled without the reference-counting runtime, as analyze_conflict, its only caller, is (see there)
+# no refcount runtime, as analyze_conflict, its only caller
 @njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def explain_and_mark(
     lcg_statistics: NDArray,
@@ -493,15 +492,10 @@ def mark_decisions(
     return marked_nb, True
 
 
-# compiled without Numba's reference-counting runtime, as lcg_algorithm is. With the runtime, each inline helper
-# that takes an array (first_row, mark_literal, clear_marks, ...) counts a reference to it on entry and on exit:
-# these calls took 27% of the time of community-detection -f, and the analysis is 1.79 times faster without them.
-# Thus nothing in the analysis may allocate or touch a typed list, and each jitted function that it reaches is
-# inline="always" or also compiled without the runtime: explain_and_mark, and the two functions that
-# explain_and_mark calls, explain_propagator and explanation_literals. A function with the runtime that is not
-# inlined would bring its refcount calls into the analysis when LLVM inlines it. The explain functions keep the
-# runtime: explain_propagator calls them through their compiled addresses, as lcg_algorithm calls the
-# propagators. tests/solvers/lcg/test_conflict_analysis.py checks this.
+# Compiled without the refcount runtime, as lcg_algorithm. With it, the refcounts of the inlined helpers took 27% of the
+# time of community-detection -f. Thus no code here may allocate or use a typed list, and each jitted callee is
+# inline="always" or also has _nrt=False (explain_and_mark, explain_propagator, explanation_literals). The explain
+# functions keep the runtime: explain_propagator calls them by their addresses. test_conflict_analysis.py checks this.
 @njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def analyze_conflict(
     lcg_statistics: NDArray,
@@ -597,7 +591,7 @@ def analyze_conflict(
              the clause, its number of distinct levels, 0 when it does not assert a literal
     :rtype: Tuple[int, int, int, int]
     """
-    # the nogood of the failure; its level is not known before all its literals are marked
+    # the level of the nogood is known only after the marking of all its literals
     conflict_kind = conflict[CONFLICT_KIND]
     if conflict_kind == CONFLICT_PROPAGATOR:
         marked_nb, _, is_true = explain_and_mark(
@@ -642,9 +636,8 @@ def analyze_conflict(
     elif conflict_kind == CONFLICT_DECISIONS:
         marked_nb, is_true = mark_decisions(itrail, itrail_last, conflict[CONFLICT_POS], marks, marked)
     else:
-        # [obj >= best] after a solution: the nogood is the reason of the literal, not the literal itself, which would
-        # be its own UIP and would give the bound as a unit clause, and a jump back to the root after each solution.
-        # With its reason, the analysis learns why the objective was so large (design/proposals/lcg.md, 4.7).
+        # [obj >= best] after a solution: the nogood is the reason of the literal. The literal itself would be its own
+        # UIP, and the search would jump back to the root after each solution (design/proposals/lcg.md, 4.7).
         marked_nb = 0
         is_true = True
         var_side = conflict[CONFLICT_DATA]
@@ -654,7 +647,7 @@ def analyze_conflict(
             if row < 0 or row >= conflict[CONFLICT_POS]:
                 is_true = False
             elif itrail[row, ITRAIL_CHOICEPOINT] == 0 or itrail[row, ITRAIL_REASON_KIND] == REASON_ROOT:
-                pass  # the literal holds for the rest of the search: no better solution is left
+                pass  # no better solution is left
             elif itrail[row, ITRAIL_REASON_KIND] == REASON_PROPAGATOR:
                 marked_nb, _, is_true = explain_and_mark(
                     lcg_statistics,
@@ -703,7 +696,6 @@ def analyze_conflict(
         return clear_marks(marks, marked, marked_nb, itrail_top[0])
     if marked_nb == 0:
         return 0, 0, -1, 0
-    # the level of the conflict, and its marked literals that the walk has not reached yet
     level = 0
     level_lit_nb = 0
     for idx in range(marked_nb):
@@ -713,12 +705,12 @@ def analyze_conflict(
             level_lit_nb = 1
         elif lit_level == level:
             level_lit_nb += 1
-    # the decisions of the level that stay in the nogood, because they have no explanation
+    # the decisions of the level that have no explanation stay in the nogood
     kept_nb = 0
     uip = -1
     row = itrail_top[0] - 1
-    # the rows of a level are contiguous, and the rows above it have higher levels: the walk visits all the marked
-    # literals of the level before any marked literal of a lower level
+    # the rows of a level are contiguous, so the walk visits all the marked literals of the level before those of a
+    # lower level
     while level_lit_nb > 0 and row >= 0 and itrail[row, ITRAIL_CHOICEPOINT] >= level:
         var_side = itrail[row, ITRAIL_VAR_SIDE]
         if marks[var_side, MARK_ROW] == row:
@@ -729,7 +721,7 @@ def analyze_conflict(
             if itrail[row, ITRAIL_REASON_KIND] == REASON_PROPAGATOR:
                 value = marks[var_side, MARK_VALUE]
                 marks[var_side, MARK_ROW] = MARK_DONE
-                # the analysis asks for the marked literal, which can be weaker than the literal of the row
+                # the marked literal can be weaker than the literal of the row
                 marked_nb, level_delta, is_true = explain_and_mark(
                     lcg_statistics,
                     explain_addrs,
@@ -779,11 +771,10 @@ def analyze_conflict(
             else:
                 kept_nb += 1
         row -= 1
-    # the nogood of the decisions of the path blocks a path, after a solution, at a dead end, or after an analysis with
-    # no UIP: it says nothing about the variables, which keep their activities
+    # a nogood of the decisions blocks a path and tells nothing about the variables: their activities stay
     if uip >= 0 and conflict_kind != CONFLICT_DECISIONS:
         bump_activities(variable_activity, marks, marked, marked_nb)
-    # the learned clause, with the asserting literal first when there is a UIP
+    # the asserting literal first, when there is a UIP
     lit_nb = 0
     assertion_level = -1
     lbd = 0
@@ -834,7 +825,7 @@ def bump_activities(variable_activity: NDArray, marks: NDArray, marked: NDArray,
     """
     for idx in range(marked_nb):
         var_side = marked[idx]
-        # the side DOMAIN_MAX of a variable whose bound DOMAIN_MIN is also on the stack: that bound raises it
+        # a DOMAIN_MAX side whose DOMAIN_MIN is also on the stack: that bound raises it
         if (var_side & 1) != DOMAIN_MIN and marks[var_side ^ 1, MARK_ROW] != MARK_NONE:
             continue
         weights_add(variable_activity, var_side >> 1)

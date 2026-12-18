@@ -123,23 +123,22 @@ def run(
     """
     if start_time is None:
         start_time = time.perf_counter()
-    # Resolve the objective before constructing the solver, since the solver snapshots the domains on init.
+    # before the solver, which copies the domains at init
     objective_var = None
     if model.solve.kind in ("minimize", "maximize"):
         if model.solve.objective is None:
             raise FznUnsupportedError("an optimization objective is required")
         objective_var = model.var_index_of(model.solve.objective)
-    # before the solver, like the objective: a literal constant of a warm start adds a variable to the problem
+    # before the solver: a constant in a warm start adds a variable
     warm_values = warm_start_values(model)
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
-    # the free search ignores the search annotations, relax_and_reconstruct included
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
     solver: TreeSearchSolver
     if lcg:
         if neighborhood is not None:
-            # a fixing of a neighborhood at the root would be a fact of level 0, and a clause learned from it would
-            # remove solutions of the next neighborhoods
+            # a fixing at the root would be a fact of level 0, and the learned clauses would remove solutions of the
+            # next neighborhoods
             logger.warning(f"LcgSolver does not support {RELAX_AND_RECONSTRUCT}: searching without it")
         solver = LcgSolver(
             model.problem,
@@ -158,12 +157,12 @@ def run(
             neighborhood=neighborhood,
         )
     for variable, value in warm_values.items():
-        solver.saved_values[variable] = value  # the warm start: DOM_HEURISTIC_SAVED_VALUE tries it first
+        solver.saved_values[variable] = value  # DOM_HEURISTIC_SAVED_VALUE tries it first
     if stop_on_sigterm:
         _interrupt_on_sigterm(solver)
     if random_seed is not None:
         if not 0 <= random_seed <= RANDOM_SEED_MAX:
-            # the generator of Numba would take it modulo 2^32: two seeds would give the same search
+            # Numba takes the seed modulo 2^32: two seeds would give the same search
             raise ValueError(f"the random seed {random_seed} is not between 0 and {RANDOM_SEED_MAX}")
         seed_random(random_seed)
     timeout = None if time_limit_ms is None else time_limit_ms / 1000
@@ -207,12 +206,12 @@ def _interrupt_on_sigterm(solver: TreeSearchSolver) -> None:
     signal.signal(signal.SIGTERM, lambda _signum, _frame: solver.interrupt())
 
     def watch(reader: socket.socket, _writer: socket.socket) -> None:
-        # the wakeup fd receives the number of every signal that has a Python handler, SIGINT included
+        # the wakeup fd gets each signal that has a Python handler
         while reader.recv(1)[0] != signal.SIGTERM:
             pass
         solver.interrupt()
 
-    # the thread holds the writer too: collected, it would close the wakeup fd along with it
+    # the thread keeps the writer: if collected, the writer would close the wakeup fd
     threading.Thread(target=watch, args=(reader, writer), name="fzn-nucs-sigterm", daemon=True).start()
 
 
@@ -274,8 +273,8 @@ def _run_optimize(
             _print_optimization_solution(model, solution, objective_var, out, output_mode, output_objective)
             printed = True
         else:
-            best = solution  # a copy of the domains (get_solution), which the search does not overwrite
-    # the solver stops the iteration itself when the budget runs out, so a proof is what it did not report
+            best = solution  # get_solution gives a copy, which the search does not overwrite
+    # the solver stops the iteration when the budget runs out
     proven = not solver.interrupted
     if best is not None:
         _print_optimization_solution(model, best, objective_var, out, output_mode, output_objective)
@@ -355,10 +354,8 @@ def _run_satisfy(
         if limit is not None and count >= limit:
             break
     else:
-        # the iteration ran out on its own: the space is exhausted unless the budget stopped it first
         exhausted = not solver.interrupted
     if not found:
-        # Nothing found and the space was not exhausted is precisely what the unknown marker reports.
         print_unknown(out) if solver.interrupted else print_unsatisfiable(out)
     elif exhausted:
         print_search_complete(out)

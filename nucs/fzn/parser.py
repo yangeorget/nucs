@@ -24,7 +24,7 @@ from typing import Union
 
 from nucs.fzn.errors import FznParseError, FznUnsupportedError
 
-# A wide finite fallback for unbounded "var int" declarations (NuCS only supports finite interval domains).
+# The bounds of an unbounded "var int": NuCS supports only finite domains.
 DEFAULT_INT_MIN = -(1 << 27)
 DEFAULT_INT_MAX = 1 << 27
 
@@ -67,8 +67,8 @@ class SetLit:
     values: list[int]
 
 
-# A term is an int, a bool, an identifier, a range, an array access, a set literal, a call ``name(args)``
-# (e.g. a nested search annotation), or a (possibly nested) list of terms.
+# A term is an int, a bool, an identifier, a range, an array access, a set literal, a call (such as a nested search
+# annotation) or a list of terms.
 Term = Union[int, float, bool, Id, Range, "ArrayAccess", "SetLit", "Ann", list]
 
 
@@ -104,7 +104,7 @@ class VarDecl:
     annotations: list[Ann] = field(default_factory=list)
     rhs: Term | None = None
     is_bool: bool = False
-    values: list[int] | None = None  # explicit allowed values for a non-contiguous domain
+    values: list[int] | None = None  # the values of a domain with holes
 
 
 @dataclass
@@ -121,7 +121,7 @@ class ArrayDecl:
     hi: int | None = None
     size: int | None = None
     is_bool: bool = False
-    values: list[int] | None = None  # explicit allowed values for a non-contiguous element domain
+    values: list[int] | None = None  # the values of an element domain with holes
 
 
 @dataclass
@@ -148,7 +148,7 @@ class Solve:
 
 Statement = ParDecl | VarDecl | ArrayDecl | Constraint | Solve
 
-# Multi-character punctuation, longest first so that "::" and ".." are matched before ":" and ".".
+# Longest first, so that "::" and ".." match before ":" and ".".
 _PUNCT2 = ("::", "..")
 _PUNCT1 = set(":;,()[]{}=")
 
@@ -323,17 +323,17 @@ class Parser:
                 return Range(tv, self.expect_int())
             return tv
         if tk == "STRING":
-            return Id(str(tv))  # strings only appear in annotations we ignore; keep as a opaque id
+            return Id(str(tv))  # strings occur only in ignored annotations
         if tk == "IDENT":
             if tv == "true":
                 return True
             if tv == "false":
                 return False
-            if self.accept("PUNCT", "["):  # array element access name[index]
+            if self.accept("PUNCT", "["):
                 index = self.expect_int()
                 self.expect("PUNCT", "]")
                 return ArrayAccess(str(tv), index)
-            if self.accept("PUNCT", "("):  # a call, e.g. a nested search in seq_search([int_search(...)])
+            if self.accept("PUNCT", "("):  # such as a nested search in seq_search([int_search(...)])
                 call_args = self.parse_arg_list()
                 self.expect("PUNCT", ")")
                 return Ann(str(tv), call_args)
@@ -422,7 +422,7 @@ class Parser:
             self.expect("PUNCT", "}")
             values = sorted(set(values))
             lo, hi = values[0], values[-1]
-            # A contiguous set is exactly its interval, so no member constraint is needed.
+            # a contiguous set needs no member constraint
             if values == list(range(lo, hi + 1)):
                 return lo, hi, None
             return lo, hi, values
@@ -481,7 +481,7 @@ class Parser:
         """
         self.expect("IDENT", "array")
         self.expect("PUNCT", "[")
-        index_set = self.parse_term()  # the index set, e.g. 1..N; its size is needed for arrays without a literal
+        index_set = self.parse_term()  # such as 1..N; an array without a literal needs its size
         self.expect("PUNCT", "]")
         size = index_set.hi - index_set.lo + 1 if isinstance(index_set, Range) else None
         self.expect("IDENT", "of")
@@ -582,7 +582,7 @@ def _reject_floats(tokens: list[tuple[str, object]]) -> None:
     :param tokens: the tokens of the whole input
     :type tokens: List[Tuple[str, object]]
     """
-    depth = 0  # the parentheses still open since an annotation name
+    depth = 0  # the open parentheses after an annotation name
     for idx, (kind, value) in enumerate(tokens):
         if depth == 0 and kind == "PUNCT" and value == "(":
             if idx >= 2 and tokens[idx - 1][0] == "IDENT" and tokens[idx - 2] == ("PUNCT", "::"):
@@ -618,11 +618,11 @@ def tokenize(text: str) -> list[tuple[str, object]]:
         if c in " \t\r\n":
             i += 1
             continue
-        if c == "%":  # line comment
+        if c == "%":
             while i < n and text[i] != "\n":
                 i += 1
             continue
-        if c == '"':  # string literal
+        if c == '"':
             i += 1
             start = i
             while i < n and text[i] != '"':

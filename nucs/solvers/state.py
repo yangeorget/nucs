@@ -16,8 +16,8 @@ from numpy.typing import NDArray
 
 from nucs.constants import EVENT_MASK_GROUND, EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_NONE
 
-# The undo trail entries that one call of tighten_at can write: a domain's two bounds and, when it grounds the
-# variable, the unbound count. Keep it in step with the function: the solver sizes the undo trail from it.
+# The undo trail entries that one call of tighten_at can write: the two bounds and the unbound count. The solver sizes
+# the undo trail from it: keep it in step with tighten_at.
 TIGHTENING_UTRAIL_ENTRY_NB = 3
 
 
@@ -131,7 +131,7 @@ def utrail_set(
     :rtype: int
     """
     entry = utrail_indices[cell_idx]
-    if not mark <= entry < utrail_sz:  # no live entry for this cell at this choice point
+    if not mark <= entry < utrail_sz:  # no entry for this cell at this choice point
         utrail_sz = utrail_push(utrail_log, utrail_indices, utrail_sz, cell_idx, old)
     state[cell_idx] = value
     return utrail_sz
@@ -223,9 +223,7 @@ def tighten_at(
     :return: the events triggered by the write and the new undo trail size
     :rtype: Tuple[int, int]
     """
-    # the barrier is per bound, not per variable: a filtering writes both DOMAIN_MIN and DOMAIN_MAX within
-    # one choice point, so a guard indexed by variable would suppress the second write and never restore
-    # DOMAIN_MAX
+    # the barrier is per bound: a guard per variable would skip the second write of a choice point and never restore it
     cell_idx = variable << 1
     old_min = state[cell_idx]
     old_max = state[cell_idx | 1]

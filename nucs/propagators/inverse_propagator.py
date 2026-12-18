@@ -94,8 +94,7 @@ def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: N
     prev = domains[n:]
     next_offset = int(parameters[0]) if len(parameters) > 0 else 0
     prev_offset = int(parameters[1]) if len(parameters) > 1 else 0
-    # cleared here and raised again by any write below, so that the two helpers can go on returning a
-    # bare "still consistent" instead of threading a change flag back through four returns
+    # cleared here and raised by each write below, so that the helpers need not return a change flag
     prop_state[0] = 0
     if not trim_domains_inverse(n, next, next_offset, prop_state) or not trim_domains_inverse(
         n, prev, prev_offset, prop_state
@@ -111,10 +110,9 @@ def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: N
 
 @njit(cache=True)
 def trim_domains_inverse(n: int, variables: NDArray, offset: int, prop_state: NDArray) -> bool:
-    # An inverse array only ever takes the n node labels offset..offset + n - 1.
+    # an inverse array takes only the labels offset..offset + n - 1
     for i in range(n):
-        # tested rather than written blind: both writes are a no-op on most calls, and telling the two
-        # apart is the whole of what the engine needs
+        # test before the write: the writes usually change nothing, and the engine needs to know
         if variables[i, DOMAIN_MIN] < offset:
             variables[i, DOMAIN_MIN] = offset
             prop_state[0] = 1
@@ -130,33 +128,29 @@ def trim_domains_inverse(n: int, variables: NDArray, offset: int, prop_state: ND
 def filter_domains_inverse(
     n: int, next: NDArray, prev: NDArray, next_offset: int, prev_offset: int, prop_state: NDArray
 ) -> bool:
-    # next and prev are inverse: prev[j] = i iff next[i] = j, where the node j is the value j + next_offset
-    # of next and the node i is the value i + prev_offset of prev. So prev[j] can take the value of node i
-    # only when j's label belongs to next[i]'s domain; the test below means prev[j] != node i.
-    # Since prev[j]'s feasible values form a contiguous run, we trim its domain from both ends with two
-    # pointers, touching only the infeasible prefix and suffix instead of scanning the whole range.
+    # prev[j] = i iff next[i] = j. So prev[j] can be node i only when the label of j is in the domain of next[i]. The
+    # values of prev[j] are a contiguous run, so two pointers trim only the impossible prefix and suffix.
     for j in range(n):
         label = j + next_offset
         lo = prev[j, DOMAIN_MIN] - prev_offset
         hi = prev[j, DOMAIN_MAX] - prev_offset
-        if lo == hi:  # prev[j] is fixed, propagate it to next
-            # next[i] must then take the label of j: it fails when the label is outside its domain, rather than
-            # widening the domain to it
+        if lo == hi:  # prev[j] is fixed: propagate it to next
+            # next[i] must take the label of j: fail when the label is outside its domain
             if label < next[lo, DOMAIN_MIN] or label > next[lo, DOMAIN_MAX]:
                 return False
             if next[lo, DOMAIN_MIN] != label or next[lo, DOMAIN_MAX] != label:
                 next[lo] = label
                 prop_state[0] = 1
         else:
-            # raise the lower bound past the leading i where prev[j] != i (j is outside next[i])
+            # raise the lower bound past the first i where j is outside next[i]
             while lo <= hi and (label < next[lo, DOMAIN_MIN] or label > next[lo, DOMAIN_MAX]):
                 lo += 1
-            if lo > hi:  # no feasible value left
+            if lo > hi:  # no possible value is left
                 return False
             if prev[j, DOMAIN_MIN] != lo + prev_offset:
                 prev[j, DOMAIN_MIN] = lo + prev_offset
                 prop_state[0] = 1
-            # lower the upper bound past the trailing i where prev[j] != i
+            # lower the upper bound past the last i where j is outside next[i]
             while label < next[hi, DOMAIN_MIN] or label > next[hi, DOMAIN_MAX]:
                 hi -= 1
             if prev[j, DOMAIN_MAX] != hi + prev_offset:

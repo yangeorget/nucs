@@ -73,14 +73,13 @@ def compute_domains_neq(domains: NDArray, parameters: NDArray, prop_state: NDArr
     """
     x = domains[0]
     y = domains[1]
-    # Disjoint domains: x != y can never be violated.
+    # disjoint domains: the constraint always holds
     if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
         return PROP_ENTAILMENT
-    # Bound consistency can only filter when a variable is bound: the forbidden value is then
-    # removed from the other domain, but solely when it sits on one of its bounds (no holes).
+    # only a bound variable filters: its value goes from the other domain only when it is on a bound
     if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
         if y[DOMAIN_MIN] == x[DOMAIN_MIN]:
-            if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: stepping a bound past an int32 limit overflows
+            if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: a step past an int32 limit overflows
                 return PROP_INCONSISTENCY
             y[DOMAIN_MIN] += 1
         elif y[DOMAIN_MAX] == x[DOMAIN_MIN]:

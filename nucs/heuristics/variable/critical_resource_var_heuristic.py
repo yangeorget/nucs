@@ -80,7 +80,7 @@ def critical_resource_var_heuristic(
     est_min = np.full(resource_nb, inf, dtype=np.int64)
     lct_max = np.full(resource_nb, -inf, dtype=np.int64)
     load = np.zeros(resource_nb, dtype=np.int64)
-    tightest = np.full(resource_nb, inf, dtype=np.int64)  # smallest unbound start window, inf when none
+    tightest = np.full(resource_nb, inf, dtype=np.int64)  # the smallest unbound start window, inf when none
     for variable in decision_variables:
         resource = params[variable, 0]
         if resource < 0:
@@ -94,12 +94,12 @@ def critical_resource_var_heuristic(
         load[resource] += duration
         if lo < hi and hi - lo < tightest[resource]:
             tightest[resource] = hi - lo
-    # the critical resource: smallest slack among resources that still have an unbound task
+    # the critical resource: the smallest slack among the resources with an unbound task
     critical = -1
     best_slack = inf
     best_tightest = inf
     for resource in range(resource_nb):
-        if tightest[resource] < inf:  # has at least one unbound task
+        if tightest[resource] < inf:
             slack = lct_max[resource] - est_min[resource] - load[resource]
             if slack < best_slack or (slack == best_slack and tightest[resource] < best_tightest):
                 best_slack = slack
@@ -107,7 +107,6 @@ def critical_resource_var_heuristic(
                 critical = resource
     if critical == -1:
         return -1
-    # the tightest unbound task on the critical resource
     best_variable = -1
     best_width = inf
     best_est = inf

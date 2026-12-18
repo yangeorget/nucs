@@ -22,7 +22,7 @@ from nucs.problems.problem import Problem
 
 logger = logging.getLogger(__name__)
 
-# Optimizer modes, the mode argument of the optimization methods below.
+# The values of the mode argument of the optimization methods.
 OPTIM_RESET = "RESET"
 OPTIM_PRUNE = "PRUNE"
 OPTIM_MODES = [OPTIM_RESET, OPTIM_PRUNE]

@@ -63,14 +63,12 @@ from nucs.statistics import (
     STATS_MAX,
 )
 
-# returned by lcg_algorithm when the implication trail has no room for the next propagator call; the propagator is
-# still in the queue, and the next call of lcg_algorithm continues the propagation
+# the implication trail has no room for the next call; the propagator stays in the queue, and the next call of
+# lcg_algorithm continues
 PROBLEM_ITRAIL_FULL = 3
 
 
-# compiled without Numba's reference-counting runtime, as bc_algorithm is, for the same reasons and with the same two
-# rules (see bc_algorithm): nothing in it may allocate or touch a typed list, and every jitted function it calls must be
-# inline="always". tests/solvers/lcg/test_lcg_algorithm.py checks both.
+# compiled without the refcount runtime, with the two rules of bc_algorithm; test_lcg_algorithm.py checks both
 @njit(cache=True, _nrt=False)  # type: ignore[call-overload]
 def lcg_algorithm(
     statistics: NDArray,
@@ -217,20 +215,15 @@ def lcg_algorithm(
     :rtype: int
     """
     choicepoint = choicepoint_top[0]
-    # the choice point's mark is loaded once: choicepoint_top does not move during a filtering, and neither does the
-    # mark of the choice point it is filtering
+    # the mark does not change during a filtering
     mark = choicepoints[choicepoint, CHOICEPOINT_UTRAIL_MARK]
     unbound_idx = unbound_index(state)
-    # the undo trail size lives in a local for the whole filtering and is published on the way out. Nothing
-    # outside this function reads it before then, and keeping it out of memory takes a load and a store
-    # off every bound the propagation narrows.
+    # a local for all the filtering, written back at the end: this removes a load and a store for each bound
     utrail_sz = utrail_top[0]
-    entailed_idx = len(domains) << 1  # the entailment flags follow the domain bounds in state
-    # the same for the implication trail
+    entailed_idx = len(domains) << 1
     itrail_sz = itrail_top[0]
-    # the rows of the step of the search that follows the propagation
+    # the rows of the step that follows the propagation
     itrail_reserve = ITRAIL_STEP_ROW_NB
-    # the rows that the next call can add, and the reserve
     itrail_room = 2 * len(domain_buffer) + itrail_reserve
     statistics[STATS_IDX_ALG_BC_NB] += 1
     membership_offset = STORAGE_OFFSET + len(propagator_infos)
@@ -267,7 +260,7 @@ def lcg_algorithm(
             itrail_top[0] = itrail_sz
             return PROBLEM_INCONSISTENT
         if clause_status == CLAUSES_ITRAIL_FULL or itrail_sz + itrail_room > len(itrail):
-            statistics[STATS_IDX_ALG_BC_NB] -= 1  # the next call continues this one
+            statistics[STATS_IDX_ALG_BC_NB] -= 1
             utrail_top[0] = utrail_sz
             itrail_top[0] = itrail_sz
             return PROBLEM_ITRAIL_FULL
@@ -278,8 +271,7 @@ def lcg_algorithm(
             return PROBLEM_BOUND if state[unbound_idx] == 0 else PROBLEM_UNBOUND
         statistics[STATS_IDX_PROPAGATOR_FILTER_NB] += 1
         algorithm = propagator_infos[prop_idx, INFO_ALGORITHM]
-        # the per-algorithm tail of the statistics array: which algorithms the calls (and, below, the
-        # wasted calls) belong to, which is what makes a throughput investigation targeted
+        # the statistics of each algorithm
         algorithm_stats = STATS_MAX + STATS_ALG_WIDTH * algorithm
         statistics[algorithm_stats + STATS_ALG_IDX_FILTER_NB] += 1
         prop_var_start = offsets[prop_idx, OFFSETS_VARIABLE]
@@ -290,15 +282,13 @@ def lcg_algorithm(
         reports_changes = flags & PROP_FLAG_REPORTS_CHANGES
         prop_state_start = offsets[prop_idx, OFFSETS_STATE]
         prop_state_end = offsets[prop_idx + 1, OFFSETS_STATE]
-        # where the untrailed hint suffix starts: the end of the trailed prefix, and the cell a reporting
-        # propagator answers in
+        # the hint suffix is not trailed; a reporting propagator writes its answer in its first cell
         prop_state_hint = offsets[prop_idx, OFFSETS_STATE_HINT]
         utrail_sz = utrail_state_prefix(
             state, utrail_log, utrail_indices, mark, utrail_sz, prop_state_start, prop_state_hint
         )
         if reports_changes:
-            # pre-set to "changed", so that the fast path below is taken only on a propagator that has
-            # positively said it wrote nothing -- one that forgets simply gets the scan it gets today
+            # "changed" by default, so that a propagator that does not report gets the scan
             state[prop_state_hint] = 1
         status = call_compute_domains(
             compute_domains_addrs,
@@ -318,12 +308,11 @@ def lcg_algorithm(
             statistics[STATS_IDX_PROPAGATOR_ENTAILMENT_NB] += 1
             utrail_sz = record_entailment(entailed, utrail_log, utrail_indices, utrail_sz, entailed_idx, prop_idx)
         if reports_changes and status == PROP_CONSISTENCY and state[prop_state_hint] == 0:
-            # the propagator wrote no domain, so update_domains would scan every variable only to find
-            # no event and schedule nobody: skip it outright
+            # the propagator wrote no domain: there is nothing to scan
             count_no_change(statistics, algorithm_stats)
             continue
         if propagator_infos[prop_idx, INFO_COPIES]:
-            # the propagator has a variable more than once: its copies can disagree (see update_domains_of_copies)
+            # the propagator has a variable more than once, and the copies can disagree
             reason_pos = itrail_sz
             consistent, no_change, utrail_sz, itrail_sz = update_domains_of_copies_with_reasons(
                 prop_idx if flags & PROP_FLAG_IDEMPOTENT else -1,
@@ -381,7 +370,7 @@ def lcg_algorithm(
             count_no_change(statistics, algorithm_stats)
 
 
-# always inlined, as update_domains is: lcg_algorithm is compiled without the reference-counting runtime
+# inlined: lcg_algorithm is compiled without the refcount runtime
 @njit(cache=True, inline="always")
 def update_domains_with_reasons(
     skip_prop_idx: int,
@@ -503,7 +492,7 @@ def update_domains_with_reasons(
     return no_changes, utrail_sz, itrail_sz
 
 
-# always inlined, as update_domains_of_copies is: lcg_algorithm is compiled without the reference-counting runtime
+# inlined: lcg_algorithm is compiled without the refcount runtime
 @njit(cache=True, inline="always")
 def update_domains_of_copies_with_reasons(
     skip_prop_idx: int,

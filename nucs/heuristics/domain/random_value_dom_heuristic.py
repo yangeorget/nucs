@@ -17,8 +17,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DECISION_EQ, DOMAIN_MAX, DOMAIN_MIN
 
-# the largest seed of seed_random: the generator of Numba takes a 32-bit unsigned seed, so that a larger or a negative
-# one gives the draws of the seed equal to it modulo 2^32
+# Numba takes a 32-bit unsigned seed: a larger or a negative seed acts as the seed modulo 2^32
 RANDOM_SEED_MAX = (1 << 32) - 1
 
 

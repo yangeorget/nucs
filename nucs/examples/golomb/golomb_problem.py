@@ -59,9 +59,8 @@ class GolombProblem(Problem):
                     GOLOMB_LENGTHS[j - i + 1] if j - i + 1 < mark_nb else sum_first(j - i)
                 )
         super().__init__([(domain[DOMAIN_MIN], domain[DOMAIN_MAX]) for domain in domains])
-        self.length_idx = index(mark_nb, 0, mark_nb - 1)  # we want to minimize this
-        # dist_ij = mark_j - mark_i for j > i
-        # mark_j = dist_0j for j > 0
+        self.length_idx = index(mark_nb, 0, mark_nb - 1)  # the objective
+        # dist_ij = mark_j - mark_i for j > i; mark_j = dist_0j for j > 0
         for i in range(1, mark_nb - 1):
             for j in range(i + 1, mark_nb):
                 self.add_propagator(ALG_SUM_EQ, [index(mark_nb, 0, i), index(mark_nb, i, j), index(mark_nb, 0, j)])
@@ -196,33 +195,29 @@ def golomb_consistency_algorithm(
     :rtype: int
     """
     mark = choicepoints[choicepoint_top[0], CHOICEPOINT_UTRAIL_MARK]
-    # as in the propagation loop, the undo trail size stays in a register across the whole pruning
+    # as in the propagation loop, the undo trail size stays in a local
     utrail_sz = utrail_top[0]
-    # first prune the search space
     domain_nb = (len(triggers_offsets) - 1) >> EVENT_NB
     mark_nb = (1 + int(math.sqrt(8 * domain_nb + 1))) >> 1
-    # the first unbound variable in index order (the marks are the leading variables), -1 when all are bound
+    # the first unbound mark, -1 when all are bound
     ni_var = -1
     for var in range(domain_nb):
         if domains[var, DOMAIN_MIN] < domains[var, DOMAIN_MAX]:
             ni_var = var
             break
-    if 1 < ni_var < mark_nb - 1:  # otherwise useless
+    if 1 < ni_var < mark_nb - 1:
         used_distance = np.zeros(sum_first(mark_nb - 2) + 1, dtype=np.bool)
-        # a reusable array for storing the minimal sum of different integers:
-        # minimal_sum[i] will be the minimal sum of i different integers chosen among a set of possible integers
+        # minimal_sum[i]: the minimal sum of i different integers from the unused ones
         minimal_sum = np.zeros(mark_nb - 1, dtype=np.int32)
-        # the distances between the marks 0..ni_var-1, which are bound (mark k is variable k-1): the following
-        # will mark at most sum(n-3) numbers as used, hence there will be at least n-2 unused numbers greater than 0;
-        # a distance is read from its two marks, because bc_algorithm has not yet propagated them into the distance
-        # variables, and a variable of a later mark can still be unbound
+        # the distances between the bound marks 0..ni_var-1 (mark k is variable k-1). Read them from the marks:
+        # bc_algorithm has not yet propagated them into the distance variables.
         for i in range(ni_var - 1):
-            mark_i = 0 if i == 0 else domains[i - 1, DOMAIN_MIN]  # no offset
+            mark_i = 0 if i == 0 else domains[i - 1, DOMAIN_MIN]
             for j in range(i + 1, ni_var):
                 dist = domains[j - 1, DOMAIN_MIN] - mark_i
                 if dist < len(used_distance):
                     used_distance[dist] = True
-        # let's compute the sum of non-used numbers
+        # the sums of the unused numbers
         distance = 1
         for j in range(mark_nb - ni_var):
             while used_distance[distance]:
@@ -233,14 +228,12 @@ def golomb_consistency_algorithm(
             for j in range(i + 1, mark_nb):
                 var = index(mark_nb, i, j)
                 cell_idx = var << 1
-                new_min = max(state[cell_idx], minimal_sum[j - i])  # no offset
-                # tighten leaves the wipeout test to its caller: an empty domain must fail here, because the
-                # propagators of bc_algorithm do not expect one (a search that is not in index order meets it)
+                new_min = max(state[cell_idx], minimal_sum[j - i])
+                # tighten_at does not test for an empty domain, and the propagators do not expect one
                 if new_min > state[cell_idx | 1]:
                     utrail_top[0] = utrail_sz
                     return PROBLEM_INCONSISTENT
-                # every domain write goes through tighten, which owns the groundness test and the
-                # unbound-variable count -- and, once domains are trailed, the write barrier
+                # tighten_at keeps the groundness test, the unbound count and the write barrier
                 events, utrail_sz = tighten_at(
                     state,
                     utrail_log,

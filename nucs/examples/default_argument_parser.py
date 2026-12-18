@@ -29,8 +29,7 @@ from nucs.solvers.solver import OPTIM_MODES, OPTIM_RESET, Solver
 class DefaultArgumentParser(argparse.ArgumentParser):
     def __init__(self) -> None:
         super().__init__()
-        # the choices below are computed when the parser is built:
-        # custom algorithms/heuristics registered beforehand are also selectable from the CLI
+        # computed when the parser is built, so that the custom algorithms and heuristics are also available
         self.add_argument(
             "--consistency-algorithm",
             help="set the consistency algorithm",
@@ -59,7 +58,7 @@ class DefaultArgumentParser(argparse.ArgumentParser):
             action=argparse.BooleanOptionalAction,
             default=False,
         )
-        # no default: an example that turns last-conflict on keeps it unless the command line says otherwise
+        # no default: the command line overrides the example only when it gives the option
         self.add_argument(
             "--last-conflict",
             help="branch first on the variable of the last refuted decision, as long as it is unbound",
@@ -75,7 +74,7 @@ class DefaultArgumentParser(argparse.ArgumentParser):
             help="set the optimization mode",
             choices=OPTIM_MODES,
         )
-        # no default: an example that sets a restart policy keeps it unless the command line says otherwise
+        # no default: the command line overrides the example only when it gives the option
         self.add_argument(
             "--restart",
             help="restart after a number of failures: POLICY[,SCALE[,BASE]], the policy being luby, geometric, linear, "
@@ -145,7 +144,7 @@ def solver_kwargs_from_args(
         "consistency_algorithm": None
         if args.consistency_algorithm is None
         else CONSISTENCY_ALGS[args.consistency_algorithm],
-        "last_conflict": args.last_conflict,  # None, True or False: --no-last-conflict must override a True default
+        "last_conflict": args.last_conflict,  # --no-last-conflict must override a True default
         "log_level": args.log_level,
         "restart_policy": args.restart,
     }

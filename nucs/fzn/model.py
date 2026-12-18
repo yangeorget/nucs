@@ -42,9 +42,8 @@ from nucs.fzn.parser import (
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_MEMBER
 
-# The arity-2 builtins stating that two variables are always equal, which an equality class represents
-# for free. int_lin_eq states it too, for the shape MiniZinc emits when it cannot alias at flattening
-# time; see _alias_operands.
+# The builtins that state that two variables are equal: an equality class gives them for free. int_lin_eq can also state
+# it (see _alias_operands).
 _ALIAS_BUILTINS = ("bool2int", "bool_eq", "int_eq")
 
 
@@ -56,10 +55,10 @@ class OutputItem:
 
     name: str
     is_array: bool
-    lo: int  # the bounds of the index set of an array, 0 for a variable
+    lo: int  # 0 for a variable
     hi: int
     is_bool: bool
-    start: int  # the values of the item are the values of the output plan from start to end
+    start: int
     end: int
 
 
@@ -83,10 +82,11 @@ class OutputPlan:
         self.items = items
         variables = np.array([variable for variable, _ in terms], dtype=np.int64)
         self.is_variable = variables >= 0
-        self.variables = np.where(self.is_variable, variables, 0)  # a constant reads variable 0, then np.where drops it
+        # a constant reads variable 0, then np.where removes it
+        self.variables = np.where(self.is_variable, variables, 0)
         self.constants = np.array([constant for _, constant in terms], dtype=np.int64)
         self.all_variables = bool(self.is_variable.all())
-        # without a variable term, the solution can be empty: variable 0 does not exist
+        # with no variable term, the solution can be empty: variable 0 does not exist
         self.constant_values: list[int] | None = None if self.is_variable.any() else self.constants.tolist()
 
     def values(self, solution: NDArray) -> list[int]:
@@ -120,12 +120,12 @@ class FznModel:
         self.vars: dict[str, int] = {}
         self.arrays: dict[str, list[Term]] = {}
         self.const_var_cache: dict[int, int] = {}
-        # Variable allocation is deferred until the equality classes are known (see build), so declaring a
-        # variable only records it here: the declaration order of pending_names fixes the allocation order.
+        # The variables are allocated after the equality classes are known (see build): the order of pending_names is
+        # the allocation order.
         self.pending_names: list[str] = []
-        self.alias_parent: dict[str, str] = {}  # union-find over declared variable names
-        self.alias_domain: dict[str, tuple[int, int, list[int] | None]] = {}  # (lo, hi, values) per class root
-        # Equalities from `var ...: b = a;` declarations whose domains turned out to be disjoint.
+        self.alias_parent: dict[str, str] = {}  # union-find over the declared names
+        self.alias_domain: dict[str, tuple[int, int, list[int] | None]] = {}  # per class root
+        # the equalities of `var ...: b = a;` with disjoint domains
         self.deferred_constraints: list[Constraint] = []
         # output_items: ("scalar", name, is_bool) or ("array", name, lo, hi, is_bool)
         self.output_items: list[tuple] = []
@@ -159,7 +159,7 @@ class FznModel:
                 self.solve = statement
             elif isinstance(statement, Constraint):
                 constraints.append(statement)
-        # Both passes below happen after every declaration so that forward references resolve.
+        # after all the declarations, so that the forward references resolve
         constraints = self._absorb_aliases(constraints) + self.deferred_constraints
         self._allocate_variables()
         for constraint in constraints:
@@ -202,7 +202,7 @@ class FznModel:
         if root == other_root:
             return True
         domain, other_domain = self.alias_domain.get(root), self.alias_domain.get(other_root)
-        if domain is None or other_domain is None:  # defensive: every declared name carries a domain
+        if domain is None or other_domain is None:
             merged = other_domain if domain is None else domain
         else:
             intersection = _intersect_domains(domain, other_domain)
@@ -311,7 +311,7 @@ class FznModel:
                 index = self.problem.add_variable((lo, hi))
                 allocated[root] = index
                 if values is not None:
-                    # A non-contiguous domain is stored as its interval plus a member constraint for the holes.
+                    # a domain with holes: its interval plus a member constraint
                     self.problem.add_propagator(ALG_MEMBER, [index], values)
         for name in self.alias_parent:
             self.vars[name] = allocated[self._find(name)]
@@ -330,13 +330,12 @@ class FznModel:
             self.consts[decl.name] = decl.rhs
         elif isinstance(decl.rhs, Id):
             if decl.rhs.name in self.alias_parent:
-                # An alias joins the class of its right-hand side, contributing its own declared domain:
-                # `var 0..2: b = a;` constrains a just as much as it constrains b.
+                # an alias joins the class of its right-hand side with its own domain: `var 0..2: b = a;` also
+                # constrains a
                 self._declare_pending(decl.name, decl.lo, decl.hi, decl.values)
                 if not self._union(decl.name, decl.rhs.name):
-                    # The two declared domains are disjoint, so the class cannot represent both. They are
-                    # left as separate variables and the equality is deferred to a propagator, which refutes
-                    # it -- the model is unsatisfiable, and must be reported as such rather than dropped.
+                    # Disjoint domains: the class cannot hold both. A propagator refutes the equality, so the model is
+                    # reported unsatisfiable.
                     self.deferred_constraints.append(Constraint("int_eq", [Id(decl.name), Id(decl.rhs.name)]))
             elif decl.rhs.name in self.consts:
                 self.consts[decl.name] = self.consts[decl.rhs.name]
@@ -356,7 +355,7 @@ class FznModel:
         :type decl: ArrayDecl
         """
         if decl.is_var and not decl.elems:
-            # An array of fresh variables, accessed as name[i]; allocate one NuCS variable per element.
+            # one NuCS variable per element
             if decl.size is None or decl.lo is None or decl.hi is None:
                 raise FznUnsupportedError(f"variable array '{decl.name}' without a known size is not supported")
             elems: list[Term] = []
@@ -607,7 +606,7 @@ def _intersect_domains(
     if not values:
         return None
     lo, hi = values[0], values[-1]
-    # A contiguous set is exactly its interval, so no member constraint is needed.
+    # a contiguous set needs no member constraint
     return lo, hi, None if len(values) == hi - lo + 1 else values
 
 

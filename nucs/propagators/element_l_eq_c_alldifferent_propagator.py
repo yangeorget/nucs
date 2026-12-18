@@ -91,23 +91,21 @@ def compute_domains_element_l_eq_c_alldifferent(domains: NDArray, parameters: ND
     l = domains[:-1]
     i = domains[-1]
     c = int(parameters[0])
-    # i could be updated only once
-    # the write to l returns entailment, so i is the only domain this can narrow on the way to
-    # consistency -- two bounds to snapshot against half a dozen write sites, two of them in the loop
+    # only i can narrow before the write to l, so a copy of its bounds gives the change report
     old_i_min = i[DOMAIN_MIN]
     old_i_max = i[DOMAIN_MAX]
     i[DOMAIN_MIN] = max(i[DOMAIN_MIN], 0)
     i[DOMAIN_MAX] = min(i[DOMAIN_MAX], len(l) - 1)
     if i[DOMAIN_MIN] > i[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY  # no index of l left
+        return PROP_INCONSISTENCY  # no index of l is left
     non_intersecting_idx = -1
     for idx in range(i[DOMAIN_MIN], i[DOMAIN_MAX] + 1):
-        if c < l[idx, DOMAIN_MIN] or c > l[idx, DOMAIN_MAX]:  # no intersection
+        if c < l[idx, DOMAIN_MIN] or c > l[idx, DOMAIN_MAX]:
             if non_intersecting_idx == -1:
                 non_intersecting_idx = idx
             if idx == i[DOMAIN_MIN]:
                 i[DOMAIN_MIN] += 1
-        else:  # intersection
+        else:
             if c == l[idx, DOMAIN_MIN] and c == l[idx, DOMAIN_MAX]:
                 i[:] = idx
                 return PROP_ENTAILMENT
@@ -120,5 +118,5 @@ def compute_domains_element_l_eq_c_alldifferent(domains: NDArray, parameters: ND
         l[i[DOMAIN_MIN]] = c
         return PROP_ENTAILMENT
     if i[DOMAIN_MIN] == old_i_min and i[DOMAIN_MAX] == old_i_max:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

@@ -19,8 +19,7 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.bacp
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.bacp
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("--dataset", default="datasets/examples/bacp/bacp-3.json")

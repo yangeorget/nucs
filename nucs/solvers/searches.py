@@ -43,8 +43,7 @@ class Search:
     dom_heuristic_params: list[list[int]] = field(default_factory=lambda: [[]])
 
 
-# the default of BacktrackSolver: one search on every variable with the default heuristics; a frozen tuple of frozen
-# searches, so one object serves every solver
+# one search on all the variables with the default heuristics; frozen, so one object serves all the solvers
 SEARCHES_DEFAULT: tuple[Search, ...] = (Search(),)
 
 
@@ -65,8 +64,8 @@ class FlatSearches:
     dom_heuristic_params: NDArray
     dom_heuristic_params_offsets: NDArray
     dom_heuristic_params_shapes: NDArray
-    # the search that owns each variable, -1 for a variable no search branches on: last-conflict may only take
-    # over the decision of the search that owns the conflict variable
+    # -1 for a variable that no search branches on; last-conflict can take only the decision of the search that owns the
+    # conflict variable
     variable_searches: NDArray
 
     def decision_variables_per_search(self) -> list[list[int]]:
@@ -163,7 +162,7 @@ def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches
     var_heuristic_params, var_heuristic_params_offsets = flatten_arrays(var_params)
     dom_heuristic_params, dom_heuristic_params_offsets = flatten_arrays(dom_params)
     variable_searches = np.full(domain_nb, -1, dtype=np.int32)
-    for search_idx in reversed(range(len(searches))):  # the first search listing it wins
+    for search_idx in reversed(range(len(searches))):  # the first search that lists the variable wins
         variable_searches[decision_variables_per_search[search_idx]] = search_idx
     return FlatSearches(
         decision_variables=decision_variables,

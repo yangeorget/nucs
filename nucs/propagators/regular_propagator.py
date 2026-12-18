@@ -46,9 +46,9 @@ def get_complexity_regular(n: int, parameters: NDArray) -> int:
 
 REGULAR_FAR = 1 << 30  # the distance of a state with no word from the initial state, or to acceptance
 
-STATE_REPORT = 0  # the engine's change-report cell, which must be the first cell of the hint suffix
-STATE_STAMP = 1  # which call the reachability marks below belong to
-STATE_REACH = 2  # the forward layer marks, then the backward ones, (length + 1) * (q_nb + 1) of each
+STATE_REPORT = 0  # the change report: it must be the first hint cell
+STATE_STAMP = 1  # the call that the reachability marks below belong to
+STATE_REACH = 2  # the forward marks, then the backward ones, (length + 1) * (q_nb + 1) of each
 # then the supported-symbol bounds, one pair per position, collected by the backward pass itself
 
 
@@ -119,13 +119,13 @@ def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tupl
     q_nb = parameters[0]
     s_nb = parameters[1]
     q0 = parameters[2]
-    if q0 < 1 or q0 > q_nb:  # an unusable initial state is not something to reason about here
+    if q0 < 1 or q0 > q_nb:
         return False
     for domain_min, domain_max in domains:
         if domain_min < 1 or domain_max > s_nb:
             return False
     for transition in range(q_nb * s_nb):
-        if parameters[3 + transition] == 0:  # a missing transition rejects that symbol
+        if parameters[3 + transition] == 0:  # a missing transition rejects the symbol
             return False
     acc_off = 3 + q_nb * s_nb
     for q in range(q_nb):
@@ -173,11 +173,10 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
     sup_min_off = STATE_REACH + 2 * (length + 1) * row
     sup_max_off = sup_min_off + length
     stamp = prop_state[STATE_STAMP] + 1
-    if stamp <= 0:  # the stamp has run out of int32: clear once and start again
+    if stamp <= 0:  # the stamp is past the int32 range: clear once and start again
         prop_state[STATE_REACH:] = 0
         stamp = 1
     prop_state[STATE_STAMP] = stamp
-    # forward reachability
     prop_state[fwd_off + q0] = stamp
     for i in range(length):
         var = domains[i]
@@ -189,11 +188,9 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
                     nq = parameters[3 + (q - 1) * s_nb + (v - 1)]
                     if nq != 0:
                         prop_state[next_base + nq] = stamp
-    # backward reachability, and the supported symbols in the same sweep. A symbol v is supported at
-    # position i exactly when some forward-reachable q reads it into a state that still accepts -- which is
-    # the pair (q, v) this loop is already visiting, so collecting the support bounds here costs only the
-    # early exit, and only for the states that are forward-reachable. It replaces a separate pass that
-    # re-derived the same thing per candidate bound, and that pass was 64% of this propagator's model.
+    # Backward reachability, and the supported symbols in the same pass. A symbol v is supported at position i when a
+    # forward-reachable q reads it into a state that still accepts: this loop already visits these pairs. A separate
+    # pass was 64% of the time of this propagator.
     last_base = bwd_off + length * row
     for q in range(1, q_nb + 1):
         if parameters[acc_off + (q - 1)]:
@@ -217,14 +214,13 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
                         prop_state[bwd_base + q] = stamp
                         marked = True
                     if not forward:
-                        break  # q cannot start a path here, so it supports nothing; bwd is all it gives
+                        break  # q cannot start a path here
                     sup_min = min(sup_min, v)
                     sup_max = max(sup_max, v)
         prop_state[sup_min_off + i] = sup_min
         prop_state[sup_max_off + i] = sup_max
     if prop_state[bwd_off + q0] != stamp:
         return PROP_INCONSISTENCY  # the initial state cannot reach acceptance
-    # prune each variable's bounds to the supported symbols the sweep above recorded
     changed = False
     for i in range(length):
         new_min = prop_state[sup_min_off + i]
@@ -241,9 +237,9 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
         if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             ground_nb += 1
     if ground_nb == length:
-        return PROP_ENTAILMENT  # a single accepted word remains
+        return PROP_ENTAILMENT  # one accepted word is left
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -768,7 +764,7 @@ def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: i
         v_lo = max(v_lo, cut_lo + 1)
     else:
         v_hi = min(v_hi, cut_hi - 1)
-    # the states to keep unreachable at the layer i, and the states to keep dead at the layer i + 1
+    # the states to keep unreachable at layer i, and dead at layer i + 1
     before_nb = 0
     after_nb = 0
     for q in range(1, q_nb + 1):

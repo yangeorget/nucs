@@ -74,14 +74,11 @@ def compute_domains_add_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     x = domains[0]
     y = domains[1]
     c = int(parameters[0])
-    # Tighten y against x + c first.
     y[DOMAIN_MIN] = max(y[DOMAIN_MIN], x[DOMAIN_MIN] + c)
     y[DOMAIN_MAX] = min(y[DOMAIN_MAX], x[DOMAIN_MAX] + c)
     if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
-    # y is now contained in [x[DOMAIN_MIN] + c, x[DOMAIN_MAX] + c], so y - c lies inside x's current bounds:
-    # we can assign x directly instead of intersecting (no max/min) and skip its inconsistency
-    # check since y[DOMAIN_MIN] <= y[DOMAIN_MAX] already guarantees x[DOMAIN_MIN] <= x[DOMAIN_MAX].
+    # y is now in [x.min + c, x.max + c], so y - c is in the bounds of x: assign x directly, with no test
     x[DOMAIN_MIN] = y[DOMAIN_MIN] - c
     x[DOMAIN_MAX] = y[DOMAIN_MAX] - c
     if x[DOMAIN_MIN] == x[DOMAIN_MAX]:

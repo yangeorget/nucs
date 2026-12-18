@@ -48,12 +48,12 @@ class CarSequencingProblem(Problem):
         self.class_nb = dataset["class_nb"]
         domains = [(0, self.class_nb - 1)] * self.car_nb + [(0, 1)] * (self.car_nb * self.option_nb)
         super().__init__(domains)
-        # Demand: exactly demands[c] cars of each class c
+        # exactly demands[c] cars of each class c
         gcc_params = [0]
         for d in dataset["demands"]:
             gcc_params += [d, d]
         self.add_propagator(ALG_GCC, list(range(self.car_nb)), gcc_params)
-        # Linking: option[i][o] = requires[slot[i]][o]
+        # option[i][o] = requires[slot[i]][o]
         for o in range(self.option_nb):
             option_col = [dataset["requires"][c][o] for c in range(self.class_nb)]
             for i in range(self.car_nb):
@@ -62,7 +62,7 @@ class CarSequencingProblem(Problem):
                     [self.slot_var(i), self.option_var(i, o)],
                     option_col,
                 )
-        # Capacity: sum of option[j..j+block_size[o]-1][o] <= max_per_block[o]
+        # sum of option[j..j+block_size[o]-1][o] <= max_per_block[o]
         for o in range(self.option_nb):
             b = dataset["block_size"][o]
             m = dataset["max_per_block"][o]

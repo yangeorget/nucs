@@ -75,15 +75,15 @@ def dom_wdeg_var_heuristic(
     """
     liveness = np.zeros(len(entailed), dtype=np.uint8)
     best_variable = -1
-    best_isolated = True  # whether the best variable so far has no live propagator
+    best_isolated = True  # the best variable so far has no live propagator
     best_score = np.inf
     for variable in decision_variables:
         size = np.int64(domains[variable, DOMAIN_MAX]) - np.int64(domains[variable, DOMAIN_MIN])
         if size == 0:
             continue
         wdeg = 0.0
-        # the propagators that watch the variable: a failure of a propagator that never wakes on it, such as a linear
-        # constraint where its coefficient is 0, says nothing about it
+        # only the propagators that watch the variable: a failure of a propagator that never wakes on it tells nothing
+        # about it
         watchers_start, watchers_end = watchers(triggers_offsets, variable)
         for idx in range(watchers_start, watchers_end):
             propagator = triggers[idx]

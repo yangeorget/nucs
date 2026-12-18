@@ -111,7 +111,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"the seed of the random choices of the search (indomain_random), from 0 to {RANDOM_SEED_MAX}",
     )
-    # Accepted and ignored for compatibility with the FlatZinc solver interface: NuCS searches with one thread.
+    # ignored, for the FlatZinc interface: NuCS uses one thread
     parser.add_argument("-p", "--parallel", type=int, default=None, help=argparse.SUPPRESS)
     return parser
 

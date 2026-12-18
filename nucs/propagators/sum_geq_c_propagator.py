@@ -122,7 +122,7 @@ def compute_domains_sum_geq_c(domains: NDArray, parameters: NDArray, prop_state:
     if unbound_count == 1:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

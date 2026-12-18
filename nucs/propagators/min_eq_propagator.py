@@ -68,9 +68,7 @@ def compute_domains_min_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     x = domains[:-1]
     y = domains[-1]
     n = len(x)
-    # y = min_i x_i, so y is bounded by [min of the x mins, min of the x maxes]. A single manual
-    # loop computes both reductions at once (replacing two np.min passes) and y's bounds are kept in
-    # locals to avoid repeated array indexing.
+    # y = min x_i, so y is in [min of the mins, min of the maxes]: one loop computes both
     min_x_min = x[0, DOMAIN_MIN]
     min_x_max = x[0, DOMAIN_MAX]
     for i in range(1, n):
@@ -86,9 +84,7 @@ def compute_domains_min_eq(domains: NDArray, parameters: NDArray, prop_state: ND
         y[DOMAIN_MAX] = y_max
     if y_min > y_max:
         return PROP_INCONSISTENCY
-    # No x_i may fall below y, so raise every x_i[DOMAIN_MIN] to y_min. The minimum y can take any value in
-    # [y_min, y_max], so an x_i is a possible minimizer as soon as it can reach y_max; if a single
-    # x_i can, it is the only one able to attain the minimum, hence it must be at most y_max.
+    # No x_i can be below y. An x_i is a candidate when it can reach y_max; the only candidate must be at most y_max.
     candidates_nb = 0
     candidate_idx = -1
     for i in range(n):

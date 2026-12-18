@@ -42,17 +42,17 @@ class BIBDProblem(Problem):
         """
         self.v = v  # number of points/rows
         self.b = b  # number of blocks/columns
-        matrix_var_nb = v * b  # number of cells in the matrix
+        matrix_var_nb = v * b
         additional_var_nb = ((v * (v - 1)) >> 1) * b
         super().__init__([(0, 1)] * (matrix_var_nb + additional_var_nb))
-        # rows: counts
+        # the counts of the rows
         for object_idx in range(v):
             self.add_propagator(ALG_SUM_EQ_C, range(object_idx * b, (object_idx + 1) * b), [r])
-        # columns: counts
+        # the counts of the columns
         for block_idx in range(b):
             self.add_propagator(ALG_SUM_EQ_C, range(block_idx, v * b, b), [k])
-        # scalar products: conjunctions and counts
-        conj_idx = v * b  # index of first redundant variable
+        # the scalar products: conjunctions and counts
+        conj_idx = v * b  # the first redundant variable
         for i1 in range(v - 1):
             for i2 in range(i1 + 1, v):
                 conj_vars = []
@@ -62,10 +62,8 @@ class BIBDProblem(Problem):
                     conj_idx += 1
                 self.add_propagator(ALG_SUM_EQ_C, conj_vars, [l])
         if symmetry_breaking:
-            # lexleq on rows
             for object_idx in range(v - 1):
                 self.add_propagator(ALG_LEXLEQ, range(object_idx * b, (object_idx + 2) * b))
-            # lexleq on columns
             for block_idx in range(b - 1):
                 self.add_propagator(ALG_LEXLEQ, list(range(block_idx, v * b, b)) + list(range(block_idx + 1, v * b, b)))
 
