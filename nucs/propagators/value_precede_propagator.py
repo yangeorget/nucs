@@ -53,19 +53,18 @@ def get_triggers_value_precede(n: int, variable: int, parameters: NDArray) -> in
     :return: an event mask
     :rtype: int
     """
-    return EVENT_MASK_MIN_MAX  # any bound change may move the first s-candidate
+    return EVENT_MASK_MIN_MAX  # a change of a bound can move the first s-candidate
 
 
 @njit(cache=True)
 def compute_domains_value_precede(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements value precedence: whenever some x_i equals t, an earlier x_j equals s. Equivalently, the
-    first occurrence of s comes before the first occurrence of t (or t does not occur).
+    Implements value precedence: when an x_i equals t, an earlier x_j equals s; the first s comes before the first t, or
+    t does not occur.
 
-    The value t is forbidden in the prefix up to and including the first position whose domain still allows
-    s (no s can occur strictly before it). Interior occurrences of t cannot be removed from NuCS interval
-    domains, but such a violation is detected as soon as the variable is fixed to t. For the same reason, a fixed s
-    entails the constraint only when no position before it can still be t.
+    t is forbidden up to the first position that still allows s. An interior t cannot be removed from an interval
+    domain, but the violation is found when the variable is fixed to t. For the same reason, a fixed s entails the
+    constraint only when no earlier position can be t.
 
     :param domains: the domains of the variables (the array x)
     :type domains: NDArray
@@ -80,11 +79,11 @@ def compute_domains_value_precede(domains: NDArray, parameters: NDArray, prop_st
     n = len(domains)
     s = parameters[0]
     t = parameters[1]
-    t_in_prefix = False  # a position before i can still be t, inside its domain
+    t_in_prefix = False  # a position before i can still be t
     for i in range(n):
         lo = domains[i, DOMAIN_MIN]
         hi = domains[i, DOMAIN_MAX]
-        # t is forbidden at this position: no value s can precede it yet
+        # t is forbidden here: no s can come before it
         if lo == t and hi == t:
             return PROP_INCONSISTENCY
         if lo == t:
@@ -93,9 +92,9 @@ def compute_domains_value_precede(domains: NDArray, parameters: NDArray, prop_st
         elif hi == t:
             hi -= 1
             domains[i, DOMAIN_MAX] = hi
-        # the first position that can still hold s ends the forbidden prefix
+        # the first position that can hold s ends the forbidden prefix
         if lo <= s <= hi:
-            if lo == s and hi == s and not t_in_prefix:  # s is fixed here, so it precedes every later t
+            if lo == s and hi == s and not t_in_prefix:  # s is fixed here, so it comes before all the later t
                 return PROP_ENTAILMENT
             return PROP_CONSISTENCY
         t_in_prefix = t_in_prefix or lo < t < hi

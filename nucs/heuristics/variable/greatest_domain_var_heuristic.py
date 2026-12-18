@@ -60,7 +60,7 @@ def greatest_domain_var_heuristic(
     best_variable = -1
     for variable in decision_variables:
         domain = domains[variable]
-        score = domain[DOMAIN_MAX] - domain[DOMAIN_MIN]  # this is size - 1
+        score = domain[DOMAIN_MAX] - domain[DOMAIN_MIN]  # size - 1
         if best_score < score:
             best_variable = variable
             best_score = score

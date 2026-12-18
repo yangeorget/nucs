@@ -11,8 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Translates the search annotations of a FlatZinc model, and the search options of the command line, into the
-searches, the restarts and the last-conflict setting of a :class:`BacktrackSolver`.
+Translates the search annotations of a FlatZinc model and the search options of the command line into the searches, the
+restarts and the last-conflict setting of the solver.
 """
 
 import logging
@@ -52,9 +52,8 @@ from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 
 logger = logging.getLogger(__name__)
 
-# FlatZinc variable-selection annotations mapped to NuCS variable heuristics; unlisted ones
-# (impact, Gecode's afc_size_max, ...) fall back to the default, with a warning -- silently
-# solving a different search than the model asked for reads as slowness rather than as a missing feature.
+# The variable selectors of FlatZinc. An unknown selector gives the default and a warning: a silent change of the search
+# looks like slowness.
 _VAR_HEURISTICS = {
     "input_order": VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     "first_fail": VAR_HEURISTIC_SMALLEST_DOMAIN,
@@ -66,8 +65,7 @@ _VAR_HEURISTICS = {
     "occurrence": VAR_HEURISTIC_MAX_DEGREE,
     "most_constrained": VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
 }
-# FlatZinc value-selection annotations mapped to NuCS domain heuristics; likewise for the unlisted ones
-# (indomain_interval, outdomain_min, ...).
+# The value selectors of FlatZinc, with the same rule for an unknown one.
 _DOM_HEURISTICS = {
     "indomain_min": DOM_HEURISTIC_MIN_VALUE,
     "indomain_max": DOM_HEURISTIC_MAX_VALUE,
@@ -78,7 +76,7 @@ _DOM_HEURISTICS = {
 }
 
 
-# the MiniZinc restart annotations whose only argument is the scale
+# the restart annotations whose only argument is the scale
 _SCALED_RESTARTS = {
     "restart_constant": RESTART_CONSTANT,
     "restart_linear": RESTART_LINEAR,
@@ -121,18 +119,16 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
     return RESTART_POLICY_NEVER
 
 
-# The free search (-f) defaults, measured on 41 challenge instances in 60 s against the models' own searches:
-# last-conflict won 9 and lost 0 against the same free search without it; Luby restarts at scale 500 won 10 and
-# lost 3 (proofs that got slower) against the free search without restarts.
-# The annotations that give warm start values (stdlib_ann.mzn): warm_start(x, v), and warm_start_array of them.
+# The free search (-f) defaults, measured on 41 challenge instances in 60 s: last-conflict won 9 and lost 0; Luby
+# restarts at scale 500 won 10 and lost 3. The annotations that give warm start values (stdlib_ann.mzn).
 WARM_START_ANNOTATIONS = ("warm_start", "warm_start_array")
 FREE_SEARCH_LAST_CONFLICT = True
 RESTART_POLICY_FREE_SEARCH = RestartPolicy(RESTART_LUBY, 500)
-# LcgSolver against BacktrackSolver, both with -f, on the 16 medium instances of the challenge in 120 s: won 11, lost 3
-# (design/proposals/lcg.md, 7.0, step 26)
+# LcgSolver against BacktrackSolver with -f, 16 medium instances in 120 s: won 11, lost 3 (design/proposals/lcg.md, 7.0,
+# step 26)
 FREE_SEARCH_LCG = True
-# The annotation of a Large Neighborhood Search (stdlib_ann.mzn): relax_and_reconstruct(x, p). A neighborhood acts at the
-# restarts, so a model that asks for one and gives no restart annotation restarts as the free search does.
+# relax_and_reconstruct(x, p) (stdlib_ann.mzn). A neighborhood acts at the restarts, so with no restart annotation the
+# search restarts as the free search does.
 RELAX_AND_RECONSTRUCT = "relax_and_reconstruct"
 RESTART_POLICY_NEIGHBORHOOD = RESTART_POLICY_FREE_SEARCH
 
@@ -141,11 +137,10 @@ def search_options(
     model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None, lcg: bool | None
 ) -> tuple[bool, RestartPolicy, bool]:
     """
-    Resolves last-conflict, the restart policy and the solver from the mode and the command line. What the command
-    line gives wins. Otherwise the free search takes its defaults, LcgSolver included, and ignores the model's restart
-    annotation, as it ignores the rest of its search annotation; the fixed search takes BacktrackSolver, no
-    last-conflict, and follows the restart annotation; when it has relax_and_reconstruct and no restart annotation, it
-    restarts as the free search does, since a neighborhood acts only at the restarts.
+    Resolves last-conflict, the restart policy and the solver. The command line wins. Else the free search takes its
+    defaults (LcgSolver included) and ignores the annotations of the model; the fixed search takes BacktrackSolver, no
+    last-conflict and the restart annotation. With relax_and_reconstruct and no restart annotation, it restarts as the
+    free search: a neighborhood acts only at the restarts.
 
     :param model: the built model
     :type model: FznModel
@@ -180,9 +175,8 @@ def search_options(
 
 def neighborhood_of(model: FznModel, seed: int = 0) -> RandomNeighborhood | None:
     """
-    Translates the relax_and_reconstruct(x, p) annotation of the solve item into the neighborhood of a Large
-    Neighborhood Search: at each restart after a solution, each variable of x is fixed to its value in the best solution
-    with a probability of p percent.
+    Translates relax_and_reconstruct(x, p) into the neighborhood of a Large Neighborhood Search: at each restart after a
+    solution, each variable of x is fixed to its best value with a probability of p percent.
 
     :param model: the built model
     :type model: FznModel
@@ -224,17 +218,14 @@ def has_annotation(model: FznModel, name: str) -> bool:
 
 def search_heuristics(model: FznModel) -> Sequence[Search]:
     """
-    Translates the first ``int_search``/``bool_search``/``seq_search`` annotation on the solve item into a
-    NuCS sequential search: one :class:`Search` per nested search, each keeping its own variable and value
-    selectors. A ``seq_search`` becomes the ordered list of its nested searches (flattened recursively, since
-    MiniZinc nests a ``seq_search`` when decomposing e.g. ``set_search``); a single ``int_search`` /
-    ``bool_search`` becomes a one-element list. Each variable is assigned to the first search that lists it,
-    and a trailing catch-all search over the remaining variables (NuCS defaults) makes the search ground the
-    whole problem. A ``warm_start`` is a search over its variables, in their order, that tries their saved values
-    first (see warm_start_values). Inside a ``seq_search`` it keeps its place, so it has precedence over the searches
-    that follow it. On the solve item it is a hint: the search annotation keeps its variables and its selectors, and
-    the warm start takes the variables that no search annotation lists, before the catch-all. Unknown variable/value selectors fall back to the NuCS defaults, and each one is
-    logged as a warning.
+    Translates the search annotation of the solve item into NuCS searches: one :class:`Search` per nested search, with
+    its own selectors. A ``seq_search`` gives its nested searches in order (also nested ``seq_search``, which MiniZinc
+    makes for ``set_search``). Each variable belongs to the first search that lists it, and a catch-all search over the
+    other variables grounds the problem.
+
+    A ``warm_start`` is a search over its variables that tries their saved values first. In a ``seq_search`` it keeps
+    its place; on the solve item it is a hint, and takes only the variables that no search lists, before the catch-all.
+    An unknown selector gives the default and a warning.
 
     :param model: the built model
     :type model: FznModel
@@ -249,19 +240,19 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
             warm_phases.extend(_flatten_searches(model, annotation))
         elif not search:
             search = _flatten_searches(model, annotation)
-    # on the solve item, a warm start is a hint: the search annotation keeps its variables and its selectors, and the
-    # warm phase takes only the variables that no search annotation lists, before the catch-all
+    # a warm start is a hint: the search annotation keeps its variables, and the warm phase takes only the other
+    # variables, before the catch-all
     nested = search + warm_phases
     if nested:
         searches: list[Search] = []
         seen: set = set()
         for variables, var_heuristic, dom_heuristic in nested:
-            group = [v for v in variables if v not in seen]  # a variable belongs to the first search listing it
+            group = [v for v in variables if v not in seen]  # a variable belongs to the first search that lists it
             seen.update(group)
             if group:
                 searches.append(Search(group, var_heuristic, [[]], dom_heuristic, [[]]))
         remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
-        if remaining:  # ground every remaining variable with the defaults
+        if remaining:  # the remaining variables, with the defaults
             searches.append(Search(remaining))
         return searches or SEARCHES_DEFAULT
     return SEARCHES_DEFAULT
@@ -269,17 +260,14 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
 
 def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     """
-    Builds the free search (``-f``): the model's search annotations only say which variables it decides, and both
-    the order and the values are left to NuCS. The variables the annotations name come first, in one search, since
-    they are the modeller's decisions; the remaining variables follow, in a second one, so that the search grounds the
-    whole problem. A model with no search annotation gets one search over all its variables.
+    Builds the free search (``-f``): the annotations give only the decision variables, and NuCS chooses the order and
+    the values. The annotated variables come first, in one search, then the others, in a second one.
 
-    Each search uses dom/wdeg and the smallest value, or, for an LcgSolver, the activities and the saved values
+    Each search uses dom/wdeg and the smallest value, or for LcgSolver the activities and the saved values
     (design/proposals/lcg.md, 6.3).
 
-    The values of the ``warm_start`` annotations are the first saved values (see warm_start_values). An LcgSolver
-    tries them through its value heuristic. For a BacktrackSolver, a first search over the warm start variables, in
-    their order, tries them, since dom/wdeg takes the smallest value.
+    The ``warm_start`` values are the first saved values. LcgSolver tries them by its value heuristic; BacktrackSolver
+    gets a first search over the warm start variables, because dom/wdeg takes the smallest value.
 
     :param model: the built model
     :type model: FznModel
@@ -298,7 +286,7 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
                 annotated.append(variable)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
     if not lcg:
-        # dom/wdeg takes the smallest value: the warm start needs a search of its own that tries the saved values
+        # dom/wdeg takes the smallest value: the warm start needs its own search that tries the saved values
         warm = list(warm_start_values(model))
         if warm:
             warm_set = set(warm)
@@ -318,10 +306,9 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
 
 def warm_start_values(model: FznModel) -> dict[int, int]:
     """
-    Returns the values of the ``warm_start`` annotations of the solve item, also inside ``seq_search`` and
-    ``warm_start_array``: they become the first saved values of the solver, which DOM_HEURISTIC_SAVED_VALUE tries
-    first. A Boolean value is 0 or 1. When an annotation gives a variable a value a second time, the first value
-    stays, as the standard library allows ("only one of the values is taken").
+    Returns the values of the ``warm_start`` annotations of the solve item, also in ``seq_search`` and
+    ``warm_start_array``: they become the first saved values. A Boolean is 0 or 1. For a variable with two values, the
+    first stays, as the standard library allows.
 
     :param model: the built model
     :type model: FznModel
@@ -363,8 +350,8 @@ def _warm_starts(model: FznModel, annotation: Ann) -> list[tuple[list[int], list
 
 def _annotated_variables(model: FznModel, annotation: Ann) -> list[int]:
     """
-    Returns the variables a search annotation branches on, in order, recursing into ``seq_search``. Unlike
-    _single_search it reads no selector, so the selectors a free search ignores raise no warning.
+    Returns the variables of a search annotation, in order, also in ``seq_search``. It reads no selector, so the
+    selectors that a free search ignores give no warning.
 
     :param model: the built model
     :type model: FznModel
@@ -383,8 +370,8 @@ def _annotated_variables(model: FznModel, annotation: Ann) -> list[int]:
 
 def _flatten_searches(model: FznModel, annotation: Ann) -> list[tuple[list[int], int, int]]:
     """
-    Flattens a search annotation into an ordered list of (search variables, variable heuristic, domain
-    heuristic) triples, recursing into nested ``seq_search`` annotations and dropping unsupported ones.
+    Flattens a search annotation into (variables, variable heuristic, domain heuristic) triples, also in nested
+    ``seq_search``, and drops the unsupported ones.
 
     :param model: the built model
     :type model: FznModel

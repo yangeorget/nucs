@@ -54,19 +54,16 @@ def get_triggers_eq_c_imp(n: int, variable: int, parameters: NDArray) -> int:
     :return: an event mask
     :rtype: int
     """
-    # b (variable 0) only needs to wake when it becomes true (b_min rises to 1): b becoming false makes the
-    # implication vacuous, so there is nothing to deduce. x still needs both bounds.
+    # b wakes only when it becomes true: a false b makes the implication true
     return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
 def compute_domains_eq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x = c` for a constant c.
+    Implements the half reification :math:`b \\rightarrow x = c` for a constant c.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x = c`, this only enforces the equality when b is true
-    and the contrapositive (b becomes false when x = c is impossible); it never forces b true on entailment nor
-    removes c from x when b is false, so it wakes and filters strictly less.
+    It enforces x = c when b is true, and b false when x = c is impossible; it never forces b true or removes c from x.
 
     :param domains: the domains of the variables, b is the first domain, x the second
     :type domains: NDArray
@@ -81,17 +78,17 @@ def compute_domains_eq_c_imp(domains: NDArray, parameters: NDArray, prop_state: 
     b = domains[0]
     x = domains[1]
     c = int(parameters[0])
-    if b[DOMAIN_MAX] == 0:  # b is false: the implication is vacuously satisfied
+    if b[DOMAIN_MAX] == 0:  # b is false: the implication is true
         return PROP_ENTAILMENT
-    if b[DOMAIN_MIN] == 1:  # b is true: enforce x = c
+    if b[DOMAIN_MIN] == 1:  # b is true: x = c
         if c < x[DOMAIN_MIN] or c > x[DOMAIN_MAX]:
             return PROP_INCONSISTENCY
         x[:] = c
         return PROP_ENTAILMENT
     # b is free: only the contrapositive can fire
-    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x = c is impossible -> b must be false
+    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x = c is impossible: b is false
         b[:] = 0
         return PROP_ENTAILMENT
-    if x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed -> the implication holds for any b
+    if x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed: the implication holds
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

@@ -59,4 +59,4 @@ def first_not_instantiated_var_heuristic(
     for variable in decision_variables:
         if domains[variable, DOMAIN_MIN] < domains[variable, DOMAIN_MAX]:
             return variable
-    return -1  # cannot happen
+    return -1

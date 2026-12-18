@@ -94,8 +94,8 @@ class TestClauseStore:
         assert watched(solver, clause) == [le(0, 3), ge(2, 5)]
 
     def test_attach_clause_reports_a_clause_whose_literals_are_all_false(self) -> None:
-        # the level violates the clause: the call returns false, and the clause still gets its watches, on the two
-        # literals that became false last ([x1 <= 3] at row 1, then [x0 >= 5] at row 0), so that it never stays unwatched
+        # the level violates the clause: the call returns false, and the clause gets its watches on the two literals
+        # that became false last, so that it always has watches
         solver = new_solver(2)
         set_bound(solver, le(0, 4), 1)
         set_bound(solver, ge(1, 4), 1)
@@ -106,10 +106,9 @@ class TestClauseStore:
         assert watches_of(solver, le(0, 0)[0]) == [(clause << 1) | 1]
 
     def test_attach_clause_of_false_literals_is_found_again_after_a_backjump(self) -> None:
-        # the second clause has all its literals false when it is attached. A backjump to level 1 frees [x1 >= 5] and
-        # keeps [x0 >= 5] false: the clause is unit there. Its watch of [x0 >= 5] joins the node of the first clause,
-        # which is the node of the row of x0.max: the walks of x0.max start after this node, so only a new walk of the
-        # row finds the clause
+        # the second clause has all its literals false when attached. A backjump to level 1 makes it unit; its watch of
+        # [x0 >= 5] joins the node of the row of x0.max, after which the walks start: only a new walk of the row finds
+        # the clause
         solver = new_solver(3)
         add_clause(solver, [ge(0, 5), le(2, 7)])
         saved = [(int(solver.itrail_top[0]), solver.state.copy())]
@@ -282,9 +281,8 @@ class TestClauseStore:
     @pytest.mark.parametrize("seed", range(6))
     def test_propagate_clauses_against_brute_force(self, seed: int) -> None:
         # random clauses, then random descents with backtracks and reductions: after each propagation, the domains are
-        # the fixpoint of the clauses, a false watched literal has a true partner, the nodes are sorted and hold each
-        # watch once, and each row keeps the last node of its bound that is false at its value (design 4.8). Domains
-        # of 10 values and clauses of 2 or 3 literals make long node lists and frequent moves
+        # the fixpoint of the clauses, a false watch has a true partner, the nodes are sorted with each watch once, and
+        # each row keeps its last false node (design 4.8)
         rng = random.Random(20261209 + seed)
         variable_nb = 4
         solver = new_solver(variable_nb)
@@ -359,10 +357,9 @@ class TestClauseStore:
         assert solver._run_search_loop()[1] is None  # no solution is left
 
     def test_a_clause_that_the_propagation_makes_false_is_a_clause_conflict(self) -> None:
-        # with x0 = 1, one call of 2 x0 - x1 - x2 <= 0 sets x1 and x2 to 1: the two literals of [x1 <= 0] or [x2 <= 0]
-        # become false together, and the clause fails in lcg_algorithm, not at the visit of one false literal. The
-        # debug mode checks the explanation of each failure of a propagator: a clause conflict reported as the
-        # failure of propagator 0 stops the search there
+        # with x0 = 1, one call of 2 x0 - x1 - x2 <= 0 makes both literals of the clause false together: the clause
+        # fails in lcg_algorithm. The debug mode checks the explanation of each propagator failure, so a clause conflict
+        # reported as a failure of propagator 0 stops the search
         problem = Problem([(0, 1)] * 3)
         problem.add_propagator(ALG_LINEAR_LEQ_C, [0, 1, 2], [2, -1, -1, 0])
         solver = LcgSolverWithClause(problem, debug=True, log_level=LOG_LEVEL_ERROR)

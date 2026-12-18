@@ -54,19 +54,16 @@ def get_triggers_neq_c_imp(n: int, variable: int, parameters: NDArray) -> int:
     :return: an event mask
     :rtype: int
     """
-    # b (variable 0) only needs to wake when it becomes true (b_min rises to 1): b becoming false makes the
-    # implication vacuous, so there is nothing to deduce. x still needs both bounds.
+    # b wakes only when it becomes true: a false b makes the implication true
     return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
 def compute_domains_neq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x \\neq c` for a constant c.
+    Implements the half reification :math:`b \\rightarrow x \\neq c` for a constant c.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x \\neq c`, this only enforces the disequality when b is
-    true and the contrapositive (b becomes false when x = c is forced); it never forces b true on entailment nor
-    fixes x to c when b is false.
+    It enforces x != c when b is true, and b false when x = c is forced; it never forces b true or fixes x to c.
 
     :param domains: the domains of the variables, b is the first domain, x the second
     :type domains: NDArray
@@ -81,13 +78,13 @@ def compute_domains_neq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     b = domains[0]
     x = domains[1]
     c = int(parameters[0])
-    if b[DOMAIN_MAX] == 0:  # b is false: the implication is vacuously satisfied
+    if b[DOMAIN_MAX] == 0:  # b is false: the implication is true
         return PROP_ENTAILMENT
-    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed -> the implication holds for any b
+    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed: the implication holds
         return PROP_ENTAILMENT
-    if b[DOMAIN_MIN] == 1:  # b is true: x != c (bounds can only drop c when it sits on a bound)
+    if b[DOMAIN_MIN] == 1:  # b is true: x != c (only a bound can remove c)
         if x[DOMAIN_MIN] == c:
-            if x[DOMAIN_MAX] == c:  # x = c: stepping a bound past an int32 limit overflows
+            if x[DOMAIN_MAX] == c:  # x = c: a step past an int32 limit overflows
                 return PROP_INCONSISTENCY
             x[DOMAIN_MIN] = c + 1
         elif x[DOMAIN_MAX] == c:
@@ -96,7 +93,7 @@ def compute_domains_neq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
             return PROP_ENTAILMENT
         return PROP_CONSISTENCY
     # b is free: only the contrapositive can fire
-    if x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is forced -> b must be false
+    if x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is forced: b is false
         b[:] = 0
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

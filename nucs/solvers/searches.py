@@ -29,11 +29,10 @@ from nucs.numpy_helper import flatten_arrays
 @dataclass(frozen=True)
 class Search:
     """
-    One search: the decision variables to branch on, the variable heuristic that picks the next of them, and
-    the domain heuristic that reduces it (each with optional parameters). A :class:`BacktrackSolver` runs a
-    list of these as a sequential search -- the nested searches are explored in order, each search staying
-    active until all of its decision variables are bound. A search is frozen: to change one, make a new one with
-    :func:`dataclasses.replace`.
+    One search: the decision variables, the variable heuristic that chooses the next one, and the domain heuristic that
+    splits it (each with optional parameters). A :class:`BacktrackSolver` runs a list of searches in order; each search
+    stays active until all its decision variables are bound. A search is frozen: use :func:`dataclasses.replace` to
+    change one.
     """
 
     decision_variables: Iterable[int] | None = None
@@ -43,16 +42,15 @@ class Search:
     dom_heuristic_params: list[list[int]] = field(default_factory=lambda: [[]])
 
 
-# the default of BacktrackSolver: one search on every variable with the default heuristics; a frozen tuple of frozen
-# searches, so one object serves every solver
+# one search on all the variables with the default heuristics; frozen, so one object serves all the solvers
 SEARCHES_DEFAULT: tuple[Search, ...] = (Search(),)
 
 
 @dataclass(frozen=True)
 class FlatSearches:
     """
-    A list of searches as the compiled search reads it: each ragged per-search list is flattened into its
-    concatenation and the CSR offsets that delimit the part of each search.
+    A list of searches as the compiled search reads it: the lists of all the searches, concatenated, with the CSR
+    offsets of each search.
     """
 
     decision_variables: NDArray
@@ -65,8 +63,8 @@ class FlatSearches:
     dom_heuristic_params: NDArray
     dom_heuristic_params_offsets: NDArray
     dom_heuristic_params_shapes: NDArray
-    # the search that owns each variable, -1 for a variable no search branches on: last-conflict may only take
-    # over the decision of the search that owns the conflict variable
+    # -1 for a variable that no search branches on; last-conflict can take only the decision of the search that owns the
+    # conflict variable
     variable_searches: NDArray
 
     def decision_variables_per_search(self) -> list[list[int]]:
@@ -138,9 +136,9 @@ def format_params_shape(shape: NDArray) -> str:
 
 def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches:
     """
-    Flattens a sequence of searches into the arrays that the compiled search reads.
+    Flattens the searches into the arrays that the compiled search reads.
 
-    A search whose decision variables are None branches on every variable of the problem.
+    A search with no decision variables branches on all the variables.
 
     :param searches: the searches, in the order of the sequential search
     :type searches: Sequence[Search]
@@ -163,7 +161,7 @@ def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches
     var_heuristic_params, var_heuristic_params_offsets = flatten_arrays(var_params)
     dom_heuristic_params, dom_heuristic_params_offsets = flatten_arrays(dom_params)
     variable_searches = np.full(domain_nb, -1, dtype=np.int32)
-    for search_idx in reversed(range(len(searches))):  # the first search listing it wins
+    for search_idx in reversed(range(len(searches))):  # the first search that lists the variable wins
         variable_searches[decision_variables_per_search[search_idx]] = search_idx
     return FlatSearches(
         decision_variables=decision_variables,

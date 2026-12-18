@@ -54,19 +54,17 @@ def get_triggers_eq_imp(n: int, variable: int, parameters: NDArray) -> int:
     :return: an event mask
     :rtype: int
     """
-    # b (variable 0) only needs to wake when it becomes true (b_min rises to 1): b becoming false makes the
-    # implication vacuous, so there is nothing to deduce. x and y still need both bounds.
+    # b wakes only when it becomes true: a false b makes the implication true
     return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
 def compute_domains_eq_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x = y`.
+    Implements the half reification :math:`b \\rightarrow x = y`.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x = y`, this only enforces the equality when b is true
-    and the contrapositive (b becomes false when x and y are disjoint); it never forces b true on entailment nor
-    separates x and y when b is false, so it wakes and filters strictly less.
+    It enforces x = y when b is true, and b false when x and y are disjoint; it never forces b true or separates x and
+    y.
 
     :param domains: the domains of the variables, b is the first domain, x the second, y the third
     :type domains: NDArray
@@ -81,9 +79,9 @@ def compute_domains_eq_imp(domains: NDArray, parameters: NDArray, prop_state: ND
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    if b[DOMAIN_MAX] == 0:  # b is false: the implication is vacuously satisfied
+    if b[DOMAIN_MAX] == 0:  # b is false: the implication is true
         return PROP_ENTAILMENT
-    if b[DOMAIN_MIN] == 1:  # b is true: enforce x = y
+    if b[DOMAIN_MIN] == 1:  # b is true: x = y
         new_min = max(x[DOMAIN_MIN], y[DOMAIN_MIN])
         new_max = min(x[DOMAIN_MAX], y[DOMAIN_MAX])
         if new_min > new_max:
@@ -92,11 +90,11 @@ def compute_domains_eq_imp(domains: NDArray, parameters: NDArray, prop_state: ND
         x[DOMAIN_MAX] = y[DOMAIN_MAX] = new_max
         return PROP_ENTAILMENT if new_min == new_max else PROP_CONSISTENCY
     # b is free: only the contrapositive can fire
-    if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:  # x = y is impossible -> b must be false
+    if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:  # x = y is impossible: b is false
         b[:] = 0
         return PROP_ENTAILMENT
     if (
         x[DOMAIN_MIN] == x[DOMAIN_MAX] and y[DOMAIN_MIN] == y[DOMAIN_MAX] and x[DOMAIN_MIN] == y[DOMAIN_MIN]
-    ):  # x = y entailed -> holds for any b
+    ):  # x = y is entailed: the implication holds
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

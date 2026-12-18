@@ -16,8 +16,7 @@ from nucs.examples.default_argument_parser import DefaultArgumentParser, run_sol
 from nucs.examples.sudoku.sudoku_problem import SudokuProblem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.tsp
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.sudoku
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("--dataset", default="datasets/examples/sudoku/sudoku1.json")

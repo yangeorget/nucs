@@ -20,10 +20,9 @@ from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LINEAR_EQ_C
 
 class CryptarithmeticProblem(Problem):
     """
-    A general cryptarithmetic problem where letters represent unique values.
+    A cryptarithmetic problem: the letters are different digits.
 
-    Supports addition constraints, multi-digit column arithmetic where letter values are digits:
-    e.g. DONALD + GERALD = ROBERT
+    It supports additions with column arithmetic, such as DONALD + GERALD = ROBERT.
     """
 
     def __init__(self, dataset: dict) -> None:

@@ -47,9 +47,8 @@ class TestRunner:
     )
 
     def test_solve_fzn_optimization_prints_only_the_optimum_by_default(self) -> None:
-        # input_order/indomain_min finds z=0 first and branch-and-bound improves it up to the optimum 4, but
-        # the FlatZinc interface asks for the intermediate solutions with -a / -i: without either, only the
-        # optimal solution is printed, followed by the search-complete marker
+        # the search finds z=0 first and improves up to 4; without -a or -i, only the optimal solution is printed, then
+        # the search-complete marker
         out = solve_fzn(self.OPTIMIZATION_MODEL, output_objective=True)
         objectives = [int(line.split("=")[1].strip(" ;")) for line in out.splitlines() if "_objective" in line]
         assert objectives == [4]
@@ -59,8 +58,7 @@ class TestRunner:
     def test_solve_fzn_optimization_streams_improving_solutions_on_request(
         self, all_solutions: bool, intermediate: bool
     ) -> None:
-        # both -a and -i ask for the intermediate solutions: every improving one is streamed, in
-        # non-decreasing objective order, before the search-complete marker
+        # -a and -i print each improving solution, in order, before the search-complete marker
         out = solve_fzn(
             self.OPTIMIZATION_MODEL,
             all_solutions=all_solutions,
@@ -84,26 +82,22 @@ class TestRunner:
         assert text.index("----------") < text.index("%%%mzn-stat:")  # after the solutions, not before
 
     def test_solve_fzn_a_time_limit_streams_so_the_incumbent_survives(self) -> None:
-        # MiniZinc may end the run from outside before the solver's own deadline stops it, so under a time
-        # limit the best solution found so far has to be on the stream already, or the kill loses it. A
-        # generous limit still proves optimality here; what matters is that the improving solutions were
-        # printed on the way.
+        # MiniZinc can stop the run before the deadline of the solver, so each improving solution must already be
+        # printed
         out = solve_fzn(self.OPTIMIZATION_MODEL, output_objective=True, time_limit_ms=600_000)
         objectives = [int(line.split("=")[1].strip(" ;")) for line in out.splitlines() if "_objective" in line]
         assert len(objectives) > 1
         assert objectives[-1] == 4
 
     def test_solve_fzn_time_limit_reports_unknown_when_nothing_is_found(self) -> None:
-        # a deadline already in the past stops the satisfy search before its first solution: nothing was
-        # found but the space was not exhausted, which is exactly what the unknown marker reports
+        # a deadline in the past stops the search before its first solution: the unknown marker
         out = solve_fzn("var 0..9: x :: output_var;\nsolve satisfy;", time_limit_ms=0)
         assert out.strip() in ("=====UNKNOWN=====", "x = 0;\n----------")
 
     @pytest.mark.skipif(sys.platform == "win32", reason="MiniZinc sends SIGTERM on POSIX only")
     def test_fzn_nucs_prints_its_statistics_on_sigterm(self) -> None:
-        # MiniZinc enforces its time limit with SIGTERM, then SIGKILL a second later. The first solution
-        # comes at once, but proving that 13 pigeons do not fit in 12 holes does not end, so the signal
-        # lands inside the compiled search: the run must still conclude its stream with the statistics.
+        # MiniZinc sends SIGTERM, then SIGKILL a second later. The proof for 13 pigeons in 12 holes does not end, so the
+        # signal comes during the compiled search: the run must still print the statistics.
         xs = [f"x{i}" for i in range(13)]
         lines = [f"var 0..12: {x} :: output_var;" for x in xs] + ["var 0..12: m :: output_var;"]
         lines += [f"constraint int_ne({x}, {y});" for i, x in enumerate(xs) for y in xs[i + 1 :]]
@@ -131,8 +125,8 @@ class TestRunner:
         assert "%%%mzn-stat: SOLUTION_NB=1" in rest
 
     def test_fzn_nucs_time_limit_stops_the_compiled_search(self) -> None:
-        # run without MiniZinc, nothing but -t stops a proof that 13 pigeons do not fit in 12 holes: the
-        # limit has to stop the compiled search itself, and the run still concludes its stream
+        # without MiniZinc, only -t stops the proof: the limit must stop the compiled search, and the run still ends its
+        # output
         xs = [f"x{i}" for i in range(13)]
         lines = [f"var 0..11: {x} :: output_var;" for x in xs]
         lines += [f"constraint int_ne({x}, {y});" for i, x in enumerate(xs) for y in xs[i + 1 :]]

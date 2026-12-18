@@ -18,21 +18,21 @@ from numpy.typing import NDArray
 
 from nucs.problems.problem import BUCKET_NB
 
-# the queue array starts with a head and a tail per bucket (see buckets_create)
+# a head and a tail per bucket, then the links
 STORAGE_OFFSET = BUCKET_NB << 1
 
 
 @njit(cache=True)
 def buckets_create(capacity: int) -> NDArray:
     """
-    Creates a bucketed FIFO queue with set semantics over integers in [0, capacity).
+    Creates a bucketed FIFO queue with set semantics over the integers in [0, capacity).
 
-    Layout (single int32 array):
-      [0 : BUCKET_NB]                                              head per bucket (-1 = empty)
-      [BUCKET_NB : STORAGE_OFFSET]                                 tail per bucket (-1 = empty)
-      [STORAGE_OFFSET : STORAGE_OFFSET + capacity]                 next-pointer per element (-1 = tail)
-      [STORAGE_OFFSET + capacity : STORAGE_OFFSET + 2*capacity]    membership flag per element (0/1)
-      [-1]                                                         cached min bucket index
+    Layout (one int32 array):
+    [0 : BUCKET_NB]                                              head per bucket (-1 = empty)
+    [BUCKET_NB : STORAGE_OFFSET]                                 tail per bucket (-1 = empty)
+    [STORAGE_OFFSET : STORAGE_OFFSET + capacity]                 next-pointer per element (-1 = tail)
+    [STORAGE_OFFSET + capacity : STORAGE_OFFSET + 2*capacity]    membership flag per element (0/1)
+    [-1]                                                         cached min bucket index
     """
     return np.empty(STORAGE_OFFSET + 2 * capacity + 1, dtype=np.int32)
 
@@ -40,10 +40,9 @@ def buckets_create(capacity: int) -> NDArray:
 @njit(cache=True)
 def buckets_init(buckets: NDArray, priorities: NDArray) -> None:
     """
-    Empties the queue, then adds every propagator to it, in the order of their indices within each bucket.
+    Empties the queue, then adds all the propagators, in index order within each bucket.
 
-    The queue can hold anything before: garbage just after buckets_create, or the propagators that a failed descent
-    left behind.
+    The queue can hold anything before: garbage after buckets_create, or what a failed descent left.
 
     :param buckets: the queue
     :type buckets: NDArray
@@ -72,15 +71,13 @@ def buckets_empty(buckets: NDArray, propagator_nb: int) -> None:
     buckets[-1] = BUCKET_NB
 
 
-# always inlined, like buckets_pop: bc_algorithm is compiled without the reference-counting runtime, and a helper
-# compiled on its own is inlined into it with the refcounts of whichever context first compiled it into the cache
+# inlined: bc_algorithm is compiled without the refcount runtime, and a helper compiled alone brings refcounts into it
 @njit(cache=True, inline="always")
 def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int) -> None:
     """
-    Appends idx at the tail of a bucket, and does nothing if idx is already in the queue.
+    Appends idx at the tail of a bucket; does nothing when idx is already in the queue.
 
-    The caller gives the bucket, not an array of priorities: the propagation loop reads it from the INFO_PRIORITY
-    column of propagator_infos, and the queue does not have to know that array.
+    The caller gives the bucket, so the queue does not need the priorities.
 
     :param buckets: the queue
     :type buckets: NDArray
@@ -96,12 +93,12 @@ def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int)
         return
     if bucket >= BUCKET_NB:
         bucket = BUCKET_NB - 1
-    buckets[STORAGE_OFFSET + idx] = -1  # new tail has no successor
+    buckets[STORAGE_OFFSET + idx] = -1
     old_tail = buckets[BUCKET_NB + bucket]
     if old_tail == -1:
-        buckets[bucket] = idx  # bucket was empty, set head
+        buckets[bucket] = idx  # the bucket was empty
     else:
-        buckets[STORAGE_OFFSET + old_tail] = idx  # link previous tail to new node
+        buckets[STORAGE_OFFSET + old_tail] = idx
     buckets[BUCKET_NB + bucket] = idx
     buckets[membership_idx] = 1
     buckets[-1] = min(buckets[-1], bucket)
@@ -125,7 +122,7 @@ def buckets_pop(buckets: NDArray, membership_offset: int) -> int:
     new_head = buckets[STORAGE_OFFSET + idx]
     buckets[bucket] = new_head
     if new_head == -1:
-        buckets[BUCKET_NB + bucket] = -1  # bucket now empty, clear tail too
+        buckets[BUCKET_NB + bucket] = -1  # the bucket is empty
     buckets[membership_offset + idx] = 0
     buckets[-1] = bucket
     return idx

@@ -42,15 +42,13 @@ class PropagatorTest:
             [(domain, domain) if isinstance(domain, int) else domain for domain in domains], dtype=np.int32
         )
         parameters_arr = np.array(parameters, dtype=np.int32)
-        # a fresh, zeroed state block, correctly sized by the propagator's own get_state_fct -- (0, 0), and
-        # so an empty array, for every propagator that doesn't declare one
+        # a zero state block, of the size that the propagator declares; empty when it declares none
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains_arr, parameters)
         prop_state_arr = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
         report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
         status = self._call(compute_domains_fct, domains_arr, parameters_arr, prop_state_arr, report_idx)
-        # A propagator that is not idempotent is rescheduled by the engine after every call that changed a
-        # domain, so its outcome is the outcome of that iteration rather than of any single call; asserting
-        # one call would be asserting something the solver never observes.
+        # The engine calls a non-idempotent propagator again after each change, so only the fixpoint is observable: do
+        # not assert one call.
         if not _is_idempotent(compute_domains_fct):
             while status == PROP_CONSISTENCY:
                 previous = domains_arr.copy()
@@ -70,19 +68,13 @@ class PropagatorTest:
         report_idx: int,
     ) -> int:
         """
-        Calls a propagator the way bc_algorithm does, and holds it to what it reports about itself.
+        Calls a propagator as bc_algorithm does, and checks what it reports.
 
-        A propagator that declares PROP_FLAG_REPORTS_CHANGES answers, in the first cell of its state
-        block's hint suffix, whether it wrote any domain; the engine takes a 0 there as licence to skip
-        update_domains entirely. Nothing in the engine checks that answer -- it cannot, since checking is
-        the scan it is trying to avoid -- so a propagator that reports 0 after narrowing something loses
-        that pruning silently, and the search quietly explores more of the tree, or returns a wrong answer
-        if the write it dropped was the one that failed the node. This is where that contract is checked,
-        against the propagator's own curated cases, on every call rather than only the first.
+        With PROP_FLAG_REPORTS_CHANGES, a 0 in the report cell lets the engine skip update_domains. The engine cannot
+        check the report, so a false 0 silently loses a pruning, or gives a wrong answer. This checks the report at each
+        call.
 
-        Only the unsafe direction is an error. Reporting a change that did not happen costs the scan the
-        propagator would have paid anyway, which is why the engine pre-sets the cell to 1: a propagator
-        that forgets to answer is merely slow.
+        Only a false 0 is an error: a false 1 only costs the scan.
         """
         if report_idx >= 0:
             prop_state_arr[report_idx] = 1  # what the engine writes before every call
@@ -105,20 +97,14 @@ class PropagatorTest:
         label: str = "",
     ) -> None:
         """
-        Holds a propagator that carries a live set across calls to what a propagator without one concludes.
+        Checks a propagator with a live set against the same propagator with a new state block.
 
-        A propagator whose state block summarises its variables -- which of them are still undecided, and
-        what the decided ones have already contributed -- rebuilds none of that per call, which is sound
-        only because domains narrow monotonically inside a branch. So the thing to check is not any one
-        call but a *chain* of them: narrow a little at a time, let one state block follow the chain, and
-        demand at each step that it agrees -- status, every bound, and the change report -- with a
-        propagator handed the same domains and a block it has never seen.
+        The state block is sound only because domains narrow in a branch, so the check follows a chain of small
+        narrowings, one block for the chain, and compares status, bounds and change report at each step.
 
-        With backtrack set, the chain also does what the solver does at a choice point: descend, then
-        restore the trailed prefix and the bounds and descend differently. Only the prefix is restored,
-        because only the prefix is trailed -- the permutation behind it is left exactly as the abandoned
-        subtree permuted it, which is sound only because a departing element is parked past the end of the
-        live prefix rather than dropped. Nothing else in these tests can see that.
+        With backtrack, the chain also restores the trailed prefix and the bounds, and descends differently, as at a
+        choice point. Only the prefix is restored: the permutation stays as the abandoned subtree left it, which is
+        sound only because a leaving element is parked past the live prefix.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -140,8 +126,7 @@ class PropagatorTest:
         n = len(domains)
 
         def narrow(doms: np.ndarray) -> None:
-            # only ever narrow: a widening is something the engine never does inside a branch, and every
-            # live set here is unsound without that
+            # only narrow: the engine never widens in a branch, and the live sets need this
             i = int(rng.integers(0, n))
             if doms[i, DOMAIN_MIN] < doms[i, DOMAIN_MAX]:
                 if rng.integers(0, 2):
@@ -197,22 +182,18 @@ class PropagatorTest:
         assumption: Callable[[tuple[int, ...]], bool] | None = None,
     ) -> None:
         """
-        Holds one call of a propagator, from a fresh state block, to what enumerating the box says.
+        Checks one call of a propagator, from a new state block, against an enumeration of the box.
 
-        The propagator must never prune a value of some solution, never fail while a solution exists, never leave
-        a domain empty without failing, and only claim entailment when every point left in the narrowed box is a solution. When it declares itself
-        idempotent, a second call with the same state block must narrow nothing, since the engine never wakes
-        it on its own changes; otherwise it is run to its fixpoint, as the engine would. The change report is
-        checked on every call.
+        The propagator must never prune a solution value, never fail while a solution exists, never leave an empty
+        domain without failing, and claim entailment only when all the points left are solutions. An idempotent
+        propagator must narrow nothing on a second call; another is run to its fixpoint. The change report is checked at
+        each call.
 
-        The explain function of the propagator is checked on every call too (design/proposals/lcg.md, 7.2): see
-        _assert_explanations. On the box of the test, the explanation box of the first call is the box itself, so
-        the explanations are checked again on a sub-box: there, the solutions of the box that are not in the sub-box
-        show an explanation that is too short.
+        The explanations are also checked at each call (see _assert_explanations), and again on a sub-box, where an
+        explanation that is too short lets in a solution.
 
-        A propagator that relies on another constraint being posted alongside (element_l_eq_alldifferent on an
-        alldifferent, say) is held to the conjunction: only the points satisfying the assumption count, and a box
-        without any is skipped, since the other constraint fails it.
+        A propagator that needs another constraint (element_l_eq_alldifferent with an alldifferent) is checked on the
+        conjunction: only the points that satisfy the assumption count.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -254,8 +235,7 @@ class PropagatorTest:
         if status == PROP_INCONSISTENCY:
             assert not solutions, f"declared inconsistent but {solutions[0]} is a solution: {bounds} {parameters}"
             return
-        # a propagator only narrows: a widening gives back values that another propagator removed, and a row of the
-        # implication trail of LCG that loosens its bound
+        # a propagator only narrows: a widening gives back values that another propagator removed
         assert np.all(domains[:, DOMAIN_MIN] >= box[:, DOMAIN_MIN]) and np.all(
             domains[:, DOMAIN_MAX] <= box[:, DOMAIN_MAX]
         ), f"widened a domain: {bounds} {parameters} -> {domains.tolist()}"
@@ -287,9 +267,8 @@ class PropagatorTest:
         is_solution: Callable[[tuple[int, ...]], bool],
     ) -> None:
         """
-        Holds one call of a propagator, from a fresh state block, to bounds consistency: the call fails only when the
-        box has no solution, and each bound that it leaves is the value of a solution. Use it only for a propagator
-        that tells that it is bounds consistent: the others can leave a bound with no support.
+        Checks one call of a propagator, from a new state block, for bounds consistency: it fails only when the box has
+        no solution, and each bound left is the value of a solution. Only for a propagator that is bounds consistent.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -326,11 +305,11 @@ class PropagatorTest:
         solutions: list[tuple[int, ...]],
     ) -> None:
         """
-        Calls a propagator on a sub-box of the box of a brute-force test, from a fresh state block and to its fixpoint
-        when it is not idempotent, and checks the explanations of each call against the solutions of the box.
+        Calls a propagator on a sub-box of the box of a brute-force test, to its fixpoint when not idempotent, and
+        checks the explanations against the solutions of the box.
 
-        The sub-box takes one value off each domain that has two values or more: the minimum for an even index, the
-        maximum for an odd index.
+        The sub-box takes one value off each domain with two values or more: the min for an even index, the max for an
+        odd index.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -360,8 +339,8 @@ class PropagatorTest:
         solutions: list[tuple[int, ...]],
     ) -> None:
         """
-        Calls a propagator on a box, from a fresh state block and to its fixpoint when it is not idempotent, and checks
-        the explanations of each call against the solutions of the root box.
+        Calls a propagator on a box, to its fixpoint when not idempotent, and checks the explanations of each call
+        against the solutions of the root box.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -394,12 +373,11 @@ class PropagatorTest:
         is_solution: Callable[[tuple[int, ...]], bool],
     ) -> None:
         """
-        Calls a propagator on each sub-box of a root box, and checks the explanations of each call against the
-        solutions of the root box (design/proposals/lcg.md, 7.2).
+        Calls a propagator on each sub-box of a root box, and checks the explanations against the solutions of the root
+        box (design/proposals/lcg.md, 7.2).
 
-        An explanation that is too short lets a solution of the root box in, outside the box of the call. The
-        sub-box check of assert_sound_against_brute_force sees only one sub-box; this check sees all of them, also
-        those where a Boolean is 0.
+        A too-short explanation lets in a solution outside the box of the call. This sees all the sub-boxes, also those
+        where a Boolean is 0.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -432,10 +410,10 @@ class PropagatorTest:
         expected_rows: list[tuple[int, int, int]],
     ) -> None:
         """
-        Holds the explanation of one literal, or of a failure, to the rows that a rule of the explain function gives.
+        Checks the explanation of a literal or a failure against the rows of a rule.
 
-        The brute-force checks find an explanation that is too short; this check finds one that is too long, such as
-        the naive explanation.
+        The brute-force checks find an explanation that is too short; this finds one that is too long, such as the naive
+        one.
 
         :param compute_domains_fct: the compute_domains function of the propagator
         :type compute_domains_fct: Callable
@@ -491,12 +469,12 @@ def _assert_explanations(
     solutions: list[tuple[int, ...]],
 ) -> None:
     """
-    Holds the explanations of one propagator call to what enumerating the box says: the brute-force explanation test
-    of design/proposals/lcg.md, 7.2.
+    Checks the explanations of one propagator call against an enumeration of the box: the brute-force test of
+    design/proposals/lcg.md, 7.2.
 
-    For each literal that the call set, and for the weakest literal that it made true on the same bound, the
-    explanation must hold in the box that the call read, and each solution inside the root box cut by the explanation
-    must satisfy the literal. For a failure, no solution may be inside that box.
+    For each literal that the call set, and the weakest literal on the same bound, the explanation must hold in the box
+    that the call read, and each solution in the root box cut by the explanation must satisfy the literal. For a
+    failure, no solution can be in that box.
 
     :param explain_fct: the explain function of the propagator
     :type explain_fct: Callable
@@ -546,8 +524,8 @@ def _assert_explanations(
 
 def _get_explain_fct(compute_domains_fct: Callable) -> Callable:
     """
-    Returns the explain function of the propagator implemented by a compute_domains function, by the same
-    by-identity lookup as _is_idempotent; unknown functions (a test-local one, say) get explain_naive.
+    Returns the explain function of the propagator of a compute_domains function, by identity, as _is_idempotent; an
+    unknown function gets explain_naive.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:
@@ -557,8 +535,8 @@ def _get_explain_fct(compute_domains_fct: Callable) -> Callable:
 
 def _is_idempotent(compute_domains_fct: Callable) -> bool:
     """
-    Returns whether the propagator implemented by a compute_domains function reaches its own fixpoint in one
-    call; unknown functions (a test-local one, say) are treated as idempotent.
+    Returns whether the propagator of a compute_domains function reaches its fixpoint in one call; an unknown function
+    is idempotent.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:
@@ -568,8 +546,7 @@ def _is_idempotent(compute_domains_fct: Callable) -> bool:
 
 def _reports_changes(compute_domains_fct: Callable) -> bool:
     """
-    Returns whether the propagator answers the engine about what it changed, by the same by-identity
-    lookup as _is_idempotent; unknown functions (a test-local one, say) do not.
+    Returns whether the propagator reports its changes, by identity, as _is_idempotent; an unknown function does not.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:
@@ -579,8 +556,8 @@ def _reports_changes(compute_domains_fct: Callable) -> bool:
 
 def _get_state_sz(compute_domains_fct: Callable, domains_arr: np.ndarray, parameters: list[int]) -> tuple[int, int]:
     """
-    Returns the (trailed_nb, hint_nb) size of a compute_domains function's state block, by the same
-    by-identity lookup as _is_idempotent; unknown functions (a test-local one, say) get none.
+    Returns the (trailed_nb, hint_nb) size of the state block of a compute_domains function, by identity, as
+    _is_idempotent; an unknown function has none.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:

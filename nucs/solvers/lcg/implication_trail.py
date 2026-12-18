@@ -13,23 +13,17 @@
 """
 The implication trail of lazy clause generation (design/proposals/lcg.md, 3.3 and 3.4).
 
-The implication trail records each bound change on the current path, one row for each change, with its choice point
-and its reason. It is not the undo trail: the undo trail skips a write to a cell that it already saved at the current
-choice point, but the conflict analysis needs every change. The undo trail still restores state; the implication
-trail only records.
+One row per bound change on the current path, with its choice point and its reason. The undo trail skips a cell that it
+already saved at the current choice point, but the conflict analysis needs each change: the undo trail restores the
+state, the implication trail only records.
 
-A row means "the literal (VAR_SIDE, VALUE) became true here". The rows of one bound make a chain through PREV, and
-itrail_last holds the last row of each chain, -1 when the bound has its root value. Each row also has a jump down its
-chain (ITRAIL_JUMP), skew-binary as in Myers (1983), and the number of steps that the jump crosses (ITRAIL_SPAN). The
-value of a bound only gets weaker down its chain, and the row number lower: a search for the end of a segment where a
-test holds can then jump, in O(log n) steps on a chain of n rows (first_row and bound_at, design/proposals/lcg.md,
-4.9).
+A row means "the literal (VAR_SIDE, VALUE) became true here". The rows of a bound make a chain through PREV; itrail_last
+holds the last row of each chain, -1 at the root value. Each row also has a skew-binary jump down its chain (Myers 1983)
+and its span, so that a search on a chain takes O(log n) steps (lcg.md, 4.9).
 
-The choice point of a row is choicepoint_top[0] when the row is written: in the terms of the conflict analysis, its
-decision level. When choice point c branches, the solver writes the size of the implication trail in its column
-CHOICEPOINT_ITRAIL_MARK, as branch writes the size of the undo trail in CHOICEPOINT_UTRAIL_MARK. Thus the rows of
-choice point c start at the mark of choice point c - 1 (itrail_start), and a backtrack to choice point c pops the rows
-down to the mark of c, as it undoes the undo trail down to the other mark of c.
+The choice point of a row is its decision level. When choice point c branches, the solver writes the trail size in
+CHOICEPOINT_ITRAIL_MARK, so the rows of c start at the mark of c - 1, and a backtrack to c pops the rows down to the
+mark of c.
 """
 
 import numpy as np
@@ -40,45 +34,42 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MI
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK
 
 # The columns of a row of itrail.
-ITRAIL_VAR_SIDE = 0  # the bound that changed, (variable << 1) | side, which is also its index in state
-ITRAIL_VALUE = 1  # the new value of the bound
-ITRAIL_PREV = 2  # the row of the previous change of the same bound, -1 when there is none
-ITRAIL_CHOICEPOINT = 3  # the choice point of the change, its decision level
-ITRAIL_REASON_KIND = 4  # why the bound changed, one of REASON_*
+ITRAIL_VAR_SIDE = 0  # (variable << 1) | side, also its index in state
+ITRAIL_VALUE = 1
+ITRAIL_PREV = 2  # -1 when none
+ITRAIL_CHOICEPOINT = 3  # its decision level
+ITRAIL_REASON_KIND = 4  # one of REASON_*
 ITRAIL_REASON_DATA = 5  # the propagator for REASON_PROPAGATOR, the clause for REASON_CLAUSE, -1 otherwise
-ITRAIL_REASON_POS = 6  # for REASON_PROPAGATOR, the first row of the propagator call, -1 otherwise
-# for REASON_PROPAGATOR, the index of the variable among the variables of the propagator, -1 otherwise. A propagator can
-# have a variable twice, and each copy has its own index: this is the copy whose write moved the bound.
+ITRAIL_REASON_POS = 6  # REASON_PROPAGATOR only: the first row of the propagator call, -1 otherwise
+# REASON_PROPAGATOR only: the index of the copy of the variable whose write moved the bound, -1 otherwise
 ITRAIL_REASON_VAR_IDX = 7
-# after the walk of the row by the clause propagation, the last node of the bound that is false at the value of the row,
-# -1 when no node is false: the walk of the next change of the bound starts after it (design/proposals/lcg.md, 4.8)
+# the last node of the bound that is false at the value of the row, -1 when none: the next walk of the bound starts
+# after it (design/proposals/lcg.md, 4.8)
 ITRAIL_NODE = 8
-# a row lower on the chain of the same bound, -1 past the first row of the chain, and the number of steps down the chain
-# that this jump crosses (design/proposals/lcg.md, 4.9)
+# a lower row on the chain of the same bound (-1 past the first row) and the number of steps that it crosses (lcg.md,
+# 4.9)
 ITRAIL_JUMP = 9
 ITRAIL_SPAN = 10
 ITRAIL_WIDTH = 11
 
 # The kinds of reasons.
-REASON_DECISION = 0  # a decision of the search
-REASON_PROPAGATOR = 1  # a propagator made the change
-REASON_CLAUSE = 2  # a learned clause made the change (from step 9)
-REASON_ROOT = 3  # a fact that holds for the rest of the search, such as the bound of the best objective
+REASON_DECISION = 0
+REASON_PROPAGATOR = 1
+REASON_CLAUSE = 2
+REASON_ROOT = 3  # a fact for the rest of the search, such as the bound of the best objective
 
-# The rows that a step of the search can write outside the propagation: a decision moves one bound, and a backjump
-# moves one bound for the asserting literal of the learned clause and one bound for the objective.
+# The rows that a step can write outside the propagation: a decision moves one bound; a backjump moves the bound of the
+# asserting literal and that of the objective.
 ITRAIL_STEP_ROW_NB = 2
 
-# What the debug replay check returns when the implication trail agrees with state.
 ITRAIL_VALID = -1
 
 
 @njit(cache=True, inline="always")
 def jump_after(itrail: NDArray, prev: int) -> tuple[int, int]:
     """
-    Returns the jump and the span of a new row whose previous row on its chain is prev, with the rule of Myers (1983):
-    when the jump of prev and the jump of its target cross the same number of steps, the new jump crosses both;
-    else the new jump goes to prev.
+    Returns the jump and the span of a new row whose previous row is prev (Myers 1983): when the jump of prev and the
+    jump of its target have the same span, the new jump crosses both; else it goes to prev.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -110,9 +101,9 @@ def itrail_push(
     reason_var_idx: int,
 ) -> int:
     """
-    Adds a row to the implication trail and makes it the last row of the chain of its bound, with its jump.
+    Adds a row and makes it the last row of the chain of its bound, with its jump.
 
-    The caller makes sure that the row fits: nothing here tests the size of itrail.
+    The caller makes sure that the row fits.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -170,10 +161,9 @@ def itrail_push_events(
     reason_var_idx: int,
 ) -> int:
     """
-    Adds a row for each bound that a call of tighten_at moved, with the new value that the call wrote into state.
+    Adds a row for each bound that a call of tighten_at moved, with its new value.
 
-    The events tell which bounds moved: tighten_at sets EVENT_MASK_MIN only when the min changed, and EVENT_MASK_MAX
-    only when the max changed.
+    The events tell which bounds moved.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -235,9 +225,9 @@ def itrail_push_events(
 @njit(cache=True, inline="always")
 def itrail_pop(itrail: NDArray, itrail_top: NDArray, itrail_last: NDArray, itrail_mark: int) -> None:
     """
-    Removes the rows from the top of the implication trail down to a mark, and sets itrail_last back along the chains.
+    Removes the rows from the top down to a mark, and sets itrail_last back along the chains.
 
-    The cost is one step for each removed row, as for the undo trail.
+    One step per removed row, as for the undo trail.
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -258,9 +248,9 @@ def itrail_pop(itrail: NDArray, itrail_top: NDArray, itrail_last: NDArray, itrai
 @njit(cache=True, inline="always")
 def itrail_start(choicepoints: NDArray, choicepoint: int) -> int:
     """
-    Returns the first row of the implication trail that a choice point wrote.
+    Returns the first row that a choice point wrote.
 
-    The rows of choice point c start when choice point c - 1 branches, and the rows of choice point 0 start at row 0.
+    The rows of choice point c start when c - 1 branches; those of choice point 0 start at row 0.
 
     :param choicepoints: the per-choice-point metadata
     :type choicepoints: NDArray
@@ -282,11 +272,11 @@ def itrail_root(
     itrail_last: NDArray,
 ) -> None:
     """
-    Builds the implication trail again for a root on which no propagation has run yet.
+    Builds the implication trail again for a root before its propagation.
 
-    The solver calls this after each return to the root, and after it applies the bound of the best objective there.
-    The implication trail is then empty, except for one row with REASON_ROOT for each bound that is not at its
-    initial value: at this point, that can only be the bound of the objective.
+    The solver calls this after each return to the root, and after it applies the objective bound there. The trail is
+    then empty, except for a REASON_ROOT row for each bound that is not at its initial value: only the objective bound
+    can be.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -322,17 +312,17 @@ def itrail_check(
     choicepoint: int,
 ) -> int:
     """
-    Replays the implication trail from the root, and checks it against state: the debug check of step 5 of
+    Replays the implication trail from the root and checks it against the state: the debug check of step 5 of
     design/proposals/lcg.md 7.0.
 
-    The checks are:
+    The checks:
 
-    - each row makes its bound strictly tighter than the replay so far, and its PREV is the last row of its bound;
-    - its jump and its span follow the rule of jump_after;
+    - each row makes its bound strictly tighter, and its PREV is the last row of its bound;
+    - its jump and its span follow jump_after;
     - the choice points of the rows do not decrease and are at most the current one, and each row is between the
-      first row of its choice point (itrail_start) and the mark of its choice point, when that one has branched;
-    - the REASON_POS of a propagator row is a row of the same choice point, and not after the row;
-    - at the end, the replay gives the bounds of state, and the chains end at the rows of itrail_last.
+      first row (itrail_start) and the mark of its choice point;
+    - the REASON_POS of a propagator row is a row of the same choice point, not after the row;
+    - at the end, the replay gives the bounds of the state, and the chains end at the rows of itrail_last.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -403,8 +393,8 @@ def allocate_itrail(domain_nb: int) -> tuple[NDArray, NDArray, NDArray]:
              when the bound has its root value
     :rtype: Tuple[NDArray, NDArray, NDArray]
     """
-    # The implication trail holds only the changes on the current path. The floor is that of the undo trail; the
-    # second term gives a wide model 16 changes of each bound before the first growth.
+    # only the changes on the current path; the second term gives a wide model 16 changes of each bound before the first
+    # growth
     itrail = np.empty((max(1 << 16, 32 * domain_nb), ITRAIL_WIDTH), dtype=np.int32)
     itrail_top = np.zeros((1,), dtype=np.int32)
     itrail_last = np.full(2 * domain_nb, -1, dtype=np.int32)

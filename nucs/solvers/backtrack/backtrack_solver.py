@@ -11,8 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-BacktrackSolver and its compiled search loop: one call of the loop searches for one solution, and stops early when
-an array it cannot grow runs out of room, when it must restart, or when it is interrupted.
+BacktrackSolver and its compiled search loop: one call of the loop searches for one solution, and stops early when an
+array is full, at a restart, or at an interruption.
 """
 
 import logging
@@ -105,7 +105,7 @@ class BacktrackSolver(TreeSearchSolver):
         logger.info(
             f"BacktrackSolver uses consistency algorithm {get_consistency_algorithm_name(consistency_algorithm)}"
         )
-        # a typed list of 1 function under the JIT, a plain Python list otherwise (see build_function_ptrs)
+        # a typed list under the JIT, a Python list without it
         self.consistency_alg_fcts = build_function_ptrs(
             [CONSISTENCY_ALG_FCTS[consistency_algorithm]], SIGN_CONSISTENCY_ALG
         )
@@ -224,20 +224,14 @@ def run_search_loop(
     variable_searches: NDArray,
 ) -> tuple[int, NDArray | None]:
     """
-    Searches for one solution, stopping early when an array it cannot grow runs out of room.
+    Searches for one solution, and stops early when an array that it cannot grow is full.
 
-    It returns before the end of the search because the undo trail and the choice point stack belong to the
-    caller: when either fills up, the returned status names it and no solution comes back, for _next_solution
-    to grow that array and call again. Nothing of the search is lost in between.
+    The undo trail and the choice point stack belong to the caller: when one is full, the status names it, and
+    _next_solution grows it and calls again with no loss. The status is a return value because only the Python caller
+    reads it: None alone cannot tell "the search is over" from "grow an array".
 
-    The status is returned rather than written into a one-cell array because nothing inside @njit reads
-    it -- it is the reason the loop stopped, and only the Python caller acts on it. A solution alone
-    cannot carry that reason: None means both "the search is over" and "grow an array and call me again".
-
-    Expects the propagation queue to already hold the propagators that need to run: the callers enqueue
-    all the propagators (buckets_init) before the first call, and rely on backtrack to schedule the
-    propagators affected by a parked alternative, or by the objective bound it re-applies, between subsequent
-    calls.
+    The queue must already hold the propagators to run: the callers call buckets_init before the first call, and
+    backtrack schedules the propagators of an alternative or of the objective bound between calls.
 
     :param statistics: a Numpy array of statistics
     :type statistics: NDArray
@@ -359,7 +353,7 @@ def run_search_loop(
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
             return SOLVER_RUNNING, get_solution(domains)
-        # the variable to branch on, -1 when there is none, and the search that owns it
+        # -1 when there is no variable to branch on
         search_idx = 0
         variable = -1
         if problem_status == PROBLEM_UNBOUND:
@@ -381,8 +375,7 @@ def run_search_loop(
                 var_heuristic_params_offsets,
                 var_heuristic_params_shapes,
             )
-        # either the problem is inconsistent, or no search can claim a variable although variables remain
-        # unbound -- a choice point whose domains admit no assignment. Both are dead ends: backtrack.
+        # the problem is inconsistent, or no search can take an unbound variable: backtrack
         if variable == -1:
             record_failure(search_control)
             if not backtrack(
@@ -402,7 +395,7 @@ def run_search_loop(
             ):
                 return SOLVER_RUNNING, None
             continue
-        # the heuristic only says where to split; branch owns the two choice points it takes to do so
+        # the heuristic gives the split; branch pushes the choice points
         kind, value = dom_heuristic_fcts[search_idx](
             domains,
             variable,

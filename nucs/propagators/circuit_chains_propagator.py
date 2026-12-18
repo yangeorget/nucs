@@ -26,7 +26,7 @@ from nucs.constants import (
 )
 from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds, write_literal
 
-# what scan_fixed_successors finds in the fixed successors of a box
+# what scan_fixed_successors finds
 CHAINS_OPEN = 0  # fixed chains only: the rules of _excluded apply
 CHAINS_CIRCUIT = 1  # a fixed circuit over each node
 CHAINS_SELF_LOOP = 2  # a node fixed to itself
@@ -51,11 +51,10 @@ def get_complexity_circuit_chains(n: int, parameters: NDArray) -> int:
 
 def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: scratch space for the fixed predecessors, the chain starts
-    and the nodes the chain walks have visited, which compute_domains_circuit_chains would otherwise allocate on
-    every call.
+    Returns the size of the state block: scratch space for the fixed predecessors, the chain starts and the visited
+    nodes.
 
-    Every cell is fully overwritten before it is read, so the whole block is untrailed scratch.
+    Each cell is written before it is read, so the block is untrailed scratch.
 
     :param n: the number of variables
     :type n: int
@@ -71,8 +70,8 @@ def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, in
 @njit(cache=True)
 def get_triggers_circuit_chains(n: int, variable: int, parameters: NDArray) -> int:
     """
-    Returns the triggers for this propagator: a bound can land on a label the fixed successors rule out without any
-    successor becoming fixed, so every bound change counts.
+    Returns the triggers: a bound can land on an excluded label with no new fixed successor, so each bound change
+    counts.
 
     :param n: the number of variables
     :type n: int
@@ -90,22 +89,21 @@ def get_triggers_circuit_chains(n: int, variable: int, parameters: NDArray) -> i
 @njit(cache=True)
 def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Enforces that the successors form a single circuit, in O(n), from what the fixed successors rule out.
+    Enforces that the successors form one circuit, in O(n), from what the fixed successors rule out.
 
-    The i-th variable is the successor of node i and takes the label ``offset + j`` of a node j. A successor bound is
-    moved past a label that cannot follow node i:
+    Variable i is the successor of node i, and takes the label ``offset + j`` of node j. A successor bound moves
+    past a label that cannot follow node i:
 
-    - i itself, a self-loop being a sub-cycle;
+    - i itself: a self-loop is a sub-cycle;
     - a node whose predecessor is fixed to another node;
-    - when i ends a fixed chain spanning fewer than all the nodes, the chain's start, which would close it.
+    - when i ends a fixed chain of fewer than all the nodes, the start of the chain.
 
-    A fixed cycle over fewer than all the nodes fails the propagator. Only a newly fixed successor changes what the
-    rules rule out, so they are repeated until a pass fixes none, which makes the propagator idempotent.
+    A fixed cycle of fewer than all the nodes fails. The rules run again until a pass fixes no successor, so the
+    propagator is idempotent.
 
-    It wakes on any bound change, not only on a fixed successor: a chain's start or a node with
-    a fixed predecessor can become a bound without anything being fixed. Bounding each node's position on the tour
-    by its distance from node 0, as MiniZinc's order-variable decomposition does, was measured to prune beyond these
-    rules in at most 0.5% of calls on real inputs, for several times the cost, and is not done.
+    It wakes on each bound change: a chain start or a node with a fixed predecessor can become a bound with no new
+    fixed successor. The position reasoning of the MiniZinc decomposition pruned more in at most 0.5% of the calls,
+    for several times the cost, so it is not done.
 
     :param domains: the domains of the successors
     :type domains: NDArray
@@ -120,7 +118,7 @@ def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_s
     n = len(domains)
     offset = int(parameters[0])
     fixed_pred = prop_state[0:n]  # 1 + the fixed predecessor of each node, or 0
-    chain_start = prop_state[n : 2 * n]  # 1 + the start a fixed chain's end cannot close onto, or 0
+    chain_start = prop_state[n : 2 * n]  # 1 + the start that the end of a fixed chain cannot close onto, or 0
     visited = prop_state[2 * n : 3 * n]
     for i in range(n):
         domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], offset)
@@ -180,10 +178,10 @@ def scan_fixed_successors(
     domains: NDArray, offset: int, fixed_pred: NDArray, chain_start: NDArray, visited: NDArray
 ) -> tuple[int, int, int]:
     """
-    Finds the fixed predecessor of each node and the start of each fixed chain, or the fixed successors that make
-    the box fail or make the circuit complete.
+    Finds the fixed predecessor of each node and the start of each fixed chain, or the fixed successors that make the
+    box fail or complete the circuit.
 
-    The propagator and its explanation use this scan, so that the two see the same rules.
+    The propagator and its explanation use this scan, so that they see the same rules.
 
     :param domains: the domains of the successors, inside [offset, offset + n - 1]
     :type domains: NDArray
@@ -213,7 +211,7 @@ def scan_fixed_successors(
             if fixed_pred[j] != 0:
                 return CHAINS_SHARED_SUCCESSOR, fixed_pred[j] - 1, i
             fixed_pred[j] = i + 1
-    # walk each fixed chain from its start: its end cannot close it unless it spans every node
+    # the end of each fixed chain cannot close it, unless the chain has all the nodes
     for start in range(n):
         if fixed_pred[start] != 0 or domains[start, DOMAIN_MIN] != domains[start, DOMAIN_MAX]:
             continue
@@ -226,7 +224,7 @@ def scan_fixed_successors(
             length += 1
         if length < n - 1:
             chain_start[end] = start + 1
-    # a fixed node no chain walk reached lies on a fixed cycle, which must span every node
+    # a fixed node that no walk reached is on a fixed cycle, which must have all the nodes
     for i in range(n):
         if visited[i] == 0 and domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             j = i
@@ -248,24 +246,21 @@ def explain_circuit_chains(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the circuit constraint (design/proposals/lcg.md, 5.3) by the rules of the
-    propagator on the bounds that the call read, else by deletion.
+    Explains a literal or a failure of circuit (design/proposals/lcg.md, 5.3) by the rules of the propagator on the
+    bounds that the call read, else by deletion.
 
-    A label j is not a possible successor of node i for one of these reasons:
+    Label j cannot be the successor of node i because:
 
-    - it is not a label of a node, or j is i: the constraint alone gives this, with no literal;
+    - j is not a node label, or j is i: the constraint gives it, with no literal;
     - the predecessor of j is fixed to another node k: the two literals that fix k;
-    - i is the end of a fixed chain that starts at j and does not span each node: the literals that fix the chain.
+    - i ends a fixed chain that starts at j and does not have all the nodes: the literals of the chain.
 
-    [x_i >= v] is explained by [x_i >= lo], where lo is the lower bound that the call read, and by the reason of each
-    label in [lo, v - 1]; [x_i <= v] is the same on the other side. A failure is explained by a node fixed to itself,
-    by two nodes fixed to the same successor, by a fixed cycle that does not span each node, or by a node whose
-    labels have no possible successor.
+    [x_i >= v] is [x_i >= lo], with lo the lower bound that the call read, and the reason of each label in
+    [lo, v - 1]; [x_i <= v] on the other side. A failure is a self-loop, two nodes with the same successor, a short
+    fixed cycle, or a node with no possible successor.
 
-    The propagator loops in one call until a pass fixes no new successor. A literal or a failure that a later pass
-    gives can depend on a successor that the call fixed, which the bounds that the call read do not show. Such a
-    literal or failure is explained by deletion (_explain_circuit_chains_by_deletion). The explanation allocates its
-    scratch: the signature of the explain functions gives no state.
+    A literal or failure of a later pass of the call can depend on a successor that the call fixed: it is explained
+    by deletion (_explain_circuit_chains_by_deletion). The scratch is allocated: an explain function has no state.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -286,7 +281,7 @@ def explain_circuit_chains(
     n = len(domains)
     offset = int(parameters[0])
     if var_idx >= 0 and (value <= offset if side == DOMAIN_MIN else value >= offset + n - 1):
-        return 0  # a label of a node: the constraint alone gives the literal
+        return 0  # the constraint alone gives the literal
     if var_idx < 0:
         for k in range(n):
             if domains[k, DOMAIN_MIN] > offset + n - 1:
@@ -344,10 +339,9 @@ def _explain_circuit_chains_by_deletion(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, by deletion, as explain_mul_eq does: from the bounds that the call read, each
-    bound in turn is widened to the bound of int32, and stays widened when one call of the propagator on the box still
-    fails, or still sets the literal. The call itself is the test, thus the loop of the propagator in one call needs
-    no special case. It calls the propagator 2n times.
+    Explains a literal or a failure by deletion, as explain_mul_eq does: each bound in turn is widened to the int32
+    bound, and stays widened when one call of the propagator on the box still fails or sets the literal. It calls the
+    propagator 2n times.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -458,8 +452,8 @@ def _write_exclusions(
     row: int,
 ) -> int:
     """
-    Writes why each label in [first, last] cannot follow node i: the literals that fix the predecessor of the label,
-    or that fix the chain from the label to i.
+    Writes why each label in [first, last] cannot follow node i: the literals that fix the predecessor of the label, or
+    that fix the chain from the label to i.
 
     :param domains: the bounds that the call read, which give the values of the literals
     :type domains: NDArray

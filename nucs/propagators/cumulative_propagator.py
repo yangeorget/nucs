@@ -62,13 +62,11 @@ def get_triggers_cumulative(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Raises the earliest start times by timetabling on a cumulative resource.
+    Raises the earliest starts by timetabling.
 
-    The compulsory part of a task is the interval ``[lst, est + p)`` it must occupy whatever its start; over
-    that interval it consumes ``h`` units. The sum of the compulsory parts is the resource profile. If the
-    profile ever exceeds the capacity the resource is overloaded. Otherwise a task may not overlap any instant
-    where the profile of the *other* tasks would leave less than its own height free, so its earliest start is
-    pushed past every such forbidden region.
+    The compulsory part of a task is ``[lst, est + p)``, where it uses ``h`` units whatever its start; their sum is the
+    profile. A profile above the capacity is an overload. Else a task cannot overlap an instant where the profile of the
+    other tasks leaves less than its height, so its earliest start moves past these instants.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -86,7 +84,7 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
     :return: False when the resource is overloaded (inconsistent), True otherwise
     :rtype: bool
     """
-    # collect the boundaries of the non-empty compulsory parts
+    # the bounds of the non-empty compulsory parts
     bounds = np.empty(2 * n, dtype=np.int64)
     bound_nb = 0
     for i in range(n):
@@ -96,9 +94,9 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
             bounds[bound_nb + 1] = ect
             bound_nb += 2
     if bound_nb == 0:
-        return True  # no compulsory part: nothing forces the profile, nothing to filter
+        return True  # no compulsory part: nothing to filter
     sorted_bounds = np.sort(bounds[:bound_nb])
-    # the distinct boundaries delimit the profile segments [seg_start, seg_end)
+    # the segments [seg_start, seg_end) of the profile
     seg_start = np.empty(bound_nb, dtype=np.int64)
     seg_end = np.empty(bound_nb, dtype=np.int64)
     seg_nb = 0
@@ -107,19 +105,19 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
             seg_start[seg_nb] = sorted_bounds[idx - 1]
             seg_end[seg_nb] = sorted_bounds[idx]
             seg_nb += 1
-    # the profile height of each segment (sum of the demands of the tasks whose compulsory part covers it)
+    # the height of each segment: the demands of the compulsory parts that cover it
     seg_height = np.zeros(seg_nb, dtype=np.int64)
     for s in range(seg_nb):
         a = seg_start[s]
         b = seg_end[s]
         total = 0
         for j in range(n):
-            if p[j] > 0 and h[j] > 0 and lst[j] <= a and est[j] + p[j] >= b:  # cp of j covers [a, b)
+            if p[j] > 0 and h[j] > 0 and lst[j] <= a and est[j] + p[j] >= b:  # the compulsory part of j covers [a, b)
                 total += h[j]
         if total > capacity:
             return False  # overload
         seg_height[s] = total
-    # push each task past the regions where it would not fit alongside the others' profile
+    # push each task past the segments where it does not fit
     for i in range(n):
         if h[i] == 0 or p[i] == 0:
             continue
@@ -129,10 +127,10 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
         for s in range(seg_nb):
             if seg_end[s] <= tau:
                 continue
-            if seg_start[s] >= tau + p[i]:  # the segment starts after the placement window, none left
+            if seg_start[s] >= tau + p[i]:  # the segment starts after the placement window
                 break
             height_without_i = seg_height[s]
-            if i_has_cp and lst[i] <= seg_start[s] and ect >= seg_end[s]:  # this segment includes i itself
+            if i_has_cp and lst[i] <= seg_start[s] and ect >= seg_end[s]:  # this segment includes i
                 height_without_i -= h[i]
             if height_without_i > capacity - h[i]:  # task i cannot overlap this segment
                 tau = seg_end[s]
@@ -143,19 +141,15 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
 @njit(cache=True)
 def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Filters both start bounds by energetic reasoning on a cumulative resource.
+    Filters the two start bounds by energetic reasoning.
 
-    Over an interval ``[t1, t2)`` a task must spend, whatever its start, a minimum energy
-    ``h * max(0, min(t2 - t1, p, ect - t1, t2 - lst))``. If the tasks' minimum energies exceed
-    ``capacity * (t2 - t1)`` the interval is overloaded. Otherwise, letting ``avail`` be the energy an interval
-    leaves for a task once the others' minima are placed, a task that would consume more than ``avail`` when
-    left-shifted (started at ``est``) cannot start that early -- its earliest start is raised to
-    ``t2 - avail // h`` -- and symmetrically its latest start is lowered to ``t1 + avail // h - p``.
+    Over ``[t1, t2)`` a task uses at least ``h * max(0, min(t2 - t1, p, ect - t1, t2 - lst))``. When the sum is above
+    ``capacity * (t2 - t1)``, the interval is overloaded. Else, with ``avail`` the energy left for a task, a task that
+    uses more than ``avail`` when started at ``est`` gets the earliest start ``t2 - avail // h``, and the latest start
+    ``t1 + avail // h - p`` on the other side.
 
-    Each deduction is sound for any interval, so a subset of intervals only weakens filtering, never soundness.
-    The intervals scanned are the pairs ``(t1, t2)``, ``t1 < t2``, with ``t1`` an earliest start, latest start
-    or earliest completion and ``t2`` an earliest completion, latest completion or latest start -- the standard
-    ``O(n^2)`` set (not the full energetic-reasoning interval set, so filtering is strong but not complete).
+    Each deduction is sound for any interval. The intervals are the standard ``O(n^2)`` set of pairs: strong, but not
+    complete.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -186,10 +180,9 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
     rights = np.sort(rights)
     new_est = est.copy()
     new_lst = lst.copy()
-    # A task i moves on an interval only when h[i] * (intersection - work_i) > the slack of the interval (the two tests
-    # below, with avail = slack + h[i] * work_i). The intersection is at most p[i] and work_i is at least 0, so no task
-    # moves on an interval whose slack is at least the largest h * p: the loop over the tasks is skipped there. On
-    # nside, where energetic reasoning takes half of the time and never prunes, most intervals are of this kind.
+    # A task moves on an interval only when h[i] * (intersection - work_i) > slack. The intersection is at most p[i], so
+    # no task moves on an interval whose slack is at least the largest h * p: skip the tasks there. On nside, energetic
+    # reasoning took half of the time and never pruned.
     max_hp = 0
     for i in range(n):
         if p[i] > 0 and h[i] > 0:
@@ -206,7 +199,7 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
                 continue
             length = t2 - t1
             cap_energy = capacity * length
-            # total minimum (mandatory) energy of all tasks over [t1, t2)
+            # the minimum energy of all the tasks over [t1, t2)
             energy = 0
             for j in range(n):
                 if p[j] > 0 and h[j] > 0:
@@ -221,7 +214,7 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
             if energy > cap_energy:
                 return False  # overload
             if cap_energy - energy >= max_hp:
-                continue  # no task can move on this interval
+                continue
             for i in range(n):
                 if h[i] == 0 or p[i] == 0:
                     continue
@@ -232,16 +225,16 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
                 right = t2 - lst[i]
                 work_i = min(work_i, right)
                 work_i = max(work_i, 0)
-                avail = cap_energy - (energy - h[i] * work_i)  # energy this interval leaves for task i
+                avail = cap_energy - (energy - h[i] * work_i)  # the energy that this interval leaves for task i
                 if avail < 0:
                     continue
                 slack = avail // h[i]
-                # raise the earliest start if task i, left-shifted, would not fit
+                # raise the earliest start when task i, shifted left, does not fit
                 left_intersection = min(est[i] + p[i], t2) - max(est[i], t1)
                 if left_intersection > 0 and h[i] * left_intersection > avail:
                     raised = t2 - slack
                     new_est[i] = max(new_est[i], raised)
-                # lower the latest start if task i, right-shifted, would not fit
+                # lower the latest start when task i, shifted right, does not fit
                 right_intersection = min(lst[i] + p[i], t2) - max(lst[i], t1)
                 if right_intersection > 0 and h[i] * right_intersection > avail:
                     lowered = t1 + slack - p[i]
@@ -255,13 +248,10 @@ def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int
 @njit(cache=True)
 def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
-    Runs timetabling and energetic reasoning on the start bounds until a full sweep changes nothing.
+    Runs timetabling and energetic reasoning on the start bounds until a sweep changes nothing.
 
-    Timetabling raises starts so that no task overlaps an instant already saturated by the other tasks'
-    compulsory parts (and lowers latest starts by mirroring time); energetic reasoning then, over a quadratic
-    set of intervals, compares each task's minimum mandatory energy against the capacity. Neither rule is
-    idempotent, so a single sweep is not a fixpoint either; the propagator is registered as non-idempotent and
-    the engine reschedules it after any sweep that changed a bound.
+    Neither rule is idempotent, so a sweep is not a fixpoint: the propagator is declared non-idempotent, and the engine
+    calls it again after a change.
 
     :param est: the earliest start times, raised in place
     :type est: NDArray
@@ -281,10 +271,9 @@ def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, c
     """
     mest = np.empty(n, dtype=np.int64)
     mlst = np.empty(n, dtype=np.int64)
-    # raise earliest start times
     if not _filter_est(est, lst, p, h, n, capacity):
         return False
-    # lower latest start times by mirroring time (a start s maps to -(s + p)) and reusing the filter
+    # lower the latest starts: mirror the time (s becomes -(s + p)) and use the same filter
     for i in range(n):
         mest[i] = -(lst[i] + p[i])
         mlst[i] = -(est[i] + p[i])
@@ -292,11 +281,10 @@ def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, c
         return False
     for i in range(n):
         lst[i] = -mest[i] - p[i]
-    # energetic reasoning: stronger interval-based filtering of both bounds
     if not _filter_energetic(est, lst, p, h, n, capacity):
         return False
     for i in range(n):
-        if est[i] > lst[i]:  # the start window has emptied
+        if est[i] > lst[i]:  # the start window is empty
             return False
     return True
 
@@ -305,9 +293,8 @@ def is_vacuous_cumulative(n: int, parameters: Sequence[int], domains: Sequence[t
     """
     Returns whether the parameters make the constraint vacuous, whatever the domains.
 
-    The resource usage at any instant is at most the sum of every demand, so a capacity that already covers
-    that sum can never be exceeded, whatever the starts. Tasks of zero duration never occupy any instant, so
-    a problem made only of those leaves the usage at 0 everywhere, which a non-negative capacity covers.
+    A capacity that covers the sum of all the demands can never be exceeded. Tasks of zero duration use no instant, so
+    they need only a non-negative capacity.
 
     :param n: the number of variables, one start per task
     :type n: int
@@ -328,14 +315,12 @@ def is_vacuous_cumulative(n: int, parameters: Sequence[int], domains: Sequence[t
 @njit(cache=True)
 def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the cumulative constraint: tasks with start times ``domains`` run for constant durations and
-    consume constant amounts of a resource of fixed capacity; at no instant may the total consumption of the
-    tasks in progress exceed the capacity.
+    Implements the cumulative constraint: tasks with start times ``domains``, constant durations and constant demands;
+    at no instant can the tasks in progress use more than the capacity.
 
-    Filtering combines timetabling and energetic reasoning (see :func:`_filter_starts`). Both rules are
-    incomplete, so the propagator may stay consistent on an infeasible instance -- that is sound.
+    Timetabling and energetic reasoning (see :func:`_filter_starts`) are incomplete, so the propagator can stay
+    consistent on an infeasible instance.
 
-    The parameters pack, in order, the ``n`` durations, then the ``n`` demands (heights), then the capacity:
     ``parameters = [p_0, ..., p_{n-1}, h_0, ..., h_{n-1}, capacity]``.
 
     :param domains: the domains of the start-time variables, one per task
@@ -362,7 +347,7 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
         p[i] = parameters[i]
         h[i] = parameters[n + i]
         if h[i] > capacity and p[i] > 0:
-            return PROP_INCONSISTENCY  # a single task already exceeds the capacity
+            return PROP_INCONSISTENCY  # one task is above the capacity
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
     ground_nb = 0
@@ -373,7 +358,7 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
             return PROP_INCONSISTENCY
         if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             ground_nb += 1
-    # When every start time is fixed and the profile fits, the constraint can no longer be violated.
+    # all the starts are fixed and the profile fits
     if ground_nb == n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
@@ -418,8 +403,8 @@ def is_vacuous_cumulative_var(n: int, parameters: Sequence[int], domains: Sequen
     """
     Returns whether the parameters make the variable-duration constraint vacuous, whatever the domains.
 
-    As for the constant-duration variant, a capacity covering the sum of every demand can never be exceeded.
-    The durations are variables here, so the zero-duration case is not a static property and is not tested.
+    A capacity that covers the sum of all the demands can never be exceeded. The durations are variables, so zero
+    durations are not tested.
 
     :param n: the number of variables, one start and one duration per task
     :type n: int
@@ -438,13 +423,11 @@ def is_vacuous_cumulative_var(n: int, parameters: Sequence[int], domains: Sequen
 @njit(cache=True)
 def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the cumulative constraint with variable durations and constant demands and capacity.
+    Implements the cumulative constraint with variable durations, constant demands and a constant capacity.
 
-    The first ``n`` domains are the start-time variables and the next ``n`` are the duration variables;
-    ``parameters = [h_0, ..., h_{n-1}, capacity]``. The compulsory-part and energetic reasoning use each task's
-    minimum duration, which is sound (a task is guaranteed to run at least that long), and only the start bounds
-    are filtered. When every start and every duration is fixed the minimum duration equals the real one, so a
-    ground assignment is checked exactly.
+    The first ``n`` domains are the starts, the next ``n`` the durations; ``parameters = [h_0, ..., h_{n-1},
+    capacity]``. The reasoning uses the minimum durations, which is sound, and filters only the starts. With all the
+    starts and durations fixed, the check is exact.
 
     :param domains: the domains of the start variables then the duration variables
     :type domains: NDArray
@@ -467,10 +450,10 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
     for i in range(n):
         est[i] = domains[i, DOMAIN_MIN]
         lst[i] = domains[i, DOMAIN_MAX]
-        p[i] = domains[n + i, DOMAIN_MIN]  # the minimum duration: a sound lower bound on the compulsory part
+        p[i] = domains[n + i, DOMAIN_MIN]  # the minimum duration: a lower bound of the compulsory part
         h[i] = parameters[i]
         if h[i] > capacity and p[i] > 0:
-            return PROP_INCONSISTENCY  # a single task already exceeds the capacity
+            return PROP_INCONSISTENCY  # one task is above the capacity
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
     for i in range(n):
@@ -482,7 +465,7 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
     for i in range(2 * n):
         if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
             ground_nb += 1
-    # entail only when every start and every duration is fixed (a free duration can still change the profile)
+    # entailed only when all the starts and durations are fixed: a free duration can change the profile
     if ground_nb == 2 * n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

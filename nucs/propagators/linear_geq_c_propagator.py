@@ -45,11 +45,10 @@ def get_complexity_linear_geq_c(n: int, parameters: NDArray) -> int:
 
 def get_state_linear_geq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
+    Returns the size of the state block: the change report cell.
 
-    The cell is untrailed, and could not be anything else: it describes the call that has just happened,
-    not the node, so there is nothing about it to restore. The engine pre-sets it to 1 and reads it back
-    once, between the call and the write-back it decides.
+    It is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
+    after.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -99,9 +98,8 @@ def compute_domains_linear_geq_c(domains: NDArray, parameters: NDArray, prop_sta
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min / domain_sum_max bracket the value of (sum a_i * x_i - a_n): domain_sum_min is
-    # its largest possible value, domain_sum_max its smallest. The constraint holds when this value
-    # can be >= 0, i.e. domain_sum_min >= 0; it is entailed once domain_sum_max >= 0.
+    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest. The constraint can hold
+    # when domain_sum_min >= 0; it is entailed when domain_sum_max >= 0.
     domain_sum_min = domain_sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
@@ -117,9 +115,8 @@ def compute_domains_linear_geq_c(domains: NDArray, parameters: NDArray, prop_sta
         return PROP_ENTAILMENT
     if domain_sum_min < 0:
         return PROP_INCONSISTENCY
-    # A single pass reaches the fixpoint: the bounds are derived from domain_sum_min, and
-    # tightening x_min (factor > 0) or x_max (factor < 0) never changes domain_sum_min, so a
-    # second pass would compute the same bounds. domain_sum_max is updated to detect entailment.
+    # One pass reaches the fixpoint: the bounds come from domain_sum_min, and the writes do not change it.
+    # domain_sum_max detects the entailment.
     changed = False
     for i in range(n):
         factor = factors[i]
@@ -144,7 +141,7 @@ def compute_domains_linear_geq_c(domains: NDArray, parameters: NDArray, prop_sta
     if domain_sum_max >= 0:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

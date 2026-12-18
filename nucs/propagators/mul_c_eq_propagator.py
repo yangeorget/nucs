@@ -74,15 +74,13 @@ def compute_domains_mul_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     x = domains[0]
     y = domains[1]
     c = int(parameters[0])
-    if c == 0:  # the constraint degenerates to y == 0
+    if c == 0:  # y == 0
         if y[DOMAIN_MIN] > 0 or y[DOMAIN_MAX] < 0:
             return PROP_INCONSISTENCY
         y[:] = 0
         return PROP_ENTAILMENT
-    # The fixpoint of x * c = y has a closed form, so the former has_changed loop is unnecessary:
-    # tighten x by dividing y's bounds by c (ceil for the lower bound via -((-v) // c), floor for
-    # the upper, with the bounds swapped when c < 0), then set y to the exact image c * x. Because
-    # x is now bound-consistent, c * x reproduces y's bounds and no second iteration can tighten.
+    # The fixpoint of x * c = y has a closed form: tighten x by y / c (ceil for the min, floor for the max, swapped when
+    # c < 0), then set y to c * x. No second pass can tighten.
     if c > 0:
         new_x_min = max(x[DOMAIN_MIN], -((-y[DOMAIN_MIN]) // c))
         new_x_max = min(x[DOMAIN_MAX], y[DOMAIN_MAX] // c)

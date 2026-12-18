@@ -19,16 +19,13 @@ from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_COUNT_EQ_C, ALG_G
 
 class SportsTournamentSchedulingProblem(Problem):
     """
-    The problem is to schedule a tournament of n teams over n−1 weeks,
-    with each week divided into n/2 periods,
-    and each period divided into two slots.
+    Schedules a tournament of n teams over n - 1 weeks, with n/2 periods per week and two slots per period: the first
+    team of a slot plays at home, the second away.
 
-    The first team in each slot plays at home, whilst the second plays the first team away.
-
-    A tournament must satisfy the following three constraints:
-    - every team plays once a week;
-    - every team plays at most twice in the same period over the tournament;
-    - every team plays every other team.
+    The constraints:
+    - each team plays once a week;
+    - each team plays at most twice in the same period;
+    - each team plays each other team.
 
     CSPLIB problem #26 - https://www.csplib.org/Problems/prob026/
     """
@@ -96,7 +93,7 @@ class SportsTournamentSchedulingProblem(Problem):
         self.team_var_nb = self.period_nb * self.week_nb * self.slot_nb
         super().__init__([(0, self.team_nb - 1)] * self.team_var_nb + [(0, self.match_nb - 1)] * self.match_nb)
         plays = self.plays()
-        self.add_propagator(ALG_ALLDIFFERENT, self.matches())  # matches are different
+        self.add_propagator(ALG_ALLDIFFERENT, self.matches())
         for w in range(self.week_nb):
             self.add_propagator(ALG_ALLDIFFERENT, self.teams_per_week(w))
         for p in range(self.period_nb):
@@ -109,12 +106,12 @@ class SportsTournamentSchedulingProblem(Problem):
                     plays,
                 )
         if symmetry_breaking:
-            # the first week is set
+            # the first week is fixed
             k = 0
             for p in range(self.period_nb):
                 for s in range(self.slot_nb):
                     self.domains[self.team_var_index(p, 0, s)] = (k, k)
                     k += 1
-            # the match `0 versus (t+1)` appears at week t (much slower)
+            # the match `0 versus (t+1)` at week t (much slower)
             for w in range(self.week_nb):
                 self.add_propagator(ALG_COUNT_EQ_C, self.matches_per_week(w), [self.match_ordinal(0, w + 1), 1])

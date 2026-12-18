@@ -27,8 +27,7 @@ class TestDiffn(PropagatorTest):
         [
             # two 2x2 squares with plenty of room: no pruning (x0,x1,y0,y1)
             ([(0, 9), (0, 9), (0, 9), (0, 9)], [2, 2, 2, 2], PROP_CONSISTENCY, [[0, 9], [0, 9], [0, 9], [0, 9]]),
-            # rectangle 0 fixed at origin (2x2); rectangle 1 (2x2) forced to overlap in y around [0,1] -> must
-            # be to the right: x1 >= 2
+            # rectangle 0 is fixed at the origin (2x2); rectangle 1 (2x2) overlaps it in y, so x1 >= 2
             ([(0, 0), (0, 5), (0, 0), (0, 1)], [2, 2, 2, 2], PROP_CONSISTENCY, [[0, 0], [2, 5], [0, 0], [0, 1]]),
             # both squares pinned to the same cell -> overlap -> inconsistency
             ([(0, 0), (0, 0), (0, 0), (0, 0)], [2, 2, 2, 2], PROP_INCONSISTENCY, None),
@@ -46,8 +45,8 @@ class TestDiffn(PropagatorTest):
         self.assert_compute_domains(compute_domains_diffn, domains, parameters, consistency_result, expected_domains)
 
     def test_soundness_against_brute_force(self) -> None:
-        # for many small random instances the propagator must be sound: never remove a coordinate value that
-        # belongs to a feasible non-overlapping placement, and never claim inconsistency when one exists.
+        # random small instances: the propagator never removes a value of a feasible placement, and never fails when one
+        # exists
         rng = random.Random(20260618)
         for _ in range(4000):
             n = rng.randint(2, 3)

@@ -48,22 +48,22 @@ class QuasigroupProblem(LatinSquareRCProblem):
             for j in range(n):
                 if not idempotent or j != i:
                     if kind == 3:  # (a∗b)∗(b*a)=a
-                        # color[color[i, j], color[j, i]] = i
-                        # column[color[i, j], i] = color[j, i] which avoids the creation of additional variables
+                        # color[color[i, j], color[j, i]] = i becomes column[color[i, j], i] = color[j, i], with no new
+                        # variable
                         self.add_propagator(
                             ALG_ELEMENT_L_EQ_ALLDIFFERENT,
                             [*self.column(i, M_COLUMN), self.cell(i, j), self.cell(j, i)],
                         )
                     elif kind == 4:  # (b∗a)∗(a*b) = a
-                        # color[color[j, i], color[i, j]] = i
-                        # column[color[j, i], i] = color[i, j] which avoids the creation of additional variables
+                        # color[color[j, i], color[i, j]] = i becomes column[color[j, i], i] = color[i, j], with no new
+                        # variable
                         self.add_propagator(
                             ALG_ELEMENT_L_EQ_ALLDIFFERENT,
                             [*self.column(i, M_COLUMN), self.cell(j, i), self.cell(i, j)],
                         )
                     elif kind == 5:  # ((b∗a)∗b)∗b = a
-                        # color[color[color[j, i], j], j] = i
-                        # row[i, j] = color[color[j, i], j] which avoids the creation of additional variables
+                        # color[color[color[j, i], j], j] = i becomes row[i, j] = color[color[j, i], j], with no new
+                        # variable
                         self.add_propagator(
                             ALG_ELEMENT_L_EQ_ALLDIFFERENT,
                             [*self.column(j), self.cell(j, i), self.cell(i, j, M_ROW)],

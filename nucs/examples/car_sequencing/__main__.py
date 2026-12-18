@@ -16,8 +16,7 @@ from nucs.examples.car_sequencing.car_sequencing_problem import CarSequencingPro
 from nucs.examples.default_argument_parser import DefaultArgumentParser, run_solver, solver_kwargs_from_args
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.car_sequencing
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.car_sequencing
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("--dataset", default="datasets/examples/car_sequencing/ecai88.json")

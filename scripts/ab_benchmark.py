@@ -14,41 +14,31 @@
 Compares the speed of two commits of NuCS with the protocol of design/benchmarking.md.
 
 Usage:
-    python scripts/ab_benchmark.py main --only magic_sequence_200
-    python scripts/ab_benchmark.py main HEAD --only count_eq_shifts --only gcc_roster --runs 8 --json logs/ab.json
-    python scripts/ab_benchmark.py main --only gcc_roster --lcg
+python scripts/ab_benchmark.py main --only magic_sequence_200
+python scripts/ab_benchmark.py main HEAD --only count_eq_shifts --only gcc_roster --runs 8 --json logs/ab.json
+python scripts/ab_benchmark.py main --only gcc_roster --lcg
 
-A model is a key of scripts/benchmark.py (a Python example) or the stem of a model in datasets/fzn (a FlatZinc
-model). The script does these steps of the protocol:
+A model is a key of scripts/benchmark.py (a Python example) or the stem of a model in datasets/fzn. The script:
 
-- It measures two commits, never the working tree: it tells you when HEAD has changes that are not committed.
-- It puts each commit in its own git worktree, runs it with PYTHONPATH set to that worktree, and stops when
-  nucs.__file__ is not in the worktree.
-- It gives each commit a new Numba cache, and makes one run of each model that it discards. Thus no stale constant
-  comes from the cache, and the wall times include no compilation.
-- In each run, the runner solves the model two times in the same process (--warm-up), and only the second solve is
-  timed. The first solve of a process loads the search loop from the Numba cache, also when the cache is warm, and a
-  jitted function that only an event calls (a restart, the reduction of the learned clauses) loads when the search
-  first reaches it. The search is deterministic, so the second solve calls only loaded functions. The runner counts
-  the events of the JIT during the timed solve (scripts/jit_activity.py), and the script stops when a timed solve
-  had one.
-- It always runs a control model (--control, queens_12 if you give none), in the same command as the subjects.
-- It changes the order of the two commits at each run, and gives the ratio for each order.
-- It gives each run an environment variable of random length, and gives the median of the runs.
-- It compares all the counters of the two commits, and for a FlatZinc model, the calls of each propagator.
+- measures two commits, never the working tree, and tells you when HEAD has uncommitted changes;
+- runs each commit in its own git worktree with PYTHONPATH on it, and stops when nucs.__file__ is elsewhere;
+- gives each commit a new Numba cache and discards a first run of each model, so no stale constant and no
+  compilation enters the times;
+- solves each model twice per run (--warm-up) and times only the second solve, and stops when the timed solve
+  had a JIT event (scripts/jit_activity.py);
+- always runs a control model (--control, by default queens_12) in the same command;
+- changes the order of the two commits at each run, and gives the ratio of each order;
+- gives each run an environment variable of random length, and gives the median of the runs;
+- compares all the counters, and for a FlatZinc model, the calls of each propagator.
 
-The runners are the scripts/benchmark.py and scripts/fzn_benchmark.py of the current checkout, for the two
-commits. Thus the two commits solve the same models with the same settings. A runner uses the API of NuCS, and the
-FlatZinc runner also uses its internals: when a commit does not have them, give --own-runners, and each commit uses
-its own runners. Then check that the two runners make the same model. The two commits always solve the .mzn files
-of the current checkout, and the first commit that runs a model flattens it one time, so a change to
-nucs/fzn/share is not measured. When the builtins of the two commits read a FlatZinc name in different ways, the two
-commits solve different models: across 44ab1ba9, fzn_count_leq and fzn_count_geq change meaning, so do not compare
+Both commits use the runners of the current checkout, so they solve the same models with the same settings. When
+a commit lacks the API or the internals that the runners use, give --own-runners, and check that the two runners
+make the same model. Both commits solve the .mzn files of the current checkout, flattened once, so a change to
+nucs/fzn/share is not measured. Across 44ab1ba9, fzn_count_leq and fzn_count_geq change meaning: do not compare
 count_shifts, or a model with at_most, at_least, or count(...) <= k or >= k.
 
-With --lcg, an LcgSolver solves the FlatZinc models (fzn_benchmark.py --lcg), so a change to an explain function or
-to the learned clauses is measured. The Python models, the default control included, run as without it: they still
-show the drift of the run order. A commit before LcgSolver cannot run with --lcg.
+With --lcg, an LcgSolver solves the FlatZinc models, so a change to an explain function or to the learned clauses
+is measured; the Python models, the control included, run as before. A commit before LcgSolver cannot use --lcg.
 """
 
 import argparse
@@ -266,8 +256,7 @@ def check_import(side: Side) -> str:
     :rtype: str
     """
     completed = subprocess.run(
-        # -P: with -c, Python puts the current directory first on sys.path, and the check would pass whatever
-        # PYTHONPATH is; the runners are scripts, so their first entry is scripts/, which has no nucs
+        # -P: with -c, Python puts the current directory first on sys.path, and the check would always pass
         [sys.executable, "-P", "-c", "import nucs; print(nucs.__file__)"],
         cwd=side.worktree,
         env=side.environment(0),

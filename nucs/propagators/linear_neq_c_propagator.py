@@ -92,8 +92,8 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
     factors = parameters[:-1]
     c = parameters[-1]
     n = len(factors)
-    # sum_min / sum_max bracket the value of the linear expression. unbound is the single unbound
-    # variable with a non-zero factor (only meaningful when unbound_count == 1).
+    # sum_min and sum_max bound the expression; unbound is the only unbound variable with a factor (when unbound_count
+    # == 1)
     sum_min = sum_max = 0
     unbound_count = 0
     unbound = -1
@@ -112,17 +112,16 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
         if x_min < x_max:
             unbound_count += 1
             unbound = i
-    # If c is outside the reachable range the disequality can never be violated.
+    # c is outside the range: the constraint always holds
     if c < sum_min or c > sum_max:
         return PROP_ENTAILMENT
     if unbound_count == 0:
-        # The expression is a fixed value sitting inside [sum_min, sum_max] == {c}.
+        # the expression is fixed to c
         return PROP_INCONSISTENCY
     if unbound_count > 1:
-        prop_state[0] = 0  # this path writes no domain, ever
+        prop_state[0] = 0  # this path never writes
         return PROP_CONSISTENCY
-    # Exactly one unbound variable: the rest contribute a fixed amount, so the forbidden value of the
-    # unbound variable is v = (c - rest) / factor, removable only when it lands on one of its bounds.
+    # one unbound variable: its forbidden value is (c - rest) / factor, which can go only when it is on a bound
     factor = factors[unbound]
     rest = c
     for i in range(n):
@@ -136,6 +135,6 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
     elif domains[unbound, DOMAIN_MAX] == v:
         domains[unbound, DOMAIN_MAX] = v - 1
     else:
-        prop_state[0] = 0  # this path writes no domain, ever
+        prop_state[0] = 0  # this path never writes
         return PROP_CONSISTENCY
     return PROP_ENTAILMENT

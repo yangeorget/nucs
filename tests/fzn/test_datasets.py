@@ -13,10 +13,9 @@
 """
 Keeps the targets of the models in ``datasets/fzn`` true.
 
-Each model declares, as ``% nucs-target: NAME``, the propagator that it exists to measure. Nothing else reads this
-line, so it can become false with no error: since 6f1bd933, ``value_precede_chain`` posts one
-``VALUE_PRECEDE_CHAIN``, and ``value_precede_colouring`` kept the target ``VALUE_PRECEDE``, which it no longer posts.
-The benchmark then showed 0 calls on its target, and nothing failed.
+Each model declares the propagator that it measures (``% nucs-target: NAME``). Nothing else reads this line, so it can
+become false silently: ``value_precede_colouring`` kept the target ``VALUE_PRECEDE`` after it stopped posting it, and
+the benchmark showed 0 calls.
 """
 
 import os
@@ -67,8 +66,8 @@ class TestDatasets:
     @pytest.mark.skipif(MINIZINC is None, reason="needs an installed minizinc")
     @pytest.mark.parametrize("mzn", MODELS, ids=[mzn.stem for mzn in MODELS])
     def test_model_posts_its_target(self, mzn: Path, tmp_path: Path) -> None:
-        # the library of this checkout (MZN_SOLVER_PATH: the CI does not register NuCS), and not the cached .fzn
-        # beside the model, which can come from an older library; a posted propagator always runs at the root
+        # the library of this checkout (the CI does not register NuCS), not the cached .fzn, which can come from an
+        # older library
         assert MINIZINC is not None
         fzn = tmp_path / f"{mzn.stem}.fzn"
         subprocess.run(

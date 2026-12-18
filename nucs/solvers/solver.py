@@ -22,7 +22,7 @@ from nucs.problems.problem import Problem
 
 logger = logging.getLogger(__name__)
 
-# Optimizer modes, the mode argument of the optimization methods below.
+# The values of the mode argument of the optimization methods.
 OPTIM_RESET = "RESET"
 OPTIM_PRUNE = "PRUNE"
 OPTIM_MODES = [OPTIM_RESET, OPTIM_PRUNE]
@@ -94,12 +94,10 @@ class Solver(ABC):
     @abstractmethod
     def optimize(self, variable: int, bound: int, mode: str, timeout: float | None = None) -> Iterator[NDArray]:
         """
-        Iterates over the successively improving solutions found while optimizing a given variable.
+        Iterates over the better and better solutions of an optimization; the last one is the optimum.
 
-        Each yielded solution improves on the previous one; the last yielded solution is the optimum.
-        Nothing is yielded when the problem is unsatisfiable. Under a timeout the last yielded solution
-        is the best one found within the budget, which is not necessarily optimal: check :attr:`interrupted`, which
-        a timeout and interrupt() both set.
+        Nothing is yielded when the problem is unsatisfiable. Under a timeout, the last solution is the best one within
+        the budget, not always the optimum: check :attr:`interrupted`.
 
         :param variable: the variable
         :type variable: int
@@ -118,8 +116,8 @@ class Solver(ABC):
     @abstractmethod
     def interrupt(self) -> None:
         """
-        Stops the search at its next node, as if its budget had run out: the iteration ends and
-        :attr:`interrupted` is set. The interruption is final, every later search stops at once too.
+        Stops the search at its next node, as if its budget ran out: the iteration ends and :attr:`interrupted` is set.
+        All the later searches also stop.
         """
         ...
 
@@ -154,10 +152,9 @@ class Solver(ABC):
         self, variable: int, bound: int, mode: str = OPTIM_RESET, timeout: float | None = None
     ) -> NDArray | None:
         """
-        Finds, if it exists, the solution to the problem that optimizes a given variable.
+        Finds, if it exists, the solution that optimizes a given variable.
 
-        Under a timeout the returned solution is the best one found within the budget, which is not
-        necessarily optimal: check :attr:`interrupted`, which a timeout and interrupt() both set.
+        Under a timeout, it is the best one within the budget, not always the optimum: check :attr:`interrupted`.
 
         :param variable: the variable
         :type variable: int

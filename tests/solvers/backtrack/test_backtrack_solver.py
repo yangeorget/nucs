@@ -62,10 +62,10 @@ from nucs.statistics import (
 
 class TestBacktrackSolver:
     def test_solve_all_algorithm_statistics_partition_the_global_counters(self) -> None:
-        """The per-algorithm counters are a breakdown of the global ones, so they must sum to them.
+        """
+        The counters of the algorithms sum to the global counters.
 
-        This is what makes them usable for a throughput investigation: a no-change share attributed to one
-        algorithm is a share of the whole, not of some separately-counted subset.
+        So a no-change share of an algorithm is a share of the whole.
         """
         problem = Problem([(0, 5)] * 4)
         problem.add_propagator(ALG_ALLDIFFERENT, range(4))
@@ -95,8 +95,7 @@ class TestBacktrackSolver:
 
     def test_solve_stops_at_the_timeout(self) -> None:
         """A timeout cuts the enumeration short and says so, instead of silently looking exhausted."""
-        # loads the compiled search, on a problem of its own since a search narrows its problem's domains:
-        # the budget also bounds the first call of the compiled search, which would otherwise be spent loading
+        # load the compiled search first, on another problem: the budget also bounds the first call
         next(BacktrackSolver(Problem([(0, 299), (0, 299)])).solve())  # warm-up
         problem = Problem([(0, 299), (0, 299)])
         solver = BacktrackSolver(problem)
@@ -106,8 +105,8 @@ class TestBacktrackSolver:
 
     def test_interrupt_stops_the_compiled_search(self) -> None:
         """An interrupt from another thread stops a search that finds no solution to return to Python at."""
-        # 13 pigeons in 12 holes: the search never comes back with a solution, so only the compiled loop
-        # itself can notice the interruption
+        # 13 pigeons in 12 holes: the search never returns a solution, so only the compiled loop can see the
+        # interruption
         problem = Problem([(0, 11)] * 13)
         for i in range(13):
             for j in range(i + 1, 13):
@@ -131,8 +130,8 @@ class TestBacktrackSolver:
     @pytest.mark.parametrize("mode", [None, OPTIM_RESET, OPTIM_PRUNE])
     def test_a_slow_consumer_does_not_make_a_finished_search_look_interrupted(self, mode: str | None) -> None:
         """A consumer that keeps the last solution past the budget does not make an exhausted search interrupted."""
-        # one solution: after it, the enumeration is exhausted and the optimum is proven, both by one advance --
-        # a check of the clock before that advance would report the budget as spent and the result as incomplete
+        # one solution: one advance exhausts the enumeration and proves the optimum; a clock check before it would
+        # report an incomplete result
         next(BacktrackSolver(Problem([(0, 1)])).solve())  # warm-up: the budget must not be spent compiling
         solver = BacktrackSolver(Problem([(0, 0)]))
         solutions = solver.solve(timeout=0.05) if mode is None else solver.optimize(0, DOMAIN_MIN, mode, timeout=0.05)
@@ -203,11 +202,10 @@ class TestBacktrackSolver:
         assert statistics[STATS_LBL_SOLVER_CHOICE_DEPTH] == 2
 
     def test_run_search_loop(self) -> None:
-        """The state a solution leaves behind, and what backtracking restores of it.
+        """
+        The state that a solution leaves, and what backtracking restores.
 
-        This used to assert the opposite property: that every choice point kept its own snapshot and that
-        backtracking left them all untouched, because the pointer decrement was the whole of the restore.
-        There is one set of domains now, and backtracking restores it by replaying the undo log.
+        There is one set of domains, and backtracking replays the undo log.
         """
         problem = Problem([(0, 1), (0, 1)])
         solver = BacktrackSolver(problem)
@@ -234,10 +232,9 @@ class TestBacktrackSolver:
         assert solver.domains[1].tolist() == [1, 1]
 
     def test_find_all_the_undo_trail_holds_only_what_the_live_branch_changed(self) -> None:
-        """The undo trail is bounded by the changes on the path, not by domain_nb per node.
-
-        That is the whole claim of trailing over copying, and it is checkable: a live undo trail of a few
-        dozen entries where the copying representation would have written 30 int32 per node.
+        """
+        The undo trail is bounded by the changes on the path, not by domain_nb per node: a few dozen entries where
+        copying would write 30 int32 per node.
         """
         problem = Problem([(0, 9)] * 3)
         solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_SPLIT_LOW)])
@@ -246,19 +243,17 @@ class TestBacktrackSolver:
         assert solutions[0].tolist() == [0, 0, 0]
         assert solutions[-1].tolist() == [9, 9, 9]
         assert solver.choicepoint_top[0] == 0  # exhausted, back at the root
-        # the root's own refutations are never undone -- nothing pops past choice point 0 -- but everything
-        # deeper is, so what is left is a handful of entries rather than one snapshot per choice point
+        # the refutations of the root are never undone, but all deeper entries are: only a few entries are left
         assert solver.utrail_top[0] < 4 * len(solver.utrail_indices)
         assert len(solver.utrail_log) == 1 << 16  # it never had to grow
 
     @pytest.mark.parametrize("offset", [-6, -5, 0, 1])
     def test_find_all_the_undo_trail_grows_rather_than_overruns(self, offset: int) -> None:
-        """An undo trail too small for the search is grown, not overrun -- and the search is not restarted.
+        """
+        An undo trail too small for the search grows, and the search does not restart.
 
-        Parameterized over sizes below and just above the headroom the solver reserves, so that a
-        headroom too small for one step of the search shows up as a wrong answer rather than as luck.
-        The sizes are taken from the headroom rather than written out, so that they stay on that
-        boundary when what the headroom is derived from changes.
+        The sizes are just below and above the reserved headroom, computed from it, so that a too-small headroom gives a
+        wrong answer.
         """
 
         def build() -> Problem:
@@ -277,13 +272,12 @@ class TestBacktrackSolver:
         assert len(solver.utrail_log) > utrail_sz  # it did have to grow
 
     def test_what_the_utrail_headroom_is_derived_from(self) -> None:
-        """The headroom reserves len(state) + STEP_TIGHTENING_NB x TIGHTENING_UTRAIL_ENTRY_NB entries.
+        """
+        The headroom reserves len(state) + STEP_TIGHTENING_NB x TIGHTENING_UTRAIL_ENTRY_NB entries.
 
-        The first term is the write barrier's doing and is checked by the search itself; these two are
-        properties of tighten_at and backtrack, which nothing else would catch going stale. A tightening
-        that gains a fourth trailed cell, or a backtrack that gains a third tightening, has to raise the
-        constant it no longer fits in -- silently overrunning the undo trail is what the reserve exists to
-        prevent, and with boundscheck off it does not raise.
+        The search checks the first term; the second depends on tighten_at and backtrack. A tightening with a fourth
+        trailed cell, or a backtrack with a third tightening, must raise the constant: with boundscheck off, an overrun
+        does not raise.
         """
         solver = BacktrackSolver(Problem([(0, 9), (0, 9)]))
         mark = int(solver.utrail_top[0])
@@ -291,9 +285,8 @@ class TestBacktrackSolver:
         _, utrail_sz = tighten_at(solver.state, solver.utrail_log, solver.utrail_indices, mark, mark, 0, 5, 5)
         assert utrail_sz - mark == TIGHTENING_UTRAIL_ENTRY_NB
 
-        # a step that ends in a backtrack applies two tightenings -- the choice point's alternative, then
-        # the objective bound -- at a mark the undo trail holds nothing for, so each trails every cell it
-        # writes. Both ground their variable here, which is the most either can write.
+        # a step that ends in a backtrack applies two tightenings at a new mark (the alternative, then the objective
+        # bound), so each trails all its writes. Here both ground their variable, the most that they can write.
         solver = BacktrackSolver(Problem([(0, 9), (0, 9)]))
         mark = int(solver.utrail_top[0])
         branch(
@@ -312,8 +305,8 @@ class TestBacktrackSolver:
         solver.bb[BB_VALUE] = 1
         assert solver._backtrack()
         assert solver.domains.tolist() == [[0, 0], [0, 0]]  # both refuted down to their min
-        # the reserve is an upper bound, not a tight one: a tightening moving one bound writes less than
-        # one moving two, and the unbound count is shared -- the second grounding finds it already trailed
+        # the reserve is an upper bound: a tightening of one bound writes less, and the unbound count is trailed only
+        # once
         assert int(solver.utrail_top[0]) - mark <= STEP_TIGHTENING_NB * TIGHTENING_UTRAIL_ENTRY_NB
 
     def test_find_all_the_level_stack_grows_rather_than_overruns(self) -> None:
@@ -373,8 +366,8 @@ class TestBacktrackSolver:
         assert all(x != y for x, y in (s.tolist() for s in solutions))
 
     def test_solve_sequential_search_second_group_only_after_first_bound(self) -> None:
-        # the second search must stay dormant until every decision variable of the first search is bound:
-        # variable 2 (searched first) is fixed to its max before variables 0 and 1 are touched
+        # the second search waits until all the variables of the first search are bound: variable 2 is fixed to its max
+        # before variables 0 and 1
         problem = Problem([(0, 9), (0, 9), (0, 9)])
         solver = BacktrackSolver(
             problem,
@@ -389,10 +382,9 @@ class TestBacktrackSolver:
     @staticmethod
     def _unsatisfiable_core(easy_nb: int) -> Problem:
         """
-        Easy binary variables under windows x_i + x_{i+1} + x_{i+2} <= 2, which stay live and never fail, then 4
-        variables in [0, 2] which are pairwise different: an unsatisfiable core which bound consistency cannot
-        refute before the search reaches it. Initially the easy variables have the smaller ratio of domain size to
-        degree (2/3 against 3/3), so only the failures can send dom/wdeg to the core.
+        Easy binary variables with windows x_i + x_{i+1} + x_{i+2} <= 2, which never fail, then 4 variables in [0, 2],
+        all different: an unsatisfiable core that bound consistency cannot refute early. The easy variables have the
+        smaller ratio at first (2/3 against 3/3), so only the failures send dom/wdeg to the core.
         """
         problem = Problem([(0, 1)] * easy_nb + [(0, 2)] * 4)
         for i in range(easy_nb - 2):
@@ -432,9 +424,8 @@ class TestBacktrackSolver:
         assert solver.statistics[STATS_IDX_SOLVER_CHOICE_NB] == choice_nb
 
     def test_find_best_reset_keeps_the_propagator_weights(self) -> None:
-        # OPTIM_RESET restarts from the root at each improving solution: the weights must survive it, or each
-        # descent would forget what the previous ones learned. Maximize the number of ones, no three in a row: at
-        # this size the search fails once before its last restart, then 3 times after it.
+        # OPTIM_RESET restarts from the root at each better solution: the weights must stay. Maximize the ones, no three
+        # in a row: the search fails once before its last restart, then 3 times.
         problem = Problem([(0, 1)] * 8 + [(0, 8)])
         for i in range(6):
             problem.add_propagator(ALG_SUM_LEQ_C, [i, i + 1, i + 2], [2])
@@ -450,9 +441,9 @@ class TestBacktrackSolver:
         assert failures.sum() == solver.statistics[STATS_IDX_PROPAGATOR_INCONSISTENCY_NB] == 4
 
     def test_find_all_after_find_best_starts_from_the_initial_domains(self) -> None:
-        # OPTIM_RESET tightens the objective at the root, which backtrack never undoes: without a reset at the start
-        # of each search, the enumeration would run under the stale bound x2 >= 5 and find nothing. The bound has to
-        # fit the root for the trap to show -- a bound that wipes the root out writes nothing
+        # OPTIM_RESET tightens the objective at the root, which backtrack never undoes: without a reset at the start of
+        # each search, the enumeration runs under x2 >= 5 and finds nothing. The bound must fit the root: a bound that
+        # empties the root writes nothing.
         problem = Problem([(0, 2), (0, 2), (0, 6)])
         problem.add_propagator(ALG_SUM_EQ, [0, 1, 2])
         solver = BacktrackSolver(problem)
@@ -480,8 +471,8 @@ class TestBacktrackSolver:
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_optimize_with_restarts_improves_at_each_solution(self, mode: str) -> None:
-        # a restart re-applies the best solution so far at the root: without it, the descent after a restart finds
-        # worse solutions again (0, 1, 2, 0, 1, 2, 0, ...). Maximize the number of ones, no three in a row.
+        # a restart applies the best solution so far at the root: without it, the descents find worse solutions again.
+        # Maximize the ones, no three in a row.
         problem = Problem([(0, 1)] * 10 + [(0, 10)])
         for i in range(8):
             problem.add_propagator(ALG_SUM_LEQ_C, [i, i + 1, i + 2], [2])
@@ -496,8 +487,8 @@ class TestBacktrackSolver:
         "last_conflict,choice_nb",
         [
             (False, 1340),
-            # after the core fails on x, the search refutes the easy variables above it one by one, and tries x
-            # first after each of them: the core fails at once and the easy variables are not explored again
+            # after the core fails on x, the search refutes the easy variables one by one and tries x first after each:
+            # the core fails at once
             (True, 234),
         ],
     )
@@ -509,10 +500,9 @@ class TestBacktrackSolver:
         assert solver.statistics[STATS_IDX_SOLVER_CHOICE_NB] == choice_nb
 
     def test_solve_last_conflict_keeps_the_order_of_the_searches(self) -> None:
-        # a in [0, 3] is searched first, x, y, z <= a are pairwise different and searched second. With a = 1, a
-        # decision on x fails; its refutation leaves a unbound in [2, 3], so the first search still owns the next
-        # decision: x must wait, and then take the value heuristic of its own search. Taking x at once gives
-        # [2, 0, 2, 1].
+        # a in [0, 3] first; x, y, z <= a, all different, second. With a = 1, a decision on x fails; its refutation
+        # leaves a in [2, 3], so the first search still owns the next decision, and x then takes the value heuristic of
+        # its own search (else [2, 0, 2, 1]).
         problem = Problem([(0, 3), (0, 2), (0, 2), (0, 2)])
         for variable in (1, 2, 3):
             problem.add_propagator(ALG_LEQ_C, [variable, 0], [0])
@@ -535,9 +525,8 @@ class TestBacktrackSolver:
         )
 
     def test_find_all_split_grounding_wakes_ground_triggered_propagator(self) -> None:
-        # A split heuristic that grounds a variable in its current branch must report a ground event,
-        # otherwise a propagator woken only on ground events (here linear_neq_c) never fires and an
-        # inconsistent solution slips through. Regression for indomain_reverse_split + anti_first_fail.
+        # a split that grounds a variable must report a ground event, else linear_neq_c (woken only on ground) never
+        # fires and a wrong solution passes (indomain_reverse_split + anti_first_fail)
         for dom_heuristic in (DOM_HEURISTIC_SPLIT_HIGH, DOM_HEURISTIC_SPLIT_LOW):
             problem = Problem([(1, 5), (4, 5)])
             problem.add_propagator(ALG_LINEAR_NEQ_C, [0, 1], [1, -1, 0])  # x != y
@@ -606,16 +595,12 @@ class TestBacktrackSolver:
     def test_optimize_prune_and_reset_yield_the_same_optimization_sequence(
         self, dom_heuristic: int, bound: int
     ) -> None:
-        """OPTIM_PRUNE resumes the search where it was instead of restarting, but the improving solutions
-        it reports must be the ones OPTIM_RESET reports -- pruning is an optimization, not a semantics.
+        """
+        OPTIM_PRUNE resumes the search, but must report the same better solutions as OPTIM_RESET.
 
-        Regression test for a hang: OPTIM_PRUNE used to rewrite the tightened bound into every stored
-        choice point and drop one per wipe-out, which assumes the wiped ones are the deepest.
-        A three-way split (DOM_HEURISTIC_MID_VALUE, a DECISION_EQ) makes two choice points siblings
-        holding disjoint objective ranges, so minimizing wiped the shallower one and the count-based drop
-        discarded the survivor. The resulting choice point had an empty domain that no variable heuristic could
-        claim and no propagator noticed, and run_search_loop span forever on an empty queue.
-        Only maximization was covered before, which wipes the deeper choice point first and so never hit it.
+        Regression test for a hang: OPTIM_PRUNE dropped one choice point per wipe-out, which assumes the deepest ones go
+        first. A ternary split (DOM_HEURISTIC_MID_VALUE) makes sibling choice points with disjoint objective ranges, so
+        a minimization dropped the survivor, and the search spun on an empty queue. Only maximization was tested before.
         """
         expected = [
             solution.tolist()

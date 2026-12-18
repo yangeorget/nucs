@@ -55,8 +55,8 @@ class TestLiterals:
         assert lit_is_unassigned(state, var_side, value) == (not is_true and not is_false)
 
     def test_soundness_against_brute_force(self) -> None:
-        # every box [lo, hi] in [-3, 3] and every literal with a value in [-5, 5]: true must mean that all the values
-        # of the box satisfy the literal, false that none does; the values outside the box test the root bounds
+        # each box in [-3, 3] and each literal in [-5, 5]: true means that all the box satisfies the literal, false that
+        # none of it does
         state = np.array([0, 9, 0, 0], dtype=np.int32)
         for lo, hi in itertools.combinations_with_replacement(range(-3, 4), 2):
             state[2], state[3] = lo, hi

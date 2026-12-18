@@ -54,19 +54,16 @@ def get_triggers_neq_imp(n: int, variable: int, parameters: NDArray) -> int:
     :return: an event mask
     :rtype: int
     """
-    # b (variable 0) only needs to wake when it becomes true (b_min rises to 1): b becoming false makes the
-    # implication vacuous, so there is nothing to deduce. x and y still need both bounds.
+    # b wakes only when it becomes true: a false b makes the implication true
     return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)
 def compute_domains_neq_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements the half-reified (implied) constraint :math:`b \\rightarrow x \\neq y`.
+    Implements the half reification :math:`b \\rightarrow x \\neq y`.
 
-    Unlike the fully-reified :math:`b \\Leftrightarrow x \\neq y`, this only enforces the disequality when b is
-    true and the contrapositive (b becomes false when x = y is forced); it never forces b true on entailment nor
-    equates x and y when b is false, so it wakes and filters strictly less.
+    It enforces x != y when b is true, and b false when x = y is forced; it never forces b true or makes x and y equal.
 
     :param domains: the domains of the variables, b is the first domain, x the second, y the third
     :type domains: NDArray
@@ -81,12 +78,12 @@ def compute_domains_neq_imp(domains: NDArray, parameters: NDArray, prop_state: N
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    if b[DOMAIN_MAX] == 0:  # b is false: the implication is vacuously satisfied
+    if b[DOMAIN_MAX] == 0:  # b is false: the implication is true
         return PROP_ENTAILMENT
-    if b[DOMAIN_MIN] == 1:  # b is true: enforce x != y (only prunes when one side is fixed)
+    if b[DOMAIN_MIN] == 1:  # b is true: x != y (prunes only when one side is fixed)
         if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
             if y[DOMAIN_MIN] == x[DOMAIN_MIN]:
-                if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: stepping a bound past an int32 limit overflows
+                if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: a step past an int32 limit overflows
                     return PROP_INCONSISTENCY
                 y[DOMAIN_MIN] += 1
             elif y[DOMAIN_MAX] == x[DOMAIN_MAX]:
@@ -100,13 +97,11 @@ def compute_domains_neq_imp(domains: NDArray, parameters: NDArray, prop_state: N
             return PROP_ENTAILMENT
         return PROP_CONSISTENCY
     # b is free: only the contrapositive can fire
-    if (
-        x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]
-    ):  # x != y is entailed -> the implication holds for any b
+    if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:  # x != y is entailed: the implication holds
         return PROP_ENTAILMENT
     if (
         x[DOMAIN_MIN] == x[DOMAIN_MAX] and y[DOMAIN_MIN] == y[DOMAIN_MAX] and x[DOMAIN_MIN] == y[DOMAIN_MIN]
-    ):  # x = y forced -> b must be false
+    ):  # x = y is forced: b is false
         b[:] = 0
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

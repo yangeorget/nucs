@@ -47,8 +47,7 @@ class TestDomWdegVarHeuristic:
         assert call_var_heuristic(dom_wdeg_var_heuristic, domains, propagators=[[0, 1, 0], [2, 3]]) == 2
 
     def test_ignores_a_propagator_that_does_not_watch_the_variable(self) -> None:
-        # 0 * x0 + x1 <= 5 failed 9 times, but it cannot fail because of x0: x0 has no weighted degree and comes last,
-        # and x1 (weights 10 + 1) wins over x2 (weight 1)
+        # 0 * x0 + x1 <= 5 failed 9 times, but not because of x0: x0 comes last, and x1 (10 + 1) wins over x2 (1)
         domains = [(0, 1), (0, 5), (0, 5)]
         propagators = [[0, 1], [1, 2]]
         algorithms = [(ALG_LINEAR_LEQ_C, [0, 1, 5]), (ALG_DUMMY, [])]

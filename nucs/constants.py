@@ -10,62 +10,44 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-# What is left here is what several layers share: the protocols a propagator, a domain heuristic and a
-# consistency algorithm are written against, plus the logging levels. A constant owned by one module lives
-# with it instead -- CHOICEPOINT_* in solvers/choicepoints.py, OFFSETS_*, INFO_* and PROBLEM_* in
-# problems/problem.py, SOLVER_* in solvers/tree_search_solver.py, OPTIM_* in solvers/solver.py, STATS_* in
-# statistics.py, and each Numba signature with the registry that compiles against it.
-#
-# Index constants are prefixed with the array they index -- DOMAIN_, BB_, CHOICEPOINT_, OFFSETS_, INFO_
-# (propagator_infos), STATS_IDX_ -- so that a bare index constant never has to be traced back to find out what it
-# indexes.
+# Only the constants that several layers share are here; a constant of one module lives with it. An index constant
+# starts with the name of the array that it indexes (DOMAIN_, BB_, CHOICEPOINT_, OFFSETS_, INFO_, STATS_IDX_).
 
 # Domain bounds
-DOMAIN_MIN = 0  # min value of a domain
-DOMAIN_MAX = 1  # max value of a domain
+DOMAIN_MIN = 0
+DOMAIN_MAX = 1
 DOMAIN_GROUND = 2
 
-# Decision kinds returned by a domain heuristic.
-# A domain heuristic chooses where to split a domain; it does not split it. These three kinds cover the
-# eight in-tree heuristics exactly, and it is the solver that turns one into an explored branch and one or
-# two parked alternatives -- so the min/max/ground bookkeeping lives in one place instead of in every
-# heuristic. The parked alternatives are listed deepest first: that order is what an enumeration sees.
+# The kinds of decisions that a domain heuristic returns. The heuristic only chooses the split; the solver applies it,
+# so the bookkeeping is in one place. The parked alternatives are listed deepest first: this is the order of an
+# enumeration.
 DECISION_LE = 0  # explore [min, value], park [value + 1, max]
 DECISION_GT = 1  # explore [value + 1, max], park [min, value]
 DECISION_EQ = 2  # explore [value, value], park [min, value - 1] then [value + 1, max]
 
-# The saved value of a variable that has none yet: no solution and, in LcgSolver, no backjump that unbound it. The
-# saved values are int64, so that this value is outside the range of the int32 domains.
+# The saved value of a variable that has none. The saved values are int64, so this value is outside the int32 domains.
 SAVED_VALUE_NONE = -(1 << 62)
 
-# Statuses returned by a propagator's compute_domains.
-PROP_INCONSISTENCY = 0  # returned by a propagator when inconsistent
-PROP_CONSISTENCY = 1  # returned by a propagator when consistent
-PROP_ENTAILMENT = 2  # returned by a propagator when entailed
+# The statuses that compute_domains returns.
+PROP_INCONSISTENCY = 0
+PROP_CONSISTENCY = 1
+PROP_ENTAILMENT = 2
 
-# Per-algorithm properties, packed into one word so that adding one does not change the shape of
-# SIGN_CONSISTENCY_ALG -- the array is already threaded through every consistency algorithm, which
-# forwards it untouched.
-PROP_FLAG_IDEMPOTENT = 1  # one call reaches the propagator's own fixpoint
-# The propagator reports, in the first cell of its state block's hint suffix, whether it wrote any domain:
-# 0 means it wrote none, so the engine can skip the write-back scan entirely. The engine pre-sets the cell
-# to 1 before every call, so a propagator that forgets to report simply gets the full scan.
+# The properties of each algorithm, in one word, so that a new property does not change SIGN_CONSISTENCY_ALG.
+PROP_FLAG_IDEMPOTENT = 1  # one call reaches the fixpoint of the propagator
+# The propagator writes 0 in the first hint cell of its state block when it wrote no domain, and the engine skips the
+# scan. The engine sets the cell to 1 before each call.
 PROP_FLAG_REPORTS_CHANGES = 2
-# Below this arity a propagator does not carry a live set of the variables still worth looking at. What a
-# live set saves grows with the variables it skips, while what it costs -- two trailed cells, which the
-# engine copies into the undo trail on every call -- does not, so there is an arity under which it cannot pay.
-# Measured on the propagator, against the plain scan it replaces, at a tenth of the variables still live:
-# 1.00x at 16 variables, 1.12-1.16x at 64, 1.54-1.65x at 256, 2.6-3.1x at 1024 -- and in the solver a
-# count_leq_c of arity 3 measured 5-8% slower with one, which is the cost showing up undiluted.
+# Below this arity, a propagator has no live set: the two trailed cells cost more than the skipped variables save.
+# Measured: 1.00x at 16 variables, 1.54-1.65x at 256; a count_leq_c of arity 3 was 5-8% slower with one.
 LIVE_SET_MIN_ARITY = 16
 
-# Branch-and-bound indices, into the bb array of the solver.
-# The branch-and-bound bound is solver state, not choice-point state: it is not backtrackable, so it is
-# re-applied to each choice point as the search resumes it rather than written into them all up front.
-BB_VARIABLE = 0  # index for the variable being optimized, -1 when not optimizing
-BB_BOUND = 1  # index for the side of the optimized domain to tighten
-BB_VALUE = 2  # index for the best value found so far
-BB_WIDTH = 3  # the number of cells of the bb array
+# The indices of the bb array. The bound is solver state: it is not trailed, so the search applies it again to each
+# choice point that it resumes.
+BB_VARIABLE = 0  # -1 when not optimizing
+BB_BOUND = 1  # the side of the domain to tighten
+BB_VALUE = 2  # the best value so far
+BB_WIDTH = 3
 
 # Events
 EVENT_NB = 3

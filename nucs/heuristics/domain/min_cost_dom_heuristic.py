@@ -23,9 +23,8 @@ def min_cost_dom_heuristic(domains: NDArray, variable: int, saved_values: NDArra
     """
     Chooses the value that minimizes the cost.
 
-    When no value in the domain has a positive cost the choice falls back to the min of the domain: the
-    split has to partition the domain for the enumeration to stay complete, and an out-of-domain value
-    would not.
+    When no value has a positive cost, it takes the min of the domain: the split must be a partition, so that the
+    enumeration stays complete.
 
     :param domains: the domains
     :type domains: NDArray

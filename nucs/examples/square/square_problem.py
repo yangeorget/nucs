@@ -22,16 +22,11 @@ from nucs.solvers.searches import Search
 
 class SquarePlacementProblem(Problem):
     """
-    The perfect square placement problem (CSPLIB problem #9).
+    The perfect square placement problem (CSPLIB #9, https://www.csplib.org/Problems/prob009/).
 
-    A set of squares of given integer sizes must be packed, edges parallel to the border and without overlap,
-    into a ``width`` by ``height`` master rectangle (a square when ``width == height``). The model has one
-    bottom-left corner ``(x_i, y_i)`` per square; the squares are kept disjoint by a global diffn constraint,
-    and two redundant cumulative constraints make the projection on each axis tight: scanning along x, the
-    squares covering a column must fit within the height, and symmetrically along y within the width. These
-    redundant resource constraints are what make the model propagate strongly.
-
-    CSPLIB problem #9 - https://www.csplib.org/Problems/prob009/
+    Squares of given sizes are packed with no overlap into a ``width`` by ``height`` rectangle. One corner ``(x_i,
+    y_i)`` per square; a diffn constraint keeps the squares disjoint, and two redundant cumulative constraints, one per
+    axis, make the propagation strong.
     """
 
     def __init__(self, width: int, height: int, sizes: list[int]) -> None:
@@ -47,34 +42,28 @@ class SquarePlacementProblem(Problem):
         """
         self.width = width
         self.height = height
-        self.sizes = sorted(sizes, reverse=True)  # largest first: stronger propagation and a cleaner symmetry break
+        self.sizes = sorted(sizes, reverse=True)  # largest first: stronger propagation and a better symmetry break
         n = len(self.sizes)
         self.square_nb = n
-        # x_i in [0, width - s_i], y_i in [0, height - s_i]
         x_domains = [(0, width - s) for s in self.sizes]
         y_domains = [(0, height - s) for s in self.sizes]
-        # symmetry breaking: pin the largest square's bottom-left corner to the lower-left quadrant
+        # symmetry breaking: the largest square is in the lower-left quadrant
         x_domains[0] = (0, (width - self.sizes[0]) // 2)
         y_domains[0] = (0, (height - self.sizes[0]) // 2)
         super().__init__(x_domains + y_domains)
         xs = list(range(n))
         ys = list(range(n, 2 * n))
-        # diffn: the squares (rectangles of size s_i x s_i) do not overlap
         self.add_propagator(ALG_DIFFN, xs + ys, self.sizes + self.sizes)
-        # cumulative along x: at every column the heights of the covering squares fit within the height
+        # at each column, the heights of the covering squares fit in the height
         self.add_propagator(ALG_CUMULATIVE, xs, self.sizes + self.sizes + [height])
-        # cumulative along y: at every row the widths of the covering squares fit within the width
+        # at each row, the widths of the covering squares fit in the width
         self.add_propagator(ALG_CUMULATIVE, ys, self.sizes + self.sizes + [width])
 
     def recommended_searches(self) -> list[Search]:
         """
-        Returns the recommended search for this problem.
-
-        It fills the master left to right then bottom to top: a first search places the x coordinates, a second
-        the y coordinates, each time choosing the square that can go leftmost (resp. lowest) and committing it
-        to that position (smallest-minimal-value variable heuristic with the min_value domain heuristic). The
-        cumulative constraints make this packing order propagate strongly. Pass it to a solver with
-        ``BacktrackSolver(problem, searches=problem.recommended_searches())``.
+        Returns the recommended search: the x coordinates first, then the y coordinates, each time the square that can
+        go leftmost (or lowest) at that position (smallest min with min_value). Use ``BacktrackSolver(problem,
+        searches=problem.recommended_searches())``.
 
         :return: a two-search sequential search, x coordinates then y coordinates
         :rtype: List[Search]

@@ -77,9 +77,10 @@ class TestRegular(PropagatorTest):
         self.assert_compute_domains(compute_domains_regular, domains, parameters, consistency_result, expected_domains)
 
     def test_binary_is_domain_consistent(self) -> None:
-        """Fuzz over random binary-alphabet DFAs: on a binary alphabet the interval domains lose nothing, so the
-        propagator is exactly domain-consistent -- each variable must end up as the set of values that appear in
-        some accepted word, and an unsatisfiable instance must be detected."""
+        """
+        Random DFAs on a binary alphabet, where intervals lose nothing: the propagator is domain consistent, so each
+        variable keeps exactly the values of the accepted words, and an unsatisfiable instance fails.
+        """
         rng = random.Random(20260814)
         for _ in range(4000):
             q_nb = rng.randint(1, 4)
@@ -92,8 +93,8 @@ class TestRegular(PropagatorTest):
             params = [q_nb, s_nb, q0, *d, *accept]
             solutions = _brute_solutions(doms, q_nb, s_nb, d, q0, accept)
             arr = np.array(list(doms), dtype=np.int32)
-            # sized by the propagator itself, as bc_algorithm does: regular keeps its two reachability
-            # passes and its no-op cache in the block, so an empty one is not a valid input
+            # sized as bc_algorithm does: regular keeps its passes and its cache in the block, so an empty block is not
+            # valid
             trailed_nb, hint_nb = get_state_regular(length, params)
             prop_state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
             status = compute_domains_regular(arr, np.array(params, dtype=np.int32), prop_state)
@@ -140,8 +141,8 @@ class TestRegular(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a cut that the explanation misses; a correct
-        # failure explanation can have 2n rows, thus the test compares the rows with the naive ones, not the count
+        # the naive explanation is sound, so the brute-force test cannot see a missed cut; a correct failure explanation
+        # can have 2n rows, so compare the rows, not the count
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)
@@ -218,10 +219,10 @@ class TestRegular(PropagatorTest):
         ],
     )
     def test_regular_vacuity(self, parameters: list[int], domains: list[tuple[int, int]], vacuous: bool) -> None:
-        """An automaton rejecting nothing is vacuous only once the domains sit inside its alphabet.
+        """
+        An automaton that rejects nothing is vacuous only when the domains are in its alphabet.
 
-        The propagator keeps each variable within 1..S, so an all-accepting automaton still filters a domain
-        that reaches outside it -- which is what stops this from being a parameters-only guard.
+        The propagator keeps each variable in 1..S, so it still filters a wider domain.
         """
         assert is_vacuous_regular(len(domains), parameters, domains) is vacuous
         problem = Problem(list(domains))

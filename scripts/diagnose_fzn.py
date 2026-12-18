@@ -11,24 +11,23 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Diagnoses why a MiniZinc/FlatZinc problem is slow through the NuCS FlatZinc adapter.
+Diagnoses why a MiniZinc or FlatZinc problem is slow with the NuCS FlatZinc adapter.
 
-It separates the three cost centers of the MiniZinc -> FlatZinc -> NuCS pipeline:
-  1. MZN -> FZN flattening time (the ``minizinc`` binary),
-  2. the FlatZinc model MiniZinc emitted (which globals stayed native vs were decomposed into primitives),
-  3. the NuCS model built from it (variables, propagator mix) and -- optionally -- the search effort.
+It separates the three costs of the MiniZinc -> FlatZinc -> NuCS pipeline:
+1. the flattening time (the ``minizinc`` binary),
+2. the FlatZinc model (which globals stayed native, which became primitives),
+3. the NuCS model (variables, propagators) and, as an option, the search effort.
 
-The decisive signal is the propagator mix: a model dominated by ``linear_neq_c`` / ``*_reif`` / ``*_element``
-where the source model used ``all_different`` / ``cumulative`` / ``table`` means a strong global was
-decomposed into weak primitives, which is what makes the search explode.
+The key signal is the propagator mix: many ``linear_neq_c``, ``*_reif`` or ``*_element`` where the model used
+``all_different``, ``cumulative`` or ``table`` means that a strong global became weak primitives.
 
 Usage::
 
-    python scripts/diagnose_fzn.py model.mzn [data.dzn ...]   # flattens then analyzes
-    python scripts/diagnose_fzn.py model.fzn                  # analyzes an existing FlatZinc
-    python scripts/diagnose_fzn.py model.mzn data.dzn --solve --time-limit 30
+python scripts/diagnose_fzn.py model.mzn [data.dzn ...]   # flattens then analyzes
+python scripts/diagnose_fzn.py model.fzn                  # analyzes an existing FlatZinc
+python scripts/diagnose_fzn.py model.mzn data.dzn --solve --time-limit 30
 
-Run with the NuCS environment (so ``minizinc --solver nucs`` resolves and ``import nucs`` works).
+Run it in the NuCS environment (``minizinc --solver nucs`` and ``import nucs`` must work).
 """
 
 import argparse
@@ -49,9 +48,8 @@ from nucs.statistics import STATS_IDX_PROPAGATOR_FILTER_NB, STATS_IDX_SOLVER_BAC
 
 SHARE_DIR = os.path.join(os.path.dirname(nucs.__file__), "fzn", "share")
 
-# A FlatZinc constraint whose name starts with one of these is a primitive (scalar/array/set/bool builtin),
-# not a global. Everything else (all_different_int, fzn_cumulative, table_int, global_cardinality, ...) is a
-# global that MiniZinc kept native rather than decomposing.
+# A constraint whose name starts with one of these is a builtin. The others (all_different_int, fzn_cumulative, ...) are
+# globals that MiniZinc kept.
 _PRIMITIVE_PREFIXES = ("int_", "bool_", "float_", "set_", "array_")
 
 
@@ -92,8 +90,10 @@ def _print_histogram(counter: "collections.Counter[str]", top: int) -> None:
 
 
 def _solve_worker(problem, model, queue) -> None:  # type: ignore[no-untyped-def]
-    """Solves to the first solution / optimum and reports stats on the queue. Run in a child process so it can
-    be hard-killed on timeout (the search runs in compiled code and ignores in-process signals)."""
+    """
+    Solves to the first solution or the optimum, and puts the statistics on the queue. A child process, so that it can
+    be killed: the compiled search ignores signals.
+    """
     solver = BacktrackSolver(problem, log_level="ERROR")
     if model.solve.kind in ("minimize", "maximize"):
         objective_var = model.var_index_of(model.solve.objective)
@@ -115,9 +115,10 @@ def _solve_worker(problem, model, queue) -> None:  # type: ignore[no-untyped-def
 
 
 def _solve_with_timeout(problem, model, seconds: int) -> None:  # type: ignore[no-untyped-def]
-    """Runs the solve in a forked child and hard-kills it after the timeout. With ``fork`` the child inherits
-    the built model and the warm JIT cache (no recompile); on timeout it is terminated, so no NuCS stats are
-    available -- the search was still running in compiled code."""
+    """
+    Runs the solve in a forked child and kills it at the timeout. The child inherits the model and the warm JIT cache;
+    after a kill, there are no NuCS statistics.
+    """
     ctx = mp.get_context("fork")
     queue = ctx.Queue()
     process = ctx.Process(target=_solve_worker, args=(problem, model, queue))

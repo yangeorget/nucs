@@ -11,35 +11,30 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The propagator weights: how often each propagator failed, which the dom/wdeg variable heuristic reads. The variable
-activities of LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and the same functions.
+The propagator weights: how often each propagator failed, for the dom/wdeg heuristic. The variable activities of
+LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and functions.
 
-One float64 array holds a weight per propagator, then the increment that the next failure adds, then the factor by
-which each failure multiplies that increment:
+One float64 array: a weight per propagator, the increment of the next failure, and the growth of the increment:
 
-    [ weight of propagator 0 | ... | weight of propagator P - 1 | increment | growth ]
+[ weight of propagator 0 | ... | weight of propagator P - 1 | increment | growth ]
 
-A failure adds the increment to one weight, then grows the increment (weights_bump). A conflict of LcgSolver adds the
-increment to the activity of each variable of its analysis (weights_add), then grows the increment once
-(weights_grow).
+A failure adds the increment to one weight, then grows it (weights_bump). A conflict of LcgSolver adds it to each
+variable of its analysis (weights_add), then grows it once (weights_grow).
 
-The weights are global and monotone. Nothing trails them, and neither a backtrack nor a restart resets them: what the
-search learns about the constraints stays valid in every part of the tree (Choco and Gecode do the same).
+The weights are global and monotone: no trail, no reset at a backtrack or a restart (as in Choco and Gecode).
 
-A growth above 1 gives the decay of Gecode's AFC without a pass over all the weights at each failure: to make the old
-failures count less is the same as to make the new ones count more. When the increment gets too large, all the
-cells are divided by the same factor, which keeps every ratio.
+A growth above 1 gives the AFC decay of Gecode with no pass over the weights: old failures count less when new
+ones count more. When the increment is too large, all the cells are divided by the same factor.
 """
 
 import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-# the cells after the weights, as indices from the end of the array, so that they do not depend on the number of
-# propagators
-WEIGHTS_INCREMENT = -2  # the increment that the next failure adds
-WEIGHTS_GROWTH = -1  # the factor by which each failure multiplies the increment
-WEIGHTS_RESCALE_LIMIT = 1e100  # the increment above which the weights and the increment are rescaled
+# indices from the end of the array, so that they do not depend on the number of propagators
+WEIGHTS_INCREMENT = -2  # added by the next failure
+WEIGHTS_GROWTH = -1  # multiplies the increment at each failure
+WEIGHTS_RESCALE_LIMIT = 1e100  # above it, the weights and the increment are rescaled
 WEIGHTS_RESCALE_FACTOR = 1e-100
 
 
@@ -65,7 +60,7 @@ def weights_init(propagator_nb: int, decay: float = 1.0, decay_name: str = "weig
     return weights
 
 
-# always inlined: bc_algorithm is compiled without the reference-counting runtime and calls it (see bc_algorithm)
+# inlined: bc_algorithm is compiled without the refcount runtime
 @njit(cache=True, inline="always")
 def weights_bump(propagator_weights: NDArray, propagator: int) -> None:
     """
@@ -85,9 +80,8 @@ def weights_add(weights: NDArray, idx: int) -> None:
     """
     Adds the increment to one weight.
 
-    The weight stays below the limit of the rescale: with a growth g above 1, a weight is at most the sum of the past
-    increments and its start value, that is at most g / (g - 1) times the increment plus 1; with a growth of 1, it is a
-    count.
+    The weight stays below the rescale limit: with a growth g above 1, it is at most g / (g - 1) times the increment
+    plus 1; with a growth of 1, it is a count.
 
     :param weights: the weights, followed by the increment and its growth
     :type weights: NDArray
@@ -107,7 +101,7 @@ def weights_grow(weights: NDArray) -> None:
     """
     increment = weights[WEIGHTS_INCREMENT] * weights[WEIGHTS_GROWTH]
     if increment > WEIGHTS_RESCALE_LIMIT:
-        for idx in range(len(weights) + WEIGHTS_INCREMENT):  # the weights, the cells before the increment
+        for idx in range(len(weights) + WEIGHTS_INCREMENT):
             weights[idx] *= WEIGHTS_RESCALE_FACTOR
         increment *= WEIGHTS_RESCALE_FACTOR
     weights[WEIGHTS_INCREMENT] = increment

@@ -37,11 +37,10 @@ def print_solution(
     objective_value: int | None = None,
 ) -> None:
     """
-    Prints a single solution followed by the solution separator.
+    Prints a solution, then the separator.
 
-    In ``item``/``dzn`` mode each output variable is printed as ``name = value;`` /
-    ``name = array1d(lo..hi, [..]);``; in ``json`` mode the solution is printed as a JSON object. When
-    ``objective_value`` is given it is appended under the ``_objective`` name.
+    ``item``/``dzn`` mode prints ``name = value;`` or ``name = array1d(lo..hi, [..]);``; ``json`` mode prints a JSON
+    object. ``objective_value`` goes under the ``_objective`` name.
 
     :param model: the model holding the output items
     :type model: FznModel

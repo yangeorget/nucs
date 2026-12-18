@@ -32,15 +32,11 @@ def min_earliest_start_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses the unbound task with the smallest earliest start time, the selection rule of the Set Times search.
+    Chooses the unbound task with the smallest earliest start, the rule of the Set Times search.
 
-    Each decision variable is the start time of a task, so its domain minimum is the task's earliest start and
-    its maximum the latest start. This heuristic returns the unbound task that can start soonest, ties broken on
-    the smallest latest start (the most urgent). Paired with the ``min_value`` domain heuristic -- whose two
-    branches "bind the start to its earliest value" and "forbid that value" are exactly Set Times' schedule and
-    postpone decisions -- it realizes the Set Times scheme: repeatedly commit the soonest-startable task to its
-    earliest time, or postpone it and let the disjunctive propagator push its earliest start to the next
-    feasible point.
+    Each decision variable is the start of a task, so its min is the earliest start and its max the latest start. Ties
+    go to the smallest latest start. With ``min_value``, whose two branches schedule the task at its earliest start or
+    postpone it, this is the Set Times scheme.
 
     :param decision_variables: the decision variables, the start times of the tasks
     :type decision_variables: NDArray
@@ -72,7 +68,7 @@ def min_earliest_start_var_heuristic(
     for variable in decision_variables:
         earliest_start = domains[variable, DOMAIN_MIN]
         latest_start = domains[variable, DOMAIN_MAX]
-        # unbound, and lexicographically better on (earliest_start, latest_start)
+        # unbound, and better on (earliest_start, latest_start)
         if earliest_start < latest_start and (
             earliest_start < best_earliest_start
             or (earliest_start == best_earliest_start and latest_start < best_latest_start)

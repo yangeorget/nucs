@@ -73,8 +73,7 @@ def compute_domains_eq(domains: NDArray, parameters: NDArray, prop_state: NDArra
     """
     x = domains[0]
     y = domains[1]
-    # Intersect the two domains: after this x and y share identical bounds, so testing x alone
-    # suffices for inconsistency and entailment.
+    # after the intersection, x and y have the same bounds, so the tests on x are sufficient
     if y[DOMAIN_MIN] > x[DOMAIN_MIN]:
         x[DOMAIN_MIN] = y[DOMAIN_MIN]
     elif x[DOMAIN_MIN] > y[DOMAIN_MIN]:

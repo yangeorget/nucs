@@ -61,8 +61,7 @@ class TestBinPackingLoad(PropagatorTest):
                 PROP_CONSISTENCY,
                 [[5, 8], [0, 3], [1, 1], [1, 2]],
             ),
-            # no-sum load tightening: both weight-5 items may go to bin 1, so its load can only be 0, 5 or 10;
-            # a domain of [1, 9] therefore collapses to exactly 5
+            # both items of weight 5 can go to bin 1, so its load is 0, 5 or 10: [1, 9] becomes 5
             (
                 [(1, 9), (0, 100), (1, 2), (1, 2)],
                 [1, 5, 5],
@@ -142,9 +141,8 @@ class TestBinPackingLoad(PropagatorTest):
         ],
     )
     def test_explain_never_falls_back_with_one_bin(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
-        # the naive fallback is sound, so the brute-force test cannot see a rule that the explanation misses. The
-        # naive explanation of [x >= v] has the opposite bound [x <= max], which this explanation never needs; with one
-        # bin, a failure needs one bound of the load at most, thus it never has the 2n rows of the naive one
+        # the naive explanation is sound, so the brute-force test cannot see a missed rule. With one bin, a failure
+        # needs at most one bound of the load, so it never has the 2n rows of the naive one.
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
         out = np.zeros((2 * n, 3), dtype=np.int32)
@@ -189,8 +187,7 @@ class TestBinPackingLoad(PropagatorTest):
     @pytest.mark.parametrize(
         "domains,parameters",
         [
-            # 2 * (30 + 3) * 30 * 301 cells of subset sums, above EXPLAIN_WORK_CAP; below it, [load_1 >= 2] needs only
-            # the bounds of the item fixed to bin 1
+            # the subset sums are above EXPLAIN_WORK_CAP; below it, [load_1 >= 2] needs only the item fixed to bin 1
             ([(0, 300), (0, 300), (1, 1)] + [(1, 2)] * 29, [1] + [10] * 30),
             # a negative weight, which the subset sums do not allow
             ([(0, 3), (0, 3), (1, 1), (1, 2)], [1, 2, -1]),
@@ -222,8 +219,7 @@ class TestBinPackingLoad(PropagatorTest):
                 (-1, DOMAIN_MIN, 0),
                 [(0, DOMAIN_MIN, 4), (0, DOMAIN_MAX, 4)],
             ),
-            # bin 1 fails: it needs the item of weight 5 and cannot hold it; [bin_0 >= 2] takes the exclusion from
-            # bin 1, because forcing into bin 1 would give bin_0 = 1
+            # bin 1 fails: it needs the item of weight 5 and cannot hold it; [bin_0 >= 2] takes the exclusion from bin 1
             ([(4, 4), (0, 8), (1, 2), (1, 1)], [1, 5, 3], (2, DOMAIN_MIN, 2), [(0, DOMAIN_MAX, 4)]),
             # the total weight 7: load 2 is at least 5, thus load 1 is at most 2; each item is in a bin, so their
             # bounds are not rows
@@ -240,8 +236,9 @@ class TestBinPackingLoad(PropagatorTest):
         self.assert_explain(compute_domains_bin_packing_load, domains, parameters, literal, expected_rows)
 
     def test_soundness_against_brute_force(self) -> None:
-        """Fuzz: the propagator must never drop a value that appears in some solution, nor report
-        inconsistency when a solution exists (checked against exhaustive enumeration)."""
+        """
+        The propagator never drops a solution value, and never fails when a solution exists (against an enumeration).
+        """
         rng = random.Random(20260814)
         for _ in range(4000):
             bin_nb = rng.randint(1, 3)
@@ -260,8 +257,8 @@ class TestBinPackingLoad(PropagatorTest):
                 np.array(parameters, dtype=np.int32),
                 np.zeros(trailed_nb + hint_nb, dtype=np.int32),
             )
-            # only soundness is asserted: with no solution the propagator may or may not detect it (the exact
-            # subset-sum reasoning is complete within its budget but the budget can be exceeded)
+            # only soundness: with no solution the propagator can miss the failure, because the subset-sum budget can be
+            # exceeded
             if solutions:
                 assert status != PROP_INCONSISTENCY, (weights, load_doms, bin_doms)
                 for var in range(bin_nb + item_nb):

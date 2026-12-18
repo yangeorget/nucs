@@ -26,14 +26,11 @@ from nucs.propagators.propagators import (
 
 class BACPProblem(Problem):
     """
-    The Balanced Academic Curriculum Problem.
+    The Balanced Academic Curriculum Problem (CSPLIB #30, https://www.csplib.org/Problems/prob030/).
 
-    CSPLIB problem #30 - https://www.csplib.org/Problems/prob030/
-
-    n_courses are assigned to n_periods. Each course has a load.
-    For each period, the number of courses and the total load are bounded.
-    A prerequisite [a, b] means course b is a prerequisite of course a, so b is taken in an earlier period than a.
-    The objective is to minimize the maximum load over all periods.
+    Courses with loads are assigned to periods; each period has bounds on its number of courses and on its load. A
+    prerequisite [a, b] means that course b comes in an earlier period than course a. The objective is to minimize the
+    largest load.
     """
 
     def __init__(self, dataset: dict) -> None:
@@ -51,32 +48,30 @@ class BACPProblem(Problem):
         courses_ub: int = dataset["courses_per_period_ub"]
         course_load: list[int] = dataset["course_load"]
         prerequisites: list[list[int]] = dataset.get("prerequisites", [])
-        # period[i]: index of the period to which course i is assigned, in [0, n_periods - 1]
+        # period[i]: the period of course i
         period_domains = [(0, self.n_periods - 1)] * self.n_courses
-        # b[i, j]: boolean equal to 1 iff period[i] == j
+        # b[i, j] = 1 iff period[i] == j
         bool_domains = [(0, 1)] * (self.n_courses * self.n_periods)
-        # load[j]: total load of period j
+        # load[j]: the load of period j
         load_domains = [(load_lb, load_ub)] * self.n_periods
-        # max_load: maximum load over all periods (the objective)
+        # max_load: the objective
         max_load_domain = [(load_lb, load_ub)]
         super().__init__(period_domains + bool_domains + load_domains + max_load_domain)
         self.bool_start = self.n_courses
         self.load_start = self.bool_start + self.n_courses * self.n_periods
         self.max_load = self.load_start + self.n_periods
-        # link booleans to periods: b[i, j] <=> period[i] == j
         for i in range(self.n_courses):
             for j in range(self.n_periods):
                 self.add_propagator(ALG_EQ_C_REIF, [self.bool(i, j), i], [j])
-        # for each period j, compute its load: load[j] = sum_i course_load[i] * b[i, j]
+        # load[j] = sum_i course_load[i] * b[i, j]
         for j in range(self.n_periods):
             self.add_propagator(
                 ALG_LINEAR_EQ_C,
                 [self.bool(i, j) for i in range(self.n_courses)] + [self.load(j)],
                 course_load + [-1, 0],
             )
-        # max_load = max(load[j])
         self.add_propagator(ALG_MAX_EQ, [self.load(j) for j in range(self.n_periods)] + [self.max_load], [])
-        # prerequisites: [a, b] means period[a - 1] < period[b - 1]
+        # [a, b] means period[a - 1] < period[b - 1]
         for a, b in prerequisites:
             self.add_propagator(ALG_LEQ_C, [a - 1, b - 1], [-1])
         # for each period, bound the number of courses

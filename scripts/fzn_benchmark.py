@@ -11,34 +11,29 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Run the FlatZinc benchmark models and report, per model, which propagators they actually exercise.
+Runs the FlatZinc benchmark models, and reports which propagators each model calls.
 
 Usage:
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
-    NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --warm-up --only gcc_roster
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --only gcc_roster --timeout 30
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --coverage --json logs/fzn.json
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --lcg --only gcc_roster
+NUMBA_CACHE_DIR=.numba/cache python scripts/fzn_benchmark.py --warm-up --only gcc_roster
 
-The models in ``datasets/fzn`` exist to cover what the Python examples in ``nucs/examples`` do not.
-Most of NuCS's globals are reachable only through FlatZinc -- ``value_precede_chain``, ``bin_packing_load``,
-a ``count`` over a long array, ``regular``, ``nvalue`` -- and a propagator no model posts cannot be
-measured, which repeatedly left changes to those propagators undecidable rather than decided. Hence
-``--coverage``, which answers the question those investigations kept needing: for each propagator, is
-there a model that calls it, and how hot is it.
+The models of ``datasets/fzn`` cover what the examples do not: many globals (``value_precede_chain``,
+``bin_packing_load``, ``regular``, ``nvalue``, a long ``count``) are reachable only through FlatZinc, and a
+propagator that no model posts cannot be measured. ``--coverage`` tells, for each propagator, which model calls it
+and how often.
 
-Each model is compiled with ``minizinc --solver nucs`` (so it goes through NuCS's own globals library)
-into a ``.fzn`` cached beside it, and is then solved in a child process, which is what makes the timeout
-enforceable and keeps one model's failure off the rest of the run.
+Each model is compiled with ``minizinc --solver nucs`` into a ``.fzn`` cached next to it, then solved in a child
+process, so that the timeout works and a failure does not stop the run.
 
-With ``--lcg``, an ``LcgSolver`` solves each model, with the search of the model and the settings of
-``fzn-nucs --lcg``. Without it, a ``BacktrackSolver`` solves each model: a change to an explain function, to the
-learned clauses or to the conflict analysis is measured only with ``--lcg``.
+With ``--lcg``, an ``LcgSolver`` solves each model with the settings of ``fzn-nucs --lcg``; only then are the explain
+functions, the learned clauses and the conflict analysis measured.
 
-The time column is the time of the search only. In a new process, the first solve also loads the search loop from
-the Numba cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT
-(see jit_activity.py). With ``--warm-up``, each child solves its model once before the timed solve, so that the time
-has no JIT work; ab_benchmark.py always uses it.
+The time is that of the search. In a new process, the first solve also loads or compiles the search loop: the
+report marks such a time with JIT (see jit_activity.py). With ``--warm-up``, each child solves its model once
+before the timed solve.
 """
 
 import argparse
@@ -87,11 +82,10 @@ def annotation_of(mzn: Path, key: str) -> str | None:
 
 def target_of(mzn: Path) -> str | None:
     """
-    Returns the propagator a model exists to exercise, declared in it as ``% nucs-target: NAME``.
+    Returns the propagator that a model measures, declared as ``% nucs-target: NAME``.
 
-    A model is worth keeping only if it actually calls the propagator it was written for, and the hottest
-    three are often the reifications and linear terms FlatZinc lowers everything else into. Declaring the
-    target is what lets the report say whether the model still earns its place.
+    The top three propagators are often the reifications and linear terms of the lowering, so the report needs the
+    target to tell whether the model still calls it.
 
     :param mzn: the model to read
     :type mzn: Path
@@ -104,8 +98,8 @@ def target_of(mzn: Path) -> str | None:
 
 def compile_model(mzn: Path, rebuild: bool = False) -> Path:
     """
-    Compiles a model to FlatZinc through NuCS's globals library, caching the result beside the source. The cached
-    FlatZinc is out of date when the model, its data or a file of the library is newer.
+    Compiles a model to FlatZinc with the globals library of NuCS, and caches it next to the source. The cache is stale
+    when the model, its data or a library file is newer.
 
     :param mzn: the model to compile
     :type mzn: Path
@@ -119,8 +113,8 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
         raise RuntimeError("minizinc is not on PATH; set MINIZINC or install it")
     fzn = mzn.with_suffix(".fzn")
     dzn = mzn.with_suffix(".dzn")
-    # a change to the globals library changes the FlatZinc of a model, as a change to the model does; the time of the
-    # directory changes when a file is added or removed
+    # a change to the globals library changes the FlatZinc of a model; the time of the directory changes when a file is
+    # added or removed
     library = library_dir()
     sources = [mzn, *([dzn] if dzn.exists() else []), library, *library.glob("*.mzn")]
     if not rebuild and fzn.exists() and fzn.stat().st_mtime >= max(source.stat().st_mtime for source in sources):
@@ -137,7 +131,7 @@ def compile_model(mzn: Path, rebuild: bool = False) -> Path:
 def library_dir() -> Path:
     """
     Returns the globals library that ``minizinc --solver nucs`` reads: the mznlib of the registered NuCS, which can be
-    the library of another checkout than this one.
+    in another checkout.
 
     :return: the directory of the library
     :rtype: Path
@@ -152,11 +146,10 @@ def library_dir() -> Path:
 
 def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bool = False) -> dict[str, Any]:
     """
-    Solves one compiled model and returns its statistics, including the per-propagator call counts.
+    Solves one compiled model and returns its statistics, with the calls of each propagator.
 
-    The time is that of the search only, and the result gives the events of the JIT in it (see jit_activity.py).
-    Without warm_up, the first solve of a process loads the search loop from the Numba cache, or compiles it when the
-    cache is cold, and the time includes that work.
+    The time is that of the search, and the result gives its JIT events (see jit_activity.py). Without warm_up, the time
+    of the first solve includes a load or a compilation of the search loop.
 
     :param fzn: the compiled FlatZinc to solve
     :type fzn: Path
@@ -182,8 +175,7 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bo
         _search(fzn, all_solutions, lcg)
     problem, solver, found, elapsed, activity = _search(fzn, all_solutions, lcg)
     names = get_algorithm_names()
-    # arity is a property of the posted propagator, not of the algorithm, so the widest one posted is what
-    # says whether this model exercises an algorithm at the size where its cost lives
+    # the arity of the posted propagators: it tells if the model uses an algorithm at the size where it costs
     arity: dict[str, int] = {}
     for propagator in range(problem.propagator_nb):
         name = names[problem.propagator_infos[propagator, INFO_ALGORITHM]]
@@ -232,8 +224,8 @@ def _search(
     problem = model.problem
     objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
     if lcg:
-        # imported here, and not at the top: the runner of the current checkout also runs older commits for
-        # ab_benchmark.py, and a commit before LcgSolver can still run the models without --lcg
+        # imported here: this runner also runs older commits, and a commit before LcgSolver can run the models without
+        # --lcg
         from nucs.fzn.search_annotations import search_options
         from nucs.solvers.lcg.lcg_solver import LcgSolver
 

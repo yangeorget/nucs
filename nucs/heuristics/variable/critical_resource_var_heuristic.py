@@ -33,17 +33,14 @@ def critical_resource_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses a task to branch on for disjunctive (unary resource) scheduling problems such as the job-shop.
+    Chooses a task for disjunctive scheduling problems such as the job-shop.
 
-    Each decision variable is the start time of a task; ``params[v]`` carries ``(resource, duration)`` of that
-    task. Rather than picking a globally smallest domain -- which hops from one resource to another -- this
-    heuristic focuses branching on a single *critical* resource until its tasks are sequenced, mirroring the
-    "keep the critical machine until its tasks are ordered" strategy: the search stays on one resource so the
-    disjunctive propagator can sequence it, before moving on.
+    Each decision variable is the start of a task; ``params[v]`` holds its ``(resource, duration)``. The search stays on
+    one critical resource until its tasks are ordered, so that the disjunctive propagator can sequence it.
 
-    The critical resource is the one (with an unbound task) of smallest slack ``max(lct) - min(est) - load``
-    -- the least free time, hence the most likely to fail -- breaking ties on the tightest start window. Within
-    it the tightest unbound task is selected (smallest window, then smallest earliest start), to be split low.
+    The critical resource has an unbound task and the smallest slack ``max(lct) - min(est) - load``, then the tightest
+    start window. In it, the task with the smallest window, then the smallest earliest start, is chosen, to be split
+    low.
 
     :param decision_variables: the decision variables, the start times of the tasks
     :type decision_variables: NDArray
@@ -80,7 +77,7 @@ def critical_resource_var_heuristic(
     est_min = np.full(resource_nb, inf, dtype=np.int64)
     lct_max = np.full(resource_nb, -inf, dtype=np.int64)
     load = np.zeros(resource_nb, dtype=np.int64)
-    tightest = np.full(resource_nb, inf, dtype=np.int64)  # smallest unbound start window, inf when none
+    tightest = np.full(resource_nb, inf, dtype=np.int64)  # the smallest unbound start window, inf when none
     for variable in decision_variables:
         resource = params[variable, 0]
         if resource < 0:
@@ -94,12 +91,12 @@ def critical_resource_var_heuristic(
         load[resource] += duration
         if lo < hi and hi - lo < tightest[resource]:
             tightest[resource] = hi - lo
-    # the critical resource: smallest slack among resources that still have an unbound task
+    # the critical resource: the smallest slack among the resources with an unbound task
     critical = -1
     best_slack = inf
     best_tightest = inf
     for resource in range(resource_nb):
-        if tightest[resource] < inf:  # has at least one unbound task
+        if tightest[resource] < inf:
             slack = lct_max[resource] - est_min[resource] - load[resource]
             if slack < best_slack or (slack == best_slack and tightest[resource] < best_tightest):
                 best_slack = slack
@@ -107,7 +104,6 @@ def critical_resource_var_heuristic(
                 critical = resource
     if critical == -1:
         return -1
-    # the tightest unbound task on the critical resource
     best_variable = -1
     best_width = inf
     best_est = inf

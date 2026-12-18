@@ -111,15 +111,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"the seed of the random choices of the search (indomain_random), from 0 to {RANDOM_SEED_MAX}",
     )
-    # Accepted and ignored for compatibility with the FlatZinc solver interface: NuCS searches with one thread.
+    # ignored, for the FlatZinc interface: NuCS uses one thread
     parser.add_argument("-p", "--parallel", type=int, default=None, help=argparse.SUPPRESS)
     return parser
 
 
 def _seed_arg(text: str) -> int:
     """
-    Converts the -r argument, so that a seed out of 0..RANDOM_SEED_MAX is reported as a usage error: the generator of
-    Numba would take it modulo 2^32, and two seeds would give the same search.
+    Converts the -r argument, so that a seed outside 0..RANDOM_SEED_MAX is a usage error: Numba takes the seed modulo
+    2^32, and two seeds would give the same search.
 
     :param text: the argument
     :type text: str

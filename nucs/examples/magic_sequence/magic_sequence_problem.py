@@ -16,7 +16,7 @@ from nucs.propagators.propagators import ALG_COUNT_EQ, ALG_LINEAR_EQ_C, ALG_SUM_
 
 class MagicSequenceProblem(Problem):
     """
-    Find a sequence x_0, ... x_n-1 such that each x_i is the number of occurrences of i in the sequence.
+    Finds a sequence x_0, ... x_n-1 where each x_i is the number of occurrences of i in the sequence.
 
     CSPLIB problem #19 - https://www.csplib.org/Problems/prob019/
     """

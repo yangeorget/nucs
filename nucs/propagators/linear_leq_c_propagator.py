@@ -28,9 +28,9 @@ from nucs.constants import (
 from nucs.propagators.explanations import explain_naive, write_literal
 
 # How explain_linear reads the factors a_i and the constant c of sum(a_i * x_i) <op> c.
-LINEAR_TERMS_FACTORS = 0  # a_i is parameters[i], c is the last parameter: the linear_* propagators
-LINEAR_TERMS_ONES = 1  # a_i is 1, c is parameters[0]: the sum_*_c propagators
-LINEAR_TERMS_SUM_EQ = 2  # a_i is 1, but -1 for the last variable, and c is 0: sum_eq
+LINEAR_TERMS_FACTORS = 0  # a_i is parameters[i], c is the last parameter: linear_*
+LINEAR_TERMS_ONES = 1  # a_i is 1, c is parameters[0]: sum_*_c
+LINEAR_TERMS_SUM_EQ = 2  # a_i is 1, -1 for the last variable, and c is 0: sum_eq
 
 # The relation <op> of sum(a_i * x_i) <op> c, for explain_linear.
 LINEAR_RELATION_LEQ = 0
@@ -55,11 +55,10 @@ def get_complexity_linear_leq_c(n: int, parameters: NDArray) -> int:
 
 def get_state_linear_leq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
+    Returns the size of the state block: the change report cell.
 
-    The cell is untrailed, and could not be anything else: it describes the call that has just happened,
-    not the node, so there is nothing about it to restore. The engine pre-sets it to 1 and reads it back
-    once, between the call and the write-back it decides.
+    It is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
+    after.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -109,9 +108,8 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min / domain_sum_max bracket the value of (sum a_i * x_i - a_n): domain_sum_min is
-    # its largest possible value, domain_sum_max its smallest. The constraint holds when this value
-    # can be <= 0, i.e. domain_sum_max <= 0; it is entailed once domain_sum_min <= 0.
+    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest. The constraint can hold
+    # when domain_sum_max <= 0; it is entailed when domain_sum_min <= 0.
     domain_sum_min = domain_sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
@@ -127,9 +125,8 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
         return PROP_ENTAILMENT
     if domain_sum_max > 0:
         return PROP_INCONSISTENCY
-    # A single pass reaches the fixpoint: the bounds are derived from domain_sum_max, and
-    # tightening x_max (factor > 0) or x_min (factor < 0) never changes domain_sum_max, so a
-    # second pass would compute the same bounds. domain_sum_min is updated to detect entailment.
+    # One pass reaches the fixpoint: the bounds come from domain_sum_max, and the writes do not change it.
+    # domain_sum_min detects the entailment.
     changed = False
     for i in range(n):
         factor = factors[i]
@@ -154,7 +151,7 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     if domain_sum_min <= 0:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -205,8 +202,8 @@ def linear_constant(parameters: NDArray, terms: int) -> int:
 @njit(cache=True, inline="always")
 def linear_slack(domains: NDArray, parameters: NDArray, terms: int, sign: int, var_idx: int) -> int:
     """
-    Returns sign * c minus the smallest value of sum(sign * a_i * x_i) over the terms other than var_idx: the room
-    that the side sum(sign * a_i * x_i) <= sign * c leaves to the term var_idx, negative when the side fails.
+    Returns sign * c minus the smallest value of sum(sign * a_i * x_i) over the other terms: the room that the side
+    leaves to term var_idx, negative when the side fails.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -243,15 +240,14 @@ def explain_linear(
     out: NDArray,
 ) -> int:
     """
-    Explains a literal, or a failure, of sum(a_i * x_i) <= c, >= c or = c (design/proposals/lcg.md, 5.2).
+    Explains a literal or a failure of sum(a_i * x_i) <= c, >= c or = c (design/proposals/lcg.md, 5.2).
 
-    The side sum(s * a_i * x_i) <= s * c (s is 1 or -1) bounds each term by the smallest values of the other terms:
-    the explanation is [x_i >= min_i] for s * a_i > 0, and [x_i <= max_i] for s * a_i < 0, for each other term with a
-    factor. For a literal, s is the side that bounds the variable in the direction of the literal; for a failure, it is
-    the side that the bounds violate.
+    The side sum(s * a_i * x_i) <= s * c bounds each term by the smallest values of the other terms: [x_i >= min_i] for
+    s * a_i > 0, [x_i <= max_i] for s * a_i < 0. For a literal, s is the side that bounds the variable in its direction;
+    for a failure, the violated side.
 
-    This is correct only when the bounds that the call read force the literal, or the failure. The loop of
-    linear_eq_c can use a bound that the call changed (5.2): then the explanation falls back to the naive one.
+    This needs the bounds that the call read to force the literal: when the loop of linear_eq_c uses a changed bound,
+    the explanation is the naive one.
 
     :param domains: the bounds that the call read
     :type domains: NDArray

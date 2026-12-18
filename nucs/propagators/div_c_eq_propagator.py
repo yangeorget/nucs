@@ -77,12 +77,11 @@ def _tdiv(x: int, m: int) -> int:
 @njit(cache=True)
 def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x \\div c = y` for a constant non-zero divisor c, with truncated division (the quotient
-    is rounded toward zero), i.e. the FlatZinc/MiniZinc ``int_div`` semantics with a fixed divisor.
+    Implements :math:`x \\div c = y` for a constant non-zero c, with truncated division (rounded toward zero), as
+    ``int_div`` of FlatZinc.
 
-    The quotient is monotonic in x for a fixed c, so filtering is bound-consistent in a single pass: y is
-    tightened to the image of x's bounds, then x is pruned back to the preimage of y's bounds. The magnitude
-    of c is used throughout since ``x div c = -(x div |c|)`` for a negative c.
+    The quotient is monotone in x, so one pass is bound consistent: y gets the image of the bounds of x, then x the
+    preimage of the bounds of y. ``x div c = -(x div |c|)`` for a negative c.
 
     :param domains: the domains of the variables, x is the first domain, y the second
     :type domains: NDArray
@@ -97,10 +96,10 @@ def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     x = domains[0]
     y = domains[1]
     c = int(parameters[0])
-    if c == 0:  # division by zero is undefined: the constraint holds for no value
+    if c == 0:  # division by zero: no value satisfies the constraint
         return PROP_INCONSISTENCY
-    m = abs(c)  # x div c = -(x div m); work with the positive magnitude and flip the sign for c < 0
-    # tighten y to the image of x's bounds; _tdiv is monotonic non-decreasing in x
+    m = abs(c)  # x div c = -(x div m): use the positive m and change the sign for c < 0
+    # _tdiv is monotone in x
     q_xmin = _tdiv(x[DOMAIN_MIN], m)
     q_xmax = _tdiv(x[DOMAIN_MAX], m)
     if c > 0:
@@ -113,15 +112,14 @@ def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
     y[DOMAIN_MAX] = min(y[DOMAIN_MAX], new_y_max)
     if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
         return PROP_INCONSISTENCY
-    # prune x to the preimage of y's bounds, mapping y back to the quotient q = x div m
+    # prune x to the preimage of the bounds of y
     if c > 0:
         ql = y[DOMAIN_MIN]
         qu = y[DOMAIN_MAX]
     else:
         ql = -y[DOMAIN_MAX]
         qu = -y[DOMAIN_MIN]
-    # smallest x with (x div m) >= ql is the lower edge of the ql block; largest x with (x div m) <= qu is
-    # the upper edge of the qu block
+    # the smallest x with (x div m) >= ql, and the largest x with (x div m) <= qu
     new_x_min = ql * m if ql > 0 else ql * m - m + 1
     new_x_max = qu * m + m - 1 if qu >= 0 else qu * m
     x[DOMAIN_MIN] = max(x[DOMAIN_MIN], new_x_min)

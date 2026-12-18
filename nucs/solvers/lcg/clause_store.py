@@ -11,41 +11,22 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The store of the learned clauses, and their propagation with two watched literals (design/proposals/lcg.md, 1.8, 3.5
-and 4.4).
+The store of the learned clauses, and their propagation with two watched literals (design/proposals/lcg.md, 1.8, 3.5,
+4.4 and 4.8).
 
-A clause is a disjunction of bound literals. The store keeps the literals of all the clauses, one after the other
-(clause_lits), and the first literal of each clause (clause_start), CSR style. Clause c owns the watches 2c and 2c + 1,
-which watch its literals 0 and 1: the propagation keeps the two watched literals at the first two positions of the
-clause.
+The literals of all the clauses are in clause_lits, CSR style, with the start of each clause in clause_start. Clause c
+owns the watches 2c and 2c + 1, on its first two literals.
 
-A literal [x >= v] becomes false when the upper bound of x goes below v, so its watch belongs to the bound (x, MAX)
-(design/proposals/lcg.md, 4.8). Each value of a watched literal has a node with its own list of watches, and the nodes
-of a bound are in a list (bound_head) in the order in which they become false: the key of a node is the value of its
-literal on the MIN side of the bound and the negated value on the MAX side, and a node is false when its key is lower
-than the key of the bound. A bound change visits only the nodes that it makes false, so each watch is visited once,
-when its literal becomes false, as in SAT.
+A watch belongs to a bound: [x >= v] becomes false when x.max goes below v. Each watched value of a bound has a node
+with a list of watches, and the nodes of a bound are in the order in which they become false. A bound change visits only
+the nodes that it makes false, so each watch is visited once, as in SAT.
 
-The queue of the bounds whose watches must be visited is the implication trail itself: each row is a bound that
-changed, and clause_head is the first row whose watches the propagation has not visited yet. This is the propagation
-head of a SAT solver. A backtrack moves the head down to the top of the implication trail. After the walk of a row,
-the row keeps the last node of its bound that is false at its value (ITRAIL_NODE): the walk of the next change of the
+The queue of the bound changes is the implication trail: clause_head is the first row that the propagation did not
+visit. Each row keeps the last node of its bound that is false at its value (ITRAIL_NODE), and the next walk of the
 bound starts after it. A backtrack pops rows and has nothing to undo.
 
-A node is made when a literal gets its first watch and its value has no node: a binary search in the nodes that the
-last rebuild sorted (bound_start), then a walk over the nodes made since. The literal keeps its node (LIT_NODE), so a
-literal looks for its node once. The reduction rebuilds the nodes of the watched literals.
-
-The store deletes clauses to stay small (design/proposals/lcg.md, 6.4, "By use"): the walk marks each clause that
-sets a literal or fails (clause_used), and after a number of conflicts that grows at each reduction,
-reduce_clause_store deletes clauses, those with no mark first. It keeps a clause that is the reason of a row of the
-implication trail, a clause of a nogood of the decisions (KEPT_CLAUSE_LBD), and a clause with an LBD of at most
-REDUCTION_GLUE_LBD that has a mark. It then moves the other clauses down, gives the rows of the implication trail the
-new numbers of their clauses, rebuilds the nodes, and clears the marks.
-
-A learned clause with one literal has no second watch, and nothing would wake it. It asserts at level 0, where no
-backjump undoes it, but a return to the root (a restart, OPTIM_RESET) undoes it too. Thus the store keeps such a clause
-in unit_lits, and the search applies it again at each return to the root (design/proposals/lcg.md, 4.7).
+The store deletes clauses by use (lcg.md, 6.4): see reduce_clause_store. A unit clause has no second watch, so the store
+keeps it in unit_lits, and the search applies it again at each return to the root (lcg.md, 4.7).
 """
 
 import numpy as np
@@ -71,47 +52,44 @@ from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_is
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.state import tighten_at
 
-# The column of clause_lits after the literal: the node of the literal, -1 when the literal has had no watch since the
-# last rebuild of the nodes.
+# The column of clause_lits after the literal: its node, -1 when it has had no watch since the last rebuild.
 LIT_NODE = LIT_WIDTH
 CLAUSE_LIT_WIDTH = LIT_WIDTH + 1
 
-# The columns of nodes. Watches is a flat array: clause c owns the watches 2c and 2c + 1, and watches[w] is the next
-# watch of the node of w, -1 at the end.
-# the value of the literal, negated when the bound of the node is a MAX. It fits in an int32: only [x >= INT32_MIN]
-# would not, and this literal is always true, so no clause has it
+# The columns of nodes. Clause c owns the watches 2c and 2c + 1; watches[w] is the next watch of the node of w, -1 at
+# the end. NODE_KEY is the value of the literal, negated for a MAX bound; it fits in an int32, because no clause has [x
+# >= INT32_MIN].
 NODE_KEY = 0
-NODE_NEXT = 1  # the next node of the same bound, in the order of the keys, -1 at the end
-NODE_WATCH = 2  # the first watch of the node, -1 when the node has none
+NODE_NEXT = 1  # in the order of the keys, -1 at the end
+NODE_WATCH = 2  # -1 when none
 NODE_WIDTH = 3
 
 # The cells of store_top.
-STORE_CLAUSE_NB = 0  # the number of clauses in the store
-STORE_LIT_NB = 1  # the number of literals of these clauses
-STORE_UNIT_NB = 2  # the number of clauses with one literal, in unit_lits
-STORE_REDUCTION_CONFLICT_NB = 3  # the number of conflicts (STATS_LCG_IDX_CONFLICT_NB) at which the next reduction runs
-STORE_NODE_NB = 4  # the number of nodes in use
+STORE_CLAUSE_NB = 0
+STORE_LIT_NB = 1
+STORE_UNIT_NB = 2  # in unit_lits
+STORE_REDUCTION_CONFLICT_NB = 3  # the conflict count of the next reduction
+STORE_NODE_NB = 4
 STORE_WIDTH = 5
 
-# The reductions of the store, as in Glucose: the first one after REDUCTION_FIRST conflicts, and each next one after
-# REDUCTION_INCREMENT conflicts more than the interval before it.
+# The reductions of the store, as in Glucose: the first after REDUCTION_FIRST conflicts, and each interval
+# REDUCTION_INCREMENT conflicts longer than the one before.
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
-REDUCTION_GLUE_LBD = 2  # a clause with an LBD of at most this value is kept while the walk marks it
-# the LBD that the store gives the clause of a nogood of the decisions, such as the nogood of a solution: the reduction
-# keeps each clause with this LBD, with or without a mark of use (reduce_clause_store)
+REDUCTION_GLUE_LBD = 2  # the reduction keeps a marked clause with an LBD of at most this value
+# the LBD of the clause of a nogood of the decisions (such as that of a solution): the reduction always keeps it
 KEPT_CLAUSE_LBD = 0
 
-# What propagate_clauses returns when no clause fails; a clause that fails returns its index instead.
-CLAUSES_PROPAGATED = -1  # the propagation visited the watches of all the rows
-CLAUSES_ITRAIL_FULL = -2  # the implication trail has no room for the next row
+# What propagate_clauses returns when no clause fails; a failed clause returns its index.
+CLAUSES_PROPAGATED = -1
+CLAUSES_ITRAIL_FULL = -2
 
 
 @njit(cache=True, inline="always")
 def bound_key(side: int, value: int) -> int:
     """
     Returns the key of a value of a bound: the value for a MIN, the negated value for a MAX. A bound change makes the
-    key of the bound larger, and a node is false when its key is lower than the key of its bound.
+    key of the bound larger, and a node is false when its key is lower.
 
     :param side: the side of the bound, DOMAIN_MIN or DOMAIN_MAX
     :type side: int
@@ -121,7 +99,7 @@ def bound_key(side: int, value: int) -> int:
     :return: the key
     :rtype: int
     """
-    # in 64 bits: the negation of the lowest int32 does not fit in 32 bits
+    # 64 bits: the negation of the lowest int32 does not fit in 32 bits
     key = int(np.int64(value))
     return key if side == DOMAIN_MIN else -key
 
@@ -129,8 +107,7 @@ def bound_key(side: int, value: int) -> int:
 @njit(cache=True, inline="always")
 def last_node_below(nodes: NDArray, first: int, end: int, key: int) -> int:
     """
-    Returns the last node with a key lower than key among the nodes first to end - 1, which are in the order of their
-    keys, or -1 when there is none.
+    Returns the last node with a key lower than key among the sorted nodes first to end - 1, or -1 when there is none.
 
     :param nodes: the nodes, in the NODE_* columns
     :type nodes: NDArray
@@ -160,10 +137,10 @@ def find_node(
     bound_head: NDArray, nodes: NDArray, bound_start: NDArray, store_top: NDArray, bound: int, key: int
 ) -> int:
     """
-    Returns the node of a key in the list of a bound, and makes it when the list has none.
+    Returns the node of a key in the list of a bound, and makes it when there is none.
 
-    The nodes of the last rebuild are sorted, so a binary search finds the last of them before the key; the nodes made
-    since are in the list after it.
+    The nodes of the last rebuild are sorted, so a binary search finds the last one before the key; the newer nodes come
+    after it.
 
     :param bound_head: the first node of each bound, -1 when the bound has none
     :type bound_head: NDArray
@@ -236,7 +213,7 @@ def watch_literal(
     """
     node = clause_lits[lit, LIT_NODE]
     if node < 0:
-        # the literal [x >= v] becomes false by a change of x.max, and [x <= v] by a change of x.min
+        # [x >= v] becomes false when x.max changes, [x <= v] when x.min changes
         bound = clause_lits[lit, LIT_VAR_SIDE] ^ 1
         node = find_node(
             bound_head, nodes, bound_start, store_top, bound, bound_key(bound & 1, clause_lits[lit, LIT_VALUE])
@@ -378,16 +355,13 @@ def propagate_clauses(
     Visits the watches that the bound changes since clause_head make false, and propagates the clauses (design 4.4 and
     4.8).
 
-    For a row, the walk starts after the node that the previous row of the same bound keeps (ITRAIL_NODE), and visits
-    the nodes that the row makes false: those with a key lower than the key of the new value. Each watch of these nodes
-    is false: if the other watched literal is true, the clause holds; else the watch moves to a literal of the clause
-    that is not false; else, if the other watched literal is false, the clause fails; else the other watched literal
-    must be true, and the propagation sets it, with REASON_CLAUSE. A clause that sets a literal or fails gets its mark
-    of use (clause_used). At the end of the walk, the row keeps its last false node.
+    For a row, the walk starts after the node that the previous row of the bound keeps, and visits the nodes with a key
+    lower than the key of the new value. For each false watch: if the other watched literal is true, the clause holds;
+    else the watch moves to a literal that is not false; else the clause fails, or sets the other watched literal
+    (REASON_CLAUSE). A clause that sets a literal or fails gets a mark of use.
 
-    The propagation stops at a failed clause, or when the implication trail has no room for one more row beside the
-    reserve; the head then stays at the row that it visits, and the next call visits this row again, from its start. A
-    second visit of a watch changes nothing that the first one did.
+    The propagation stops at a failed clause, or when the implication trail has no room for one more row; the next call
+    then visits the same row again, which changes nothing.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -464,7 +438,7 @@ def propagate_clauses(
                     previous = watch
                     watch = next_watch
                     continue
-                # a literal that is not false takes the place of the watched one
+                # a literal that is not false replaces the watched one
                 replacement = start + 2
                 end = clause_start[clause + 1]
                 while replacement < end and lit_is_false(
@@ -531,10 +505,9 @@ def store_clause(
     lbd: int,
 ) -> int:
     """
-    Adds a clause of at least two literals to the store, with no watch and no node yet: attach_clause links its
-    watches.
+    Adds a clause of at least two literals to the store, with no watch yet: attach_clause links its watches.
 
-    The caller makes sure that the clause fits: nothing here tests the size of the store.
+    The caller makes sure that the clause fits.
 
     :param clause_lits: the literals of the clauses, one row [LIT_VAR_SIDE, LIT_VALUE, LIT_NODE] for each
     :type clause_lits: NDArray
@@ -563,7 +536,7 @@ def store_clause(
     clause_lits[start : start + lit_nb, LIT_NODE] = -1
     clause_start[clause + 1] = start + lit_nb
     clause_lbd[clause] = lbd
-    clause_used[clause] = 0  # the assertion at the backjump is not a use: each new clause sets its literal once
+    clause_used[clause] = 0  # the assertion at the backjump is not a use
     store_top[STORE_CLAUSE_NB] = clause + 1
     store_top[STORE_LIT_NB] = start + lit_nb
     return clause
@@ -572,9 +545,9 @@ def store_clause(
 @njit(cache=True, inline="always")
 def store_unit(unit_lits: NDArray, store_top: NDArray, var_side: int, value: int) -> None:
     """
-    Adds a clause of one literal to the store of the unit clauses.
+    Adds a clause of one literal to the unit clauses.
 
-    The caller makes sure that the clause fits: nothing here tests the size of the store.
+    The caller makes sure that the clause fits.
 
     :param unit_lits: the unit clauses, one row [LIT_VAR_SIDE, LIT_VALUE] for each
     :type unit_lits: NDArray
@@ -619,15 +592,13 @@ def attach_clause(
     propagator_infos: NDArray,
 ) -> bool:
     """
-    Links the watches of a clause that store_clause added, at the level where the search continues, and sets its
-    literal when the clause is unit there.
+    Links the watches of a new clause at the level where the search continues, and sets its literal when the clause is
+    unit there.
 
-    The two watched literals are the literals that are not false, or, when fewer than two are not false, the false
-    literals that became false last: when the search backjumps, these become free first. When exactly one literal is
-    not false, the clause sets it, with REASON_CLAUSE. When all the literals are false, the level violates the clause:
-    the watches are linked all the same, and the call returns false, so that the caller analyzes the clause as a
-    conflict; the propagation then goes back to the row that made the second watch false, so that it finds the clause
-    again when a backjump makes it unit.
+    The watches go to the literals that are not false, or else to the literals that became false last, which a backjump
+    frees first. With one literal not false, the clause sets it (REASON_CLAUSE). With all the literals false, the call
+    returns false and the caller analyzes the clause as a conflict; the propagation goes back to the row that made the
+    second watch false, so that it finds the clause again when a backjump makes it unit.
 
     :param clause: the clause
     :type clause: int
@@ -683,7 +654,7 @@ def attach_clause(
     """
     start = clause_start[clause]
     end = clause_start[clause + 1]
-    # the rank of a literal: the row that made it false, and above all the rows for a literal that is not false
+    # the rank of a literal: the row that made it false, or above all the rows when it is not false
     first = second = -1
     first_rank = second_rank = -2
     free_nb = 0
@@ -701,7 +672,7 @@ def attach_clause(
             first, first_rank = lit, rank
         elif rank > second_rank:
             second, second_rank = lit, rank
-    # the two best literals go to the first two positions; the first swap can move the second best literal
+    # the two best literals go first; the first swap can move the second best one
     swap_lits(clause_lits, start, first)
     swap_lits(clause_lits, start + 1, first if second == start else second)
     for slot in range(2):
@@ -709,12 +680,10 @@ def attach_clause(
             clause_lits, bound_head, nodes, bound_start, watches, store_top, (clause << 1) | slot, start + slot
         )
     if free_nb == 0:
-        # the caller analyzes the clause as a conflict, then backjumps. A backjump that keeps the second watch false and
-        # frees the first one makes the clause unit, and no later change of the bound of the second watch visits it:
-        # the walks start after the node of the last row of the bound (design/proposals/lcg.md, 4.8). Thus the
-        # propagation goes back to the row that made the second watch false, and visits it again. The clause gets no mark
-        # of use, as the walk would give it at a failure: the analysis learns a new clause from it at once, and the
-        # search uses the new clause (design/proposals/lcg.md, 6.4, "By use": only the walk sets the mark)
+        # The caller analyzes the clause, then backjumps. A backjump can make the clause unit with its second watch
+        # still false, and no later walk visits it (design/proposals/lcg.md, 4.8). Thus the propagation goes back to the
+        # row that made the second watch false. The clause gets no mark of use: only the walk sets the mark (lcg.md,
+        # 6.4).
         if second_rank >= 0:
             clause_head[0] = min(clause_head[0], second_rank)
         return False
@@ -764,8 +733,7 @@ def apply_units(
     propagator_infos: NDArray,
 ) -> bool:
     """
-    Applies the unit clauses at the root, after a return to the root, with REASON_ROOT: they hold for the rest of the
-    search.
+    Applies the unit clauses at the root, with REASON_ROOT: they hold for the rest of the search.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -889,18 +857,16 @@ def reduce_clause_store(
     itrail_sz: int,
 ) -> int:
     """
-    Deletes clauses that the store can delete, by use (design/proposals/lcg.md, 6.4, "By use"). A clause that is the
-    reason of a row of the implication trail is locked: the conflict analysis can still read it. A clause of a nogood
-    of the decisions (KEPT_CLAUSE_LBD) is kept, and so is a clause with an LBD of at most REDUCTION_GLUE_LBD that has a
-    mark of use. The others are candidates, in this order: the clauses with no mark first, then the highest LBD first,
-    then the oldest first. The first half of the candidates is deleted. After the reduction, the marks are cleared.
+    Deletes clauses by use (design/proposals/lcg.md, 6.4).
 
-    The other clauses move down, in the same order, with their literals in the same order: the two watched literals
-    stay at the first two positions. The rows with REASON_CLAUSE get the new numbers of their clauses, and the nodes
-    are made again (rebuild_nodes). A watch only tells which literals of a clause are watched, so the propagation of
-    the clauses (clause_head) continues as before.
+    A clause that is the reason of a trail row is locked. The clause of a nogood of the decisions (KEPT_CLAUSE_LBD) is
+    kept, and so is a marked clause with an LBD of at most REDUCTION_GLUE_LBD. The others are candidates: no mark first,
+    then the highest LBD, then the oldest; the first half is deleted. The marks are then cleared.
 
-    The caller calls it only when no conflict is pending: a pending conflict can name a clause.
+    The kept clauses move down in order, with their watched literals first. The REASON_CLAUSE rows get the new clause
+    numbers, and rebuild_nodes makes the nodes again.
+
+    Call it only when no conflict is pending: a pending conflict can name a clause.
 
     :param clause_lits: the literals of the clauses, one row [LIT_VAR_SIDE, LIT_VALUE, LIT_NODE] for each
     :type clause_lits: NDArray
@@ -933,11 +899,11 @@ def reduce_clause_store(
     kept = np.ones(clause_nb, dtype=np.bool_)
     for row in range(itrail_sz):
         if itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
-            kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: not a candidate, and kept below
+            kept[itrail[row, ITRAIL_REASON_DATA]] = False  # locked: kept, and not a candidate
     lbds = clause_lbd[:clause_nb]
     used = clause_used[:clause_nb] != 0
     candidates = np.nonzero(kept & (lbds > KEPT_CLAUSE_LBD) & np.logical_not(used & (lbds <= REDUCTION_GLUE_LBD)))[0]
-    # the clauses with no mark first, then the highest LBD: a stable sort keeps the oldest first among equals
+    # the clauses with no mark first, then the highest LBD; the stable sort keeps the oldest first
     order_keys = used[candidates].astype(np.int64) * (np.int64(1) << 32) - lbds[candidates]
     deleted = candidates[np.argsort(order_keys, kind="mergesort")[: len(candidates) >> 1]]
     kept[:] = True
@@ -949,15 +915,15 @@ def reduce_clause_store(
         if kept[clause]:
             start = clause_start[clause]
             end = clause_start[clause + 1]
-            # the literals move down, never up: a copy in increasing order reads each cell before it writes it
+            # the literals move only down: a copy in increasing order reads each cell before it writes it
             for lit in range(start, end):
                 clause_lits[lit_nb + lit - start, LIT_VAR_SIDE] = clause_lits[lit, LIT_VAR_SIDE]
                 clause_lits[lit_nb + lit - start, LIT_VALUE] = clause_lits[lit, LIT_VALUE]
             lit_nb += end - start
-            # clause_sz + 1 <= clause + 1: the cell of the next clause is still read after this write
+            # the cell of the next clause is still read after this write
             clause_start[clause_sz + 1] = lit_nb
             clause_lbd[clause_sz] = clause_lbd[clause]
-            clause_used[clause_sz] = 0  # a new window starts for each clause that the reduction keeps
+            clause_used[clause_sz] = 0  # each kept clause starts a new window
             new_clauses[clause] = clause_sz
             clause_sz += 1
     store_top[STORE_CLAUSE_NB] = clause_sz
@@ -982,13 +948,11 @@ def rebuild_nodes(
     itrail_sz: int,
 ) -> None:
     """
-    Makes the nodes again from the watched literals of the store, and gives each row of the implication trail the last
-    node of its bound that is false at its value (design/proposals/lcg.md, 4.8).
+    Makes the nodes again from the watched literals, and gives each trail row the last node of its bound that is false
+    at its value (design/proposals/lcg.md, 4.8).
 
-    The nodes of a bound get consecutive rows, in the order of their keys, and bound_start tells where they start: the
-    lookups of find_node search them by bisection. A node with no watch goes away. The literals that are not watched
-    lose their node. The rows of the implication trail can be at any level, and the next walk of a bound starts after
-    the node of its last row.
+    The nodes of a bound get consecutive rows in key order, from bound_start, for the bisection of find_node. A node
+    with no watch goes away, and a literal with no watch loses its node.
 
     :param clause_lits: the literals of the clauses, one row [LIT_VAR_SIDE, LIT_VALUE, LIT_NODE] for each
     :type clause_lits: NDArray
@@ -1012,7 +976,7 @@ def rebuild_nodes(
     """
     clause_nb = store_top[STORE_CLAUSE_NB]
     clause_lits[: store_top[STORE_LIT_NB], LIT_NODE] = -1
-    # one sort key for each watch: its bound in the high 32 bits, the key of its literal, made positive, in the low ones
+    # the bound of the watch in the high 32 bits, the key of its literal, made positive, in the low ones
     watch_keys = np.empty(clause_nb << 1, dtype=np.int64)
     for watch in range(clause_nb << 1):
         lit = clause_start[watch >> 1] + (watch & 1)
@@ -1055,9 +1019,8 @@ def allocate_clause_store(
     """
     Allocates an empty store of learned clauses.
 
-    The store has as many nodes as literals: a node is made only for a literal that gets a watch and has no node yet,
-    and the rebuild makes at most one node for each watched literal, so the nodes never outnumber the literals. When
-    clause_lits grows, nodes must grow with it.
+    There are never more nodes than literals, so the store has as many nodes as literals: when clause_lits grows, nodes
+    must grow with it.
 
     :param domain_nb: the number of variables of the problem
     :type domain_nb: int

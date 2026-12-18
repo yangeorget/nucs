@@ -30,7 +30,7 @@ class TSPProblem(CircuitProblem):
         min_costs = [min([cost for cost in cost_row if cost > 0]) for cost_row in costs]
         self.succ_costs = self.add_variables([(min_costs[i], max_costs[i]) for i in range(n)])
         self.pred_costs = self.add_variables([(min_costs[i], max_costs[i]) for i in range(n)])
-        self.total_cost = self.add_variable((sum(min_costs), sum(max_costs)))  # the total cost
+        self.total_cost = self.add_variable((sum(min_costs), sum(max_costs)))
         for i in range(n):
             self.add_propagator(ALG_ELEMENT_EQ, [i, self.succ_costs + i], costs[i])
             self.add_propagator(ALG_ELEMENT_EQ, [n + i, self.pred_costs + i], costs[i])

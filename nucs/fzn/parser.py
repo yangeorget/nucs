@@ -11,12 +11,11 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-A hand-rolled tokenizer and recursive-descent parser for the FlatZinc subset that NuCS supports.
+A tokenizer and recursive-descent parser for the FlatZinc subset of NuCS.
 
-The parser turns FlatZinc text into a flat list of statement IR objects (:class:`ParDecl`,
-:class:`VarDecl`, :class:`ArrayDecl`, :class:`Constraint`, :class:`Solve`). It performs no semantic
-resolution: identifiers are kept as :class:`Id` and ranges as :class:`Range`; the model layer turns these
-into NuCS variables and constants.
+It turns FlatZinc text into a list of statements (:class:`ParDecl`, :class:`VarDecl`, :class:`ArrayDecl`,
+:class:`Constraint`, :class:`Solve`), with no semantic resolution: the model layer resolves :class:`Id` and
+:class:`Range`.
 """
 
 from dataclasses import dataclass, field
@@ -24,7 +23,7 @@ from typing import Union
 
 from nucs.fzn.errors import FznParseError, FznUnsupportedError
 
-# A wide finite fallback for unbounded "var int" declarations (NuCS only supports finite interval domains).
+# The bounds of an unbounded "var int": NuCS supports only finite domains.
 DEFAULT_INT_MIN = -(1 << 27)
 DEFAULT_INT_MAX = 1 << 27
 
@@ -67,8 +66,8 @@ class SetLit:
     values: list[int]
 
 
-# A term is an int, a bool, an identifier, a range, an array access, a set literal, a call ``name(args)``
-# (e.g. a nested search annotation), or a (possibly nested) list of terms.
+# A term is an int, a bool, an identifier, a range, an array access, a set literal, a call (such as a nested search
+# annotation) or a list of terms.
 Term = Union[int, float, bool, Id, Range, "ArrayAccess", "SetLit", "Ann", list]
 
 
@@ -104,7 +103,7 @@ class VarDecl:
     annotations: list[Ann] = field(default_factory=list)
     rhs: Term | None = None
     is_bool: bool = False
-    values: list[int] | None = None  # explicit allowed values for a non-contiguous domain
+    values: list[int] | None = None  # the values of a domain with holes
 
 
 @dataclass
@@ -121,7 +120,7 @@ class ArrayDecl:
     hi: int | None = None
     size: int | None = None
     is_bool: bool = False
-    values: list[int] | None = None  # explicit allowed values for a non-contiguous element domain
+    values: list[int] | None = None  # the values of an element domain with holes
 
 
 @dataclass
@@ -148,7 +147,7 @@ class Solve:
 
 Statement = ParDecl | VarDecl | ArrayDecl | Constraint | Solve
 
-# Multi-character punctuation, longest first so that "::" and ".." are matched before ":" and ".".
+# Longest first, so that "::" and ".." match before ":" and ".".
 _PUNCT2 = ("::", "..")
 _PUNCT1 = set(":;,()[]{}=")
 
@@ -323,17 +322,17 @@ class Parser:
                 return Range(tv, self.expect_int())
             return tv
         if tk == "STRING":
-            return Id(str(tv))  # strings only appear in annotations we ignore; keep as a opaque id
+            return Id(str(tv))  # strings occur only in ignored annotations
         if tk == "IDENT":
             if tv == "true":
                 return True
             if tv == "false":
                 return False
-            if self.accept("PUNCT", "["):  # array element access name[index]
+            if self.accept("PUNCT", "["):
                 index = self.expect_int()
                 self.expect("PUNCT", "]")
                 return ArrayAccess(str(tv), index)
-            if self.accept("PUNCT", "("):  # a call, e.g. a nested search in seq_search([int_search(...)])
+            if self.accept("PUNCT", "("):  # such as a nested search in seq_search([int_search(...)])
                 call_args = self.parse_arg_list()
                 self.expect("PUNCT", ")")
                 return Ann(str(tv), call_args)
@@ -389,11 +388,10 @@ class Parser:
 
     def parse_domain(self) -> tuple[int, int, list[int] | None]:
         """
-        Parses a scalar integer/bool domain after ``var``: ``int``, ``lo..hi``, ``{v,..}`` or ``bool``.
+        Parses a scalar domain after ``var``: ``int``, ``lo..hi``, ``{v,..}`` or ``bool``.
 
-        NuCS domains are intervals, so a non-contiguous ``{v,..}`` domain is returned as its (min, max)
-        interval together with the explicit list of allowed values; the model layer posts a member
-        constraint to enforce the holes. A contiguous domain returns ``None`` as its value list.
+        A ``{v,..}`` domain with holes gives its interval and the allowed values, and the model posts a member
+        constraint; a contiguous domain gives ``None`` as values.
 
         :return: the (lo, hi) bounds and, for a non-contiguous set, the list of allowed values
         :rtype: Tuple[int, int, Optional[List[int]]]
@@ -422,7 +420,7 @@ class Parser:
             self.expect("PUNCT", "}")
             values = sorted(set(values))
             lo, hi = values[0], values[-1]
-            # A contiguous set is exactly its interval, so no member constraint is needed.
+            # a contiguous set needs no member constraint
             if values == list(range(lo, hi + 1)):
                 return lo, hi, None
             return lo, hi, values
@@ -481,7 +479,7 @@ class Parser:
         """
         self.expect("IDENT", "array")
         self.expect("PUNCT", "[")
-        index_set = self.parse_term()  # the index set, e.g. 1..N; its size is needed for arrays without a literal
+        index_set = self.parse_term()  # such as 1..N; an array without a literal needs its size
         self.expect("PUNCT", "]")
         size = index_set.hi - index_set.lo + 1 if isinstance(index_set, Range) else None
         self.expect("IDENT", "of")
@@ -513,11 +511,10 @@ class Parser:
 
 def _float_end(text: str, start: int, end: int) -> int:
     """
-    Returns where the number starting at ``start`` ends, which is past ``end`` when the integer literal ending at
-    ``end`` is in fact the head of a float literal.
+    Returns where the number at ``start`` ends: past ``end`` when the integer literal is the head of a float.
 
-    A ``.`` only starts a float when a digit follows, which leaves the ``lo..hi`` range punctuation intact. The
-    tokenizer makes a FLOAT token of a float, and accepts it only in an annotation (see _reject_floats).
+    A ``.`` starts a float only before a digit, so ``lo..hi`` stays a range. A float is accepted only in an annotation
+    (see _reject_floats).
 
     :param text: the FlatZinc source
     :type text: str
@@ -548,8 +545,8 @@ def _float_end(text: str, start: int, end: int) -> int:
 
 def _append_number(tokens: list[tuple[str, object]], text: str, start: int, end: int) -> int:
     """
-    Appends the INT token of the integer literal between ``start`` and ``end``, or the FLOAT token of the float
-    literal it starts.
+    Appends the INT token of the integer literal between ``start`` and ``end``, or the FLOAT token of the float that it
+    starts.
 
     :param tokens: the tokens so far
     :type tokens: List[Tuple[str, object]]
@@ -573,16 +570,15 @@ def _append_number(tokens: list[tuple[str, object]], text: str, start: int, end:
 
 def _reject_floats(tokens: list[tuple[str, object]]) -> None:
     """
-    Raises on the first float literal outside the arguments of an annotation.
+    Raises on the first float literal outside an annotation.
 
-    NuCS has no float variables, but an annotation can take a float, such as the base of restart_geometric. The
-    check runs on the whole input before parsing, so a float anywhere else is reported as the type error it really
-    is, whatever statement it is in.
+    NuCS has no float variables, but an annotation can take a float (the base of restart_geometric). The check runs
+    before the parsing, so a float is reported as a type error.
 
     :param tokens: the tokens of the whole input
     :type tokens: List[Tuple[str, object]]
     """
-    depth = 0  # the parentheses still open since an annotation name
+    depth = 0  # the open parentheses after an annotation name
     for idx, (kind, value) in enumerate(tokens):
         if depth == 0 and kind == "PUNCT" and value == "(":
             if idx >= 2 and tokens[idx - 1][0] == "IDENT" and tokens[idx - 2] == ("PUNCT", "::"):
@@ -618,11 +614,11 @@ def tokenize(text: str) -> list[tuple[str, object]]:
         if c in " \t\r\n":
             i += 1
             continue
-        if c == "%":  # line comment
+        if c == "%":
             while i < n and text[i] != "\n":
                 i += 1
             continue
-        if c == '"':  # string literal
+        if c == '"':
             i += 1
             start = i
             while i < n and text[i] != '"':

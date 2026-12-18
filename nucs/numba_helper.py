@@ -21,14 +21,11 @@ from numba.extending import intrinsic
 from numba.typed import List as NumbaList  # type: ignore
 from numpy.typing import NDArray
 
-# Numba's own parse of the setting (an int, so NUMBA_DISABLE_JIT=0 means the JIT is on): reading the raw
-# variable instead would take the string "0" as true and run the no-JIT paths under the JIT.
+# Numba's parse of the setting: the raw variable "0" would read as true
 NUMBA_DISABLE_JIT = bool(config.DISABLE_JIT)  # type: ignore[attr-defined]  # set dynamically by Numba
 
-# These function tables are Numba typed lists under the JIT and plain Python lists under
-# NUMBA_DISABLE_JIT; both are indexed and measured the same way, so they are typed structurally as
-# read-only sequences. The Callable element signatures mirror SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC in
-# nucs.heuristics.heuristics (under the JIT the element is actually a Numba FunctionType, which has no Python type).
+# Numba typed lists under the JIT, Python lists without it: typed as read-only sequences. The signatures mirror
+# SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC.
 VariableHeuristicFunctions = Sequence[
     Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
 ]
@@ -55,11 +52,10 @@ def addresses_from_functions(
     functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
 ) -> NDArray:
     """
-    Returns the compiled-wrapper addresses of the given functions.
+    Returns the compiled-wrapper addresses of the functions.
 
-    Resolving an address forces Numba to materialize the compiled code, which is costly: when used is provided,
-    only those indices are resolved and the remaining slots share the address of the filler function
-    (which is never called but keeps the table indexable by any function index).
+    Resolving an address compiles the code, which costs: with used, only these indices are resolved, and the others get
+    the address of the filler function, which is never called.
 
     :param functions: the functions
     :type functions: List[Callable]
@@ -88,13 +84,11 @@ def build_function_ptrs(
     functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
 ) -> Any:
     """
-    Materializes a typed list of function pointers of the given Numba FunctionType.
+    Builds a typed list of function pointers of a Numba FunctionType.
 
-    Resolving a function object to its compiled-wrapper address is an interpreter-side operation, so it is
-    done here in plain Python; the jitted :func:`build_function_ptrs_from_addresses` then rebuilds the first-class function pointers
-    from those addresses. Built once at solver init so the inner loops avoid rebuilding it on every call.
-    When used is provided, only those indices are resolved (see :func:`addresses_from_functions`).
-    Under NUMBA_DISABLE_JIT, the functions are plain Python functions, and the table is a plain list of them.
+    The addresses are resolved in Python, then the jitted :func:`build_function_ptrs_from_addresses` makes the pointers,
+    once at solver init. With used, only these indices are resolved (see :func:`addresses_from_functions`). Under
+    NUMBA_DISABLE_JIT, the table is a list of the Python functions.
     """
     if NUMBA_DISABLE_JIT:
         return list(functions)

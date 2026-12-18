@@ -20,10 +20,9 @@ from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LINEAR_EQ_C
 
 class AlphanumericProblem(Problem):
     """
-    A general alphanumeric problem where letters represent unique values.
+    An alphanumeric problem: the letters have different values.
 
-    The sum of each letter's value in a word equals a target:
-    e.g. ALPHA puzzle: BALLET=45, CELLO=43, ...
+    The values of the letters of a word sum to a target, such as BALLET=45, CELLO=43 in the ALPHA puzzle.
     """
 
     def __init__(self, dataset: dict) -> None:

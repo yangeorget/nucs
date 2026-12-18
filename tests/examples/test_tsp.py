@@ -38,8 +38,8 @@ class TestTSP:
     @pytest.mark.parametrize(
         "name, city_nb, minimum, choice_nb",
         [
-            # the first 10 cities of gr17, with the same search as the full instances: 153 choices, which also run
-            # without the JIT; a brute force over all the tours gives the same optimum
+            # the first 10 cities of gr17: 153 choices, which also run without the JIT; a brute force gives the same
+            # optimum
             ("gr17", 10, 1637, 153),
             # the case above runs the same code without the JIT
             pytest.param("gr17", 17, 2085, 94926, marks=SLOW_WITHOUT_JIT),

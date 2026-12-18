@@ -37,8 +37,8 @@ class TestCumulative(PropagatorTest):
             ([(0, 10), (0, 10)], [2, 2, 1, 1, 2], PROP_CONSISTENCY, [[0, 10], [0, 10]]),
             # a fixed task occupies [2, 5) at height 1 on a capacity-1 resource: the second task is pushed past it
             ([(2, 2), (1, 10)], [3, 2, 1, 1, 1], PROP_CONSISTENCY, [[2, 2], [5, 10]]),
-            # variable heights: a fixed height-2 task fills [0, 4) of a capacity-3 resource, so a height-2 task
-            # (2 + 2 > 3) cannot overlap it and is pushed to 4
+            # a fixed task of height 2 fills [0, 4) of a capacity of 3, so a task of height 2 cannot overlap it: it
+            # starts at 4
             ([(0, 0), (0, 10)], [4, 2, 2, 2, 3], PROP_CONSISTENCY, [[0, 0], [4, 10]]),
             # overload: two fixed unit tasks both run during [1, 3) on a capacity-1 resource
             ([(0, 0), (1, 1)], [3, 3, 1, 1, 1], PROP_INCONSISTENCY, None),
@@ -50,9 +50,8 @@ class TestCumulative(PropagatorTest):
             ([(0, 0), (3, 3)], [3, 3, 1, 1, 1], PROP_ENTAILMENT, [[0, 0], [3, 3]]),
             # two height-1 tasks may overlap under capacity 2: fixed and consistent, entailed
             ([(0, 0), (0, 0)], [2, 2, 1, 1, 2], PROP_ENTAILMENT, [[0, 0], [0, 0]]),
-            # energetic reasoning, beyond timetabling: neither task has a compulsory part, but over [3, 6) the
-            # short task needs 1 of the 3 capacity-1 units, leaving room for only 2 of the long task's 3, so
-            # its earliest start is pushed from 3 to 4 (timetabling alone prunes nothing here)
+            # energetic reasoning: no task has a compulsory part, but over [3, 6) the short task uses 1 of the 3 units,
+            # so the long task starts at 4, not 3 (timetabling alone prunes nothing)
             ([(3, 8), (3, 4)], [3, 1, 1, 1, 1], PROP_CONSISTENCY, [[4, 8], [3, 4]]),
         ],
     )
@@ -68,9 +67,8 @@ class TestCumulative(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        # for many small random instances the propagator must be sound: never remove a start that belongs to a
-        # feasible schedule, and never claim inconsistency when a feasible schedule exists. (timetabling is
-        # incomplete, so it may stay consistent on an infeasible instance -- that is allowed.)
+        # random small instances: the propagator never removes a start of a feasible schedule, and never fails when one
+        # exists (it can stay consistent on an infeasible instance)
         rng = random.Random(20260622)
         for _ in range(5000):
             n = rng.randint(2, 4)
@@ -113,8 +111,9 @@ class TestCumulative(PropagatorTest):
         ],
     )
     def test_a_vacuous_cumulative_is_not_posted(self, n: int, parameters: list[int]) -> None:
-        """A capacity that already covers the sum of every demand cannot be exceeded, whatever the starts,
-        so the constraint is settled by its parameters alone and never becomes a propagator."""
+        """
+        A capacity that covers the sum of all the demands cannot be exceeded, so the constraint is not posted.
+        """
         assert is_vacuous_cumulative(n, parameters, [(0, 4)] * n)
         problem = Problem([(0, 4)] * n)
         problem.add_propagator(ALG_CUMULATIVE, range(n), parameters)
@@ -158,10 +157,10 @@ class TestCumulative(PropagatorTest):
     def test_dropping_a_vacuous_propagator_preserves_the_solutions(
         self, alg: int, n: int, parameters: list[int], domains: list[tuple[int, int]]
     ) -> None:
-        """Not posting the propagator must leave exactly the solutions that running it would have left.
+        """
+        A vacuous propagator that is not posted leaves the same solutions as one that runs.
 
-        This is the property the whole mechanism rests on, and it is what ruled a disjunctive guard out:
-        NuCS's disjunctive is the strict one, where a zero-duration task still may not fall inside another.
+        This ruled out a guard for disjunctive: it is strict, and a zero-duration task cannot fall inside another.
         """
         dropped = Problem(list(domains))
         dropped.add_propagator(alg, range(n), parameters)
@@ -200,8 +199,8 @@ def _energetic_without_the_skip(
     est: np.ndarray, lst: np.ndarray, p: np.ndarray, h: np.ndarray, n: int, capacity: int
 ) -> bool:
     """
-    Applies the energetic reasoning of _filter_energetic as written before the skip of the loose intervals: the
-    reference of test_filter_energetic_against_the_rule_without_the_skip.
+    Applies the energetic reasoning of _filter_energetic without the skip of the loose intervals: the reference of
+    test_filter_energetic_against_the_rule_without_the_skip.
     """
     lefts = sorted({t for i in range(n) for t in (est[i], lst[i], est[i] + p[i])})
     rights = sorted({t for i in range(n) for t in (est[i] + p[i], lst[i] + p[i], lst[i])})

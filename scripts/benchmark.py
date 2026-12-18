@@ -11,23 +11,20 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-Run all NuCS examples and produce an aggregated performance report.
+Runs all the NuCS examples and gives one performance report.
 
 Usage:
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --json logs/run.json
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --only queens_10 --only golomb_10
-    NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --warm-up --only queens_12
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --json logs/run.json
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --only queens_10 --only golomb_10
+NUMBA_CACHE_DIR=.numba/cache python scripts/benchmark.py --warm-up --only queens_12
 
-The time is that of the search only. In a new process, the first solve also loads the search loop from the Numba
-cache (some ms), or compiles it when the cache is cold (seconds): the report marks such a time with JIT (see
-jit_activity.py). With --warm-up, each model is solved once before the timed solve, in the same process, so that the
-time has no JIT work; ab_benchmark.py always uses it.
+The time is that of the search. In a new process, the first solve also loads the search loop from the Numba cache
+(some ms), or compiles it with a cold cache (seconds): the report marks such a time with JIT (see jit_activity.py).
+With --warm-up, each model is solved once before the timed solve, so the time has no JIT work.
 
-Each model runs in its own child process. That is what makes the peak-RSS column meaningful: the OS
-high-water mark is monotone within a process, so measuring it per model requires a fresh one. It also
-keeps a model that dies from taking the rest of the run with it. --in-process skips the isolation (and
-the RSS column) when only the timings are wanted.
+Each model runs in its own child process: the peak RSS is monotone in a process, so it needs a new one per model,
+and a model that dies does not stop the run. --in-process skips this (and the RSS column).
 """
 
 import argparse
@@ -85,8 +82,7 @@ STATS_LBL_DOMAIN_NB = "DOMAIN_NB"
 STATS_LBL_PEAK_RSS_KB = "PEAK_RSS_KB"
 STATS_LBL_CHOICEPOINT_BYTES = "CHOICEPOINT_BYTES"
 
-# the solver attributes holding backtrackable search state, whichever of them the branch under measurement
-# happens to define -- this is the allocation the migration is meant to shrink
+# the solver attributes that hold the backtrackable search state, those that the measured branch has
 CHOICEPOINT_ARRAYS = (
     "domains_stk",
     "domain_update_stk",
@@ -103,11 +99,9 @@ CHOICEPOINT_ARRAYS = (
 
 def _choicepoint_bytes(solver: BacktrackSolver) -> int:
     """
-    Returns the bytes the solver preallocates for backtrackable search state.
+    Returns the bytes that the solver allocates for the backtrackable search state.
 
-    RSS alone understates it: np.empty reserves address space that only becomes resident as the search
-    deepens, so a model that never goes deep never pays for the ceiling it nevertheless imposes. This is
-    the number the memory argument is actually about.
+    RSS shows less: np.empty reserves address space that becomes resident only when the search goes deep.
 
     :param solver: the solver
     :type solver: BacktrackSolver
@@ -374,8 +368,8 @@ def _benchmarks() -> dict[str, Callable[[], BenchmarkResult]]:
         )
 
     def bibd_10() -> BenchmarkResult:
-        # the shape the rest of the set lacks: domain_nb in the hundreds *and* a node count in the tens of
-        # thousands, which is the only regime where a per-node whole-domains copy is on the critical path
+        # the only model with domain_nb in the hundreds and tens of thousands of nodes, where a copy of all the domains
+        # per node costs the most
         return solve_all("bibd(10,15,6,4,2)", BacktrackSolver(BIBDProblem(10, 15, 6, 4, 2), log_level="WARNING"))
 
     return {

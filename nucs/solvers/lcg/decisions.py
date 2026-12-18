@@ -13,22 +13,17 @@
 """
 The decisions of lazy clause generation as literals (design/proposals/lcg.md, 4.2).
 
-Each decision is one literal on its own choice point. The domain heuristics stay as they are, and their results map
-to literals (decision_literal):
+Each decision is one literal on its own choice point. decision_literal maps the result of a domain heuristic:
 
 - DECISION_LE at v gives [x <= v], and DECISION_GT at v gives [x >= v + 1];
-- DECISION_EQ at the min or at the max of the domain gives one literal, [x <= v] or [x >= v];
-- DECISION_EQ at an interior v gives two literals on two choice points: [x <= v] first, then [x >= v].
+- DECISION_EQ at the min or the max of the domain gives one literal, [x <= v] or [x >= v];
+- DECISION_EQ at an interior v gives two literals on two choice points: [x <= v], then [x >= v].
 
-The second literal of an interior EQ waits in pending_lit while the first one propagates: decision_literal writes it
-there, and take_pending_lit reads it. If the propagation makes it true (x is fixed to v) or false (the max of x is now
-below v), no choice point opens for it.
+The second literal waits in pending_lit while the first one propagates; no choice point opens for it when the
+propagation makes it true or false.
 
-The order of the two literals keeps the order of the values of BacktrackSolver: v first, then the values below v,
-then the values above v (design/proposals/lcg.md, 4.2): a conflict under the second level, with the decision
-[x >= v] as UIP, gives a clause that asserts [x <= v - 1] at the first level, and the values above v come when a later
-conflict refutes [x <= v] itself. A choice point holds only the marks of the two trails: since step 10 of
-design/proposals/lcg.md 7.0, the learned clause, not a parked alternative, gives the next branch.
+This keeps the value order of BacktrackSolver: v, then the values below v, then above v. A choice point holds only
+the marks of the two trails: the learned clause gives the next branch.
 """
 
 from numba import njit  # type: ignore
@@ -39,7 +34,7 @@ from nucs.solvers.choicepoints import CHOICEPOINT_UTRAIL_MARK, bounds_after_tigh
 from nucs.solvers.lcg.literals import lit_is_unassigned
 from nucs.solvers.state import tighten_at
 
-# The cells of pending_lit, the second literal of an interior EQ: its var_side, -1 when there is none, and its value.
+# The cells of pending_lit, the second literal of an interior EQ: its var_side (-1 when none) and its value.
 PENDING_LIT_VAR_SIDE = 0
 PENDING_LIT_VALUE = 1
 
@@ -52,8 +47,7 @@ def decision_literal(
     Returns the literal of a decision of a domain heuristic, and writes the second literal of an interior EQ in
     pending_lit.
 
-    An EQ value at or outside a bound of the domain gives one literal, at that bound, as branch does when it clamps the
-    value: min_cost returns -1 when no value of the domain has a positive cost.
+    An EQ value at or outside a bound gives one literal at that bound, as branch clamps the value.
 
     :param domain_min: the min of the domain of the variable
     :type domain_min: int
@@ -121,9 +115,8 @@ def decide(
     """
     Applies a decision literal on a new choice point.
 
-    The choice point records the undo trail position, where a backjump to its level restores to, and the choice point
-    above it gets the same mark, because it is where the search is about to work. Unlike branch, it parks no
-    alternative: the learned clause gives the next branch.
+    The choice point records the undo trail position for a backjump, and the choice point above gets the same mark.
+    Unlike branch, it parks no alternative: the learned clause gives the next branch.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -153,7 +146,7 @@ def decide(
     choicepoint_top[0] = choicepoint + 1
     cell_idx = variable << 1
     new_min, new_max = bounds_after_tightening(state[cell_idx], state[cell_idx | 1], var_side & 1, value)
-    # the undo trail size is the mark: the choice point has just been pushed at it
+    # the choice point was pushed at the mark
     events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, mark, variable, new_min, new_max)
     utrail_top[0] = utrail_sz
     return events

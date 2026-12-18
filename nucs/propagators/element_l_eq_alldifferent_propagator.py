@@ -95,9 +95,8 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
     l = domains[:-2]
     i = domains[-2]
     v = domains[-1]
-    # i and v are the only two domains this can narrow, so snapshotting them is what the change report costs --
-    # against a dozen write sites, several of them inside the two scanning loops. The one write to l is tested
-    # where it happens.
+    # only i and v can narrow here, so a copy of their bounds gives the change report; the write to l is tested where it
+    # occurs
     old_i_min = i[DOMAIN_MIN]
     old_i_max = i[DOMAIN_MAX]
     old_v_min = v[DOMAIN_MIN]
@@ -106,9 +105,9 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
     i[DOMAIN_MIN] = max(i[DOMAIN_MIN], 0)
     i[DOMAIN_MAX] = min(i[DOMAIN_MAX], len(l) - 1)
     if i[DOMAIN_MIN] > i[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY  # no index of l left: the scan below would not narrow v, it would empty it
-    # A pass narrows v to the hull of the l[idx] it can still equal. Only a fixed v lets alldifferent pin i to the
-    # l[idx] fixed to it, so a pass that fixes v is followed by one more, which makes the propagator idempotent.
+        return PROP_INCONSISTENCY  # no index of l is left: the scan below would empty v
+    # A pass narrows v to the hull of the l[idx] that it can be equal to. Only a fixed v lets alldifferent fix i, so a
+    # pass that fixes v is followed by one more: the propagator is idempotent.
     while True:
         v_min = v[DOMAIN_MIN]
         v_max = v[DOMAIN_MAX]
@@ -119,12 +118,12 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
             for idx in range(i[DOMAIN_MIN], i[DOMAIN_MAX] + 1):
                 l_idx_min = l[idx, DOMAIN_MIN]
                 l_idx_max = l[idx, DOMAIN_MAX]
-                if v_max < l_idx_min or v_min > l_idx_max:  # no intersection
+                if v_max < l_idx_min or v_min > l_idx_max:
                     if non_intersecting_idx == -1:
                         non_intersecting_idx = idx
                     if idx == i[DOMAIN_MIN]:
                         i[DOMAIN_MIN] += 1
-                else:  # intersection
+                else:
                     if l_idx_min == l_idx_max and v_min == l_idx_min:
                         i[:] = idx
                         return PROP_ENTAILMENT
@@ -135,12 +134,12 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
             for idx in range(i[DOMAIN_MIN], i[DOMAIN_MAX] + 1):
                 l_idx_min = l[idx, DOMAIN_MIN]
                 l_idx_max = l[idx, DOMAIN_MAX]
-                if v_max < l_idx_min or v_min > l_idx_max:  # no intersection
+                if v_max < l_idx_min or v_min > l_idx_max:
                     if non_intersecting_idx == -1:
                         non_intersecting_idx = idx
                     if idx == i[DOMAIN_MIN]:
                         i[DOMAIN_MIN] += 1
-                else:  # intersection
+                else:
                     non_intersecting_idx = -1
                     l_v_min = min(l_v_min, l_idx_min)
                     l_v_max = max(l_v_max, l_idx_max)
@@ -168,5 +167,5 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
         or v[DOMAIN_MIN] != old_v_min
         or v[DOMAIN_MAX] != old_v_max
     ):
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

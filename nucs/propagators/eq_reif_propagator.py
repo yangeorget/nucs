@@ -75,29 +75,27 @@ def compute_domains_eq_reif(domains: NDArray, parameters: NDArray, prop_state: N
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    # If b is fixed to 0, then x != y
+    # b is 0: x != y
     if b[DOMAIN_MAX] == 0:
-        # Check if x and y are already different
         if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
             return PROP_ENTAILMENT
-        # If x is fixed, remove that value from y
+        # x is fixed: remove its value from y
         if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
             if y[DOMAIN_MIN] == x[DOMAIN_MIN]:
-                if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: stepping a bound past an int32 limit overflows
+                if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: a step past an int32 limit overflows
                     return PROP_INCONSISTENCY
                 y[DOMAIN_MIN] += 1
             elif y[DOMAIN_MAX] == x[DOMAIN_MAX]:
                 y[DOMAIN_MAX] -= 1
-        # If y is fixed, remove that value from x (when a bound of x is y, x is not fixed: the step cannot empty x)
+        # y is fixed: remove its value from x (when a bound of x is y, x is not fixed, so the step cannot empty x)
         if y[DOMAIN_MIN] == y[DOMAIN_MAX]:
             if x[DOMAIN_MIN] == y[DOMAIN_MIN]:
                 x[DOMAIN_MIN] += 1
             elif x[DOMAIN_MAX] == y[DOMAIN_MAX]:
                 x[DOMAIN_MAX] -= 1
         return PROP_CONSISTENCY
-    # If b is fixed to 1, then x = y
+    # b is 1: x = y
     if b[DOMAIN_MIN] == 1:
-        # Compute intersection
         new_min = max(x[DOMAIN_MIN], y[DOMAIN_MIN])
         new_max = min(x[DOMAIN_MAX], y[DOMAIN_MAX])
         if new_min > new_max:
@@ -107,11 +105,10 @@ def compute_domains_eq_reif(domains: NDArray, parameters: NDArray, prop_state: N
         if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
             return PROP_ENTAILMENT
         return PROP_CONSISTENCY
-    # If x and y have no overlap, then b = 0
+    # x and y do not overlap: b = 0
     if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
         b[:] = 0
         return PROP_ENTAILMENT
-    # If x and y are fixed, then b = 1 or 0
     if x[DOMAIN_MIN] == x[DOMAIN_MAX] and y[DOMAIN_MIN] == y[DOMAIN_MAX]:
         b[:] = 1 if x[DOMAIN_MIN] == y[DOMAIN_MIN] else 0
         return PROP_ENTAILMENT
@@ -123,12 +120,12 @@ def explain_reified_eq(
     domains: NDArray, b_true_means_eq: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of a reification of x = y or x != y (design/proposals/lcg.md, 5.1): b <-> x = y,
-    b <-> x != y, and their half reifications, whose inferences are a part of these.
+    Explains a literal or a failure of b <-> x = y, b <-> x != y and their half reifications (design/proposals/lcg.md,
+    5.1).
 
-    The domains are b, x, then y. When b means x = y, the call narrows x and y to their intersection, or fails on
-    two disjoint domains. When b means x != y, the call moves the bound of one variable that is the value of the
-    other, fixed variable, or fails on two variables fixed to the same value. When b is free, the call fixes b.
+    The domains are b, x, then y. When b means x = y, the call intersects x and y or fails; when b means x != y, it
+    moves the bound of one variable that is the value of the other, fixed variable, or fails; when b is free, it fixes
+    b.
 
     :param domains: the bounds of b, x and y when the call read them
     :type domains: NDArray

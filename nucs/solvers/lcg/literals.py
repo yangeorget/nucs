@@ -13,13 +13,13 @@
 """
 The bound literals of lazy clause generation (design/proposals/lcg.md, 1.2 and 3.2).
 
-A literal is a fact about one bound of one variable: [x >= v] or [x <= v]. NuCS domains are intervals, so these two
-kinds are sufficient, and no Boolean variable is created for a literal. A literal is the pair (var_side, value):
+A literal is [x >= v] or [x <= v]. NuCS domains are intervals, so these two kinds are sufficient, with no Boolean
+variable per literal. A literal is the pair (var_side, value):
 
-    var_side = (variable << 1) | side, with side = DOMAIN_MIN for [x >= value] and DOMAIN_MAX for [x <= value]
+var_side = (variable << 1) | side, with side = DOMAIN_MIN for [x >= value] and DOMAIN_MAX for [x <= value]
 
-var_side is also the index in state of the bound that the literal is about, so a literal reads the domains directly.
-A literal is true when the current bounds make it true, false when its negation is true, and unassigned otherwise.
+var_side is also the index of the bound in the state. A literal is true when the bounds make it true, false when
+they make its negation true, and unassigned otherwise.
 """
 
 from numba import njit  # type: ignore
@@ -27,7 +27,6 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MIN
 
-# The columns of an array of literals, one literal on each row.
 LIT_VAR_SIDE = 0
 LIT_VALUE = 1
 LIT_WIDTH = 2
@@ -38,8 +37,7 @@ def lit_negate(var_side: int, value: int) -> tuple[int, int]:
     """
     Returns the negation of a literal: [x >= v] gives [x <= v - 1], and [x <= v] gives [x >= v + 1].
 
-    The negation is about the other bound of the same variable, so only the low bit of var_side changes. The value
-    moves by -1 for a lower bound and by +1 for an upper bound, with no branch.
+    Only the low bit of var_side changes, and the value moves by -1 or +1 with no branch.
 
     :param var_side: the variable shifted left by one, with the side of the bound in the low bit
     :type var_side: int
@@ -57,7 +55,7 @@ def lit_is_true(state: NDArray, var_side: int, value: int) -> bool:
     """
     Returns whether the current bounds make a literal true.
 
-    A bound makes true all the weaker literals on the same side: after [x >= 5], [x >= 4] is true too.
+    A bound makes true all the weaker literals on its side.
 
     :param state: all the backtrackable state, whose head holds the bounds of the domains
     :type state: NDArray
@@ -77,10 +75,9 @@ def lit_is_true(state: NDArray, var_side: int, value: int) -> bool:
 @njit(cache=True, inline="always")
 def lit_is_false(state: NDArray, var_side: int, value: int) -> bool:
     """
-    Returns whether the current bounds make a literal false, that is, its negation true.
+    Returns whether the current bounds make a literal false.
 
-    The test reads the other bound of the variable, at var_side ^ 1: [x >= v] is false when the upper bound of x is
-    below v, and [x <= v] is false when the lower bound of x is above v.
+    The test reads the other bound, at var_side ^ 1.
 
     :param state: all the backtrackable state, whose head holds the bounds of the domains
     :type state: NDArray
@@ -102,7 +99,7 @@ def lit_is_unassigned(state: NDArray, var_side: int, value: int) -> bool:
     """
     Returns whether the current bounds make a literal neither true nor false.
 
-    [x >= v] is unassigned when min < v <= max, and [x <= v] is unassigned when min <= v < max.
+    [x >= v] when min < v <= max, [x <= v] when min <= v < max.
 
     :param state: all the backtrackable state, whose head holds the bounds of the domains
     :type state: NDArray

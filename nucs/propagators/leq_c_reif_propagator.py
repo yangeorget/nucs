@@ -76,27 +76,25 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
     x = domains[1]
     y = domains[2]
     c = parameters[0]
-    # b is fixed to 1: enforce x <= y + c.
+    # b is 1: x <= y + c
     if b[DOMAIN_MIN] == 1:
         x[DOMAIN_MAX] = min(x[DOMAIN_MAX], y[DOMAIN_MAX] + c)
         y[DOMAIN_MIN] = max(y[DOMAIN_MIN], x[DOMAIN_MIN] - c)
         if x[DOMAIN_MIN] > x[DOMAIN_MAX] or y[DOMAIN_MIN] > y[DOMAIN_MAX]:
             return PROP_INCONSISTENCY
-        # The relation can no longer be violated.
         if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
             return PROP_ENTAILMENT
         return PROP_CONSISTENCY
-    # b is fixed to 0: enforce the negation x >= y + c + 1.
+    # b is 0: x >= y + c + 1
     if b[DOMAIN_MAX] == 0:
         x[DOMAIN_MIN] = max(x[DOMAIN_MIN], y[DOMAIN_MIN] + c + 1)
         y[DOMAIN_MAX] = min(y[DOMAIN_MAX], x[DOMAIN_MAX] - c - 1)
         if x[DOMAIN_MIN] > x[DOMAIN_MAX] or y[DOMAIN_MIN] > y[DOMAIN_MAX]:
             return PROP_INCONSISTENCY
-        # The negated relation can no longer be violated.
         if x[DOMAIN_MIN] >= y[DOMAIN_MAX] + c + 1:
             return PROP_ENTAILMENT
         return PROP_CONSISTENCY
-    # b is free: fix it as soon as the relation is decided by the bounds of x and y.
+    # b is free: fix it when the bounds decide the relation
     if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
         b[:] = 1
         return PROP_ENTAILMENT
@@ -109,11 +107,10 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
 @njit(cache=True)
 def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal, or a failure, of b <-> x <= y + c, and of b -> x <= y + c, whose inferences are a part of
-    these (design/proposals/lcg.md, 5.1).
+    Explains a literal or a failure of b <-> x <= y + c and of b -> x <= y + c (design/proposals/lcg.md, 5.1).
 
-    When b = 1, the call lowers the maximum of x and raises the minimum of y; when b = 0, it does the opposite, for
-    x >= y + c + 1. Thus the side of a literal of x or y tells the value of b. When b is free, the call fixes b.
+    When b = 1, the call lowers x.max and raises y.min; when b = 0, the opposite, for x >= y + c + 1. So the side of a
+    literal of x or y gives the value of b. When b is free, the call fixes b.
 
     :param domains: the bounds of b, x and y when the call read them
     :type domains: NDArray

@@ -27,14 +27,10 @@ from nucs.constants import (
 )
 from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, write_literal
 
-SORT_MAX_N = 64  # above this arity, np.argsort amortizes its fixed cost and beats the insertion sort
-# Above SORT_MAX_N, how many shifts per variable a warm insertion sort may spend before handing over to
-# np.argsort. The shifts spent before giving up are what a decorrelated permutation pays on top of np.argsort,
-# and they cost most relative to it at small n, where np.argsort is itself cheap: measured decorrelated
-# overhead at n=128/512/2048/8192 is +31/+8/+7/+4% for 4, against +56/+25/+10/+9% for 8. Against that, 4 and 8
-# buy the same thing -- both re-sort a node that moved 8 bounds in ~1/9th of np.argsort's time at n=512, and a
-# node that moved one in ~1/17th. 8 only pulls ahead once tens of bounds have moved, by which point it is
-# barely better than np.argsort anyway, so 4 takes the cheaper worst case.
+SORT_MAX_N = 64  # above this arity, np.argsort is faster than the insertion sort
+# Above SORT_MAX_N, the shifts per variable that a warm insertion sort can do before it gives the work to np.argsort. 4
+# costs less than 8 on a permutation with no order (+8% against +25% at n=512), and both re-sort a node with few moved
+# bounds 9 to 17 times faster than np.argsort.
 SORT_WARM_BUDGET_FACTOR = 4
 
 
@@ -55,14 +51,11 @@ def get_complexity_alldifferent(n: int, parameters: NDArray) -> int:
 
 def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: a persistent cold/warm flag plus warm-started sort
-    permutations, plus the scratch space compute_domains_alldifferent used to allocate with np.empty on
-    every call.
+    Returns the size of the state block: a cold flag, the warm sort permutations and the scratch space of
+    compute_domains_alldifferent.
 
-    A stale permutation is still a valid permutation, and a stale bounds/t/d/h/ranks scratch region is
-    always fully overwritten before it is read (see compute_domains_alldifferent), so the whole block is
-    an untrailed hint: staleness costs time, never correctness, and nothing here needs restoring on
-    backtrack.
+    A stale permutation is still a permutation, and the scratch is written before it is read, so the whole block is an
+    untrailed hint: a stale block costs time, never correctness.
 
     :param n: the number of variables
     :type n: int
@@ -73,8 +66,7 @@ def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]
     :rtype: tuple[int, int]
     """
     bounds_nb = 2 * (n + 1)
-    # one cell for the change this propagator reports to the engine, one for its own cold flag, then the
-    # permutations and the scratch
+    # the change report, the cold flag, then the permutations and the scratch
     return 0, 2 + 4 * n + 4 * bounds_nb
 
 
@@ -214,13 +206,12 @@ def filter_lower(
             z = path_max(t, t[z])
             t[z] = j
         delta = d[z] + bounds[y] - bounds[z]
-        if delta < 0:  # moved above the path compression which is not the case in the paper
+        if delta < 0:  # before the path compression, which is not the case in the paper
             return False, changed
         path_set(t, x + 1, z, z)  # path compression
         if h[x] > x:
             w = path_max(h, h[x])
-            # tested rather than written blind: the write is a no-op whenever the Hall interval does not
-            # actually move the bound, and telling the two apart is the whole of what the engine needs
+            # test before the write: the engine needs to know if the bound moved
             variable = max_sorted_vars[i]
             if domains[variable, DOMAIN_MIN] != bounds[w]:
                 domains[variable, DOMAIN_MIN] = bounds[w]
@@ -261,7 +252,7 @@ def filter_upper(
             z = path_min(t, t[z])
             t[z] = j
         delta = d[z] + bounds[z] - bounds[y]
-        if delta < 0:  # moved above the path compression which is not the case in the paper
+        if delta < 0:  # before the path compression, which is not the case in the paper
             return False, changed
         path_set(t, x - 1, z, z)  # path compression
         if h[x] < x:
@@ -281,11 +272,10 @@ def filter_upper(
 @njit(cache=True, inline="always")
 def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
-    Sorts the variables by their given bound, writing the permutation into sorted_vars.
+    Sorts the variables by a bound, into sorted_vars.
 
-    Below SORT_MAX_N, an insertion sort on the preallocated int32 output beats np.argsort, whose fixed cost
-    (allocating an int64 result, copying the strided bound column, then narrowing to int32) dominates at small n.
-    Inlined: as a separately cached function it would add a per-process load cost to every solver run.
+    Below SORT_MAX_N, an insertion sort is faster than np.argsort, whose fixed cost (an int64 result, a strided copy, a
+    narrowing) dominates at small n. Inlined, so that it adds no cache load.
 
     :param sorted_vars: the array of variables to sort, modified in place
     :type sorted_vars: NDArray
@@ -313,24 +303,12 @@ def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
 @njit(cache=True, inline="always")
 def argsort_into_warm(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
-    Re-sorts sorted_vars by their given bound, warm-starting from its own current contents instead of
-    re-seeding identity order.
+    Sorts sorted_vars by a bound again, from its current order.
 
-    sorted_vars is assumed to already hold a permutation of range(len(sorted_vars)) -- possibly stale,
-    but still a permutation, since a stored one is only ever written by this function or by argsort_into.
-    The insertion sort below is then exactly argsort_into's, minus the identity reseed: cost is
-    O(n + inversions since the previous call) rather than relative to identity order, which is what
-    removes the identity-seeded sort's O(n^2) cliff when sort keys decorrelate from variable index.
-
-    Warm-starting bounds the cost by the number of inversions but does not bound it: after a backtrack to a
-    distant node the stored permutation is decorrelated from the keys and the insertion sort degenerates to
-    O(n^2). Above SORT_MAX_N that needs a ceiling, but argsort_into's unconditional np.argsort is the wrong
-    one -- it pays the O(n log n) fixed cost on every call to insure against a case most calls are not in,
-    and so gives up the warm start exactly where n makes it worth most. Instead the sort runs on a budget of
-    SORT_WARM_BUDGET_FACTOR shifts per variable and falls back only once it blows it, which is self-tuning:
-    a call after a decision that moved a few bounds finishes far inside the budget, a post-jump permutation blows it after
-    a bounded amount of wasted work. Below SORT_MAX_N no budget is applied -- it could never bind there
-    (insertion sort shifts at most n(n-1)/2 < n * n times) and testing it is not free.
+    sorted_vars always holds a permutation, so the insertion sort costs O(n + the inversions since the last call). After
+    a backtrack far away, the order has no relation to the keys and the sort becomes O(n^2). Above SORT_MAX_N, the sort
+    has a budget of SORT_WARM_BUDGET_FACTOR shifts per variable and then uses np.argsort: a call after a small change
+    stays in the budget. Below SORT_MAX_N the budget could never bind, so it is not tested.
 
     :param sorted_vars: the permutation to re-sort, modified in place
     :type sorted_vars: NDArray
@@ -340,7 +318,7 @@ def argsort_into_warm(sorted_vars: NDArray, domains: NDArray, bound: int) -> Non
     :type bound: int
     """
     n = len(sorted_vars)
-    if n <= SORT_MAX_N:  # unbudgeted: the budget could not bind, and the counter it needs is not free
+    if n <= SORT_MAX_N:  # no budget: it cannot bind
         for i in range(1, n):
             var = sorted_vars[i]
             value = domains[var, bound]
@@ -360,12 +338,10 @@ def argsort_into_warm(sorted_vars: NDArray, domains: NDArray, bound: int) -> Non
             sorted_vars[j + 1] = sorted_vars[j]
             j -= 1
         sorted_vars[j + 1] = var
-        # counted once per variable rather than per shift, and only above SORT_MAX_N, so the budget costs
-        # one add and one compare per variable on the path that can actually blow it
+        # counted once per variable, and only above SORT_MAX_N
         shifts += i - 1 - j
         if shifts > budget:
-            # sorted_vars is still a permutation -- an insertion sort only ever permutes it -- and np.argsort
-            # overwrites it outright, so giving up partway through is safe
+            # an insertion sort only permutes sorted_vars, so np.argsort can replace it at any time
             sorted_vars[:] = np.argsort(domains[:, bound])
             return
 
@@ -394,7 +370,7 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
         offsets = parameters[:, np.newaxis]
         domains += offsets
     bounds_nb = 2 * (n + 1)
-    # cell 0 is the change report the engine pre-sets and reads back; this propagator's own state follows
+    # cell 0 is the change report; the state of the propagator follows
     min_sorted_vars = prop_state[2 : 2 + n]
     max_sorted_vars = prop_state[2 + n : 2 + 2 * n]
     scratch = prop_state[2 + 2 * n :]
@@ -403,7 +379,7 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
     d = scratch[2 * bounds_nb : 3 * bounds_nb]  # differences between critical capacities
     h = scratch[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
     ranks = scratch[4 * bounds_nb :].reshape(n, 2)
-    if prop_state[1] == 0:  # cold: the block is zeroed at solver init, so 0 means never called on this block
+    if prop_state[1] == 0:  # cold: the block is zero at init
         prop_state[1] = 1
         argsort_into(min_sorted_vars, domains, DOMAIN_MIN)
         argsort_into(max_sorted_vars, domains, DOMAIN_MAX)
@@ -425,10 +401,10 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
     if has_offsets:
         domains -= offsets
     if ground:
-        # all the variables were ground and pairwise distinct: the constraint stays true in the subtree
+        # all the variables are ground and different
         return PROP_ENTAILMENT
     if not (lower_changed or upper_changed):
-        prop_state[0] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[0] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -564,22 +540,18 @@ def explain_alldifferent(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of the alldifferent constraint on the shifted values s_y = y + o_y
-    (design/proposals/lcg.md, 5.3), with one interval [a, b] of values and the bounds that the call read:
+    Explains a literal or a failure of alldifferent on the shifted values s_y = y + o_y (design/proposals/lcg.md,
+    5.3), with one interval [a, b] and the bounds that the call read:
 
-    - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, which b - a + 1 other variables fill; the
-      explanation is [x >= a], and [y >= a] and [y <= b] for these variables; the smallest b is first, then the
-      largest a;
-    - [x <= v]: the same rule on the negated values;
+    - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, filled by b - a + 1 other variables:
+      [x >= a], and [y >= a] and [y <= b] for these variables; the smallest b first, then the largest a;
+    - [x <= v]: the same on the negated values;
     - a failure: an interval [a, b] with more than b - a + 1 variables inside, and the bounds of b - a + 2 of them.
 
-    The two passes of the propagator read only the bounds of the start of the call, and each bound that they write
-    comes from a Hall interval, or from adjacent Hall intervals, whose union is a Hall interval. Thus the interval
-    exists for each literal that the call wrote. When none is found, the explanation falls back to the naive one.
+    Each bound that the propagator writes comes from a Hall interval (or a union of adjacent ones), from the bounds
+    at the start of the call, so the interval exists; when none is found, the explanation is the naive one.
 
-    An interval of the other variables has at most n - 1 values. Thus a literal tries at most n values of b, and a
-    failure at most n upper bounds, each with an O(n) count: O(n * n), against O(n log n) for the propagator. The
-    counts use the first column of out, which has 2 * n rows, before the explanation is written: no allocation.
+    O(n * n), against O(n log n) for the propagator. The counts use the first column of out: no allocation.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -598,8 +570,8 @@ def explain_alldifferent(
     :rtype: int
     """
     n = len(domains)
-    # an interval of n - 1 values or more is never too small for the other variables; the counts are in rows that
-    # the explanation overwrites only after the search
+    # an interval of n - 1 values or more is never too small; the counts are in rows that the explanation overwrites
+    # only after the search
     inside = out[: max(n - 1, 0), EXPLAIN_VAR_IDX]
     if var_idx >= 0:
         negated = side == DOMAIN_MAX

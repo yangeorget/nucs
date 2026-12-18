@@ -22,18 +22,17 @@ class CarSequencingProblem(Problem):
     """
     CSPLIB problem #1 - https://www.csplib.org/Problems/prob001/
 
-    Cars must be sequenced on an assembly line. For each option o, in any
-    consecutive block_size[o] cars, at most max_per_block[o] may require option o.
-    The number of cars of each class must match the given demands.
+    Cars are sequenced on an assembly line. For each option o, at most max_per_block[o] cars of any block_size[o]
+    consecutive cars require o. The number of cars of each class matches its demand.
 
     Variables:
     - slot[i] in [0, class_nb-1]: the class of the car at position i
     - option[i][o] in {0, 1}: whether the car at position i requires option o
 
     Constraints:
-    - GCC on slots enforces class demands
-    - ELEMENT_EQ links option[i][o] to slot[i] via the requires table
-    - SUM_LEQ_C enforces sliding-window capacity limits per option
+    - GCC on the slots: the class demands
+    - ELEMENT_EQ: option[i][o] from slot[i] and the requires table
+    - SUM_LEQ_C: the capacity of each sliding window per option
     """
 
     def slot_var(self, i: int) -> int:
@@ -48,12 +47,12 @@ class CarSequencingProblem(Problem):
         self.class_nb = dataset["class_nb"]
         domains = [(0, self.class_nb - 1)] * self.car_nb + [(0, 1)] * (self.car_nb * self.option_nb)
         super().__init__(domains)
-        # Demand: exactly demands[c] cars of each class c
+        # exactly demands[c] cars of each class c
         gcc_params = [0]
         for d in dataset["demands"]:
             gcc_params += [d, d]
         self.add_propagator(ALG_GCC, list(range(self.car_nb)), gcc_params)
-        # Linking: option[i][o] = requires[slot[i]][o]
+        # option[i][o] = requires[slot[i]][o]
         for o in range(self.option_nb):
             option_col = [dataset["requires"][c][o] for c in range(self.class_nb)]
             for i in range(self.car_nb):
@@ -62,7 +61,7 @@ class CarSequencingProblem(Problem):
                     [self.slot_var(i), self.option_var(i, o)],
                     option_col,
                 )
-        # Capacity: sum of option[j..j+block_size[o]-1][o] <= max_per_block[o]
+        # sum of option[j..j+block_size[o]-1][o] <= max_per_block[o]
         for o in range(self.option_nb):
             b = dataset["block_size"][o]
             m = dataset["max_per_block"][o]

@@ -46,9 +46,8 @@ def mycielski_edges(vertex_nb: int) -> list[tuple[int, int]]:
     return edges
 
 
-# a coloring of the Mycielski graph M5 (23 vertices, chromatic number 5) that minimizes the largest color: an
-# optimization with other constraints than those of warm(), whose proof takes enough failures for the restarts of the
-# free search, which apply the bound at the root from Python (_tighten_root)
+# a coloring of the Mycielski graph M5 (23 vertices, chromatic number 5) that minimizes the largest color: constraints
+# that warm() does not have, and enough failures for the restarts of the free search
 MYCIELSKI_VERTEX_NB = 23
 COLORING_FZN = "\n".join(
     [
@@ -80,9 +79,8 @@ MAGIC_SQUARE_FZN = "\n".join(
 class TestWarmCache:
     @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="without the JIT, there is nothing to warm")
     def test_fzn_runs_after_warm_up_need_no_jit(self) -> None:
-        # warm() loads all that it compiles into this process: a later fzn-nucs run that loads a function from the cache
-        # or compiles one reaches a function that warm() does not compile, and compiles it in its timed solve on a new
-        # cache (27 LcgSolver functions did so when warm() solved only with a BacktrackSolver)
+        # warm() loads all that it compiles into this process: a JIT event in a later run is a function that warm() does
+        # not compile (27 LcgSolver functions did, when warm() used only BacktrackSolver)
         warm()
         modes = [(False, False, None), (True, False, None), (False, False, True), (False, True, None)]
         # only the search of the model with BacktrackSolver uses a neighborhood: -f and --lcg ignore the annotation

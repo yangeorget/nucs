@@ -144,8 +144,8 @@ class TestImplicationTrail:
 
     @pytest.mark.parametrize("seed", range(3))
     def test_itrail_check_finds_a_bad_jump_on_long_chains(self, seed: int) -> None:
-        # chains of many rows reach the case of the rule where a jump crosses two jumps: the replay accepts the jumps of
-        # itrail_push, and finds the first row whose jump or span is changed
+        # long chains reach the case where a jump crosses two jumps: the replay accepts the jumps of itrail_push, and
+        # finds the first row with a changed jump or span
         rng = random.Random(20261211 + seed)
         choicepoints = np.zeros((1, CHOICEPOINT_WIDTH), dtype=np.int32)
         for itrail, itrail_top, itrail_last, initial_domains in random_trails(rng):
@@ -181,8 +181,8 @@ class TestImplicationTrail:
 
     @pytest.mark.parametrize("seed", range(3))
     def test_the_jumps_cross_their_spans_along_pushes_and_pops(self, seed: int) -> None:
-        # a jump of span k is the row k steps down the chain, and the spans follow the skew-binary rule: each search
-        # is then O(log n) (design/proposals/lcg.md, 4.9). The pops reuse rows, whose jumps must be written again
+        # a jump of span k is the row k steps down the chain, and the spans follow the skew-binary rule, so each search
+        # is O(log n) (design 4.9). The pops reuse rows, whose jumps must be written again.
         for itrail, itrail_top, itrail_last, _ in random_trails(random.Random(20261211 + seed)):
             for row in range(itrail_top[0]):
                 below = row
@@ -217,9 +217,9 @@ class TestImplicationTrail:
 
 def random_trails(rng: random.Random) -> list[tuple[NDArray, NDArray, NDArray, NDArray]]:
     """
-    Makes an implication trail of two variables in [0, 999] by six rounds of random pushes, each one a small step of a
-    bound, with a random pop after each round, and returns a copy of it at the end of each round, before its pop: long
-    chains, with rows that the pops make free and the next pushes write again.
+    Makes an implication trail of two variables in [0, 999] by six rounds of random small pushes, each followed by a
+    random pop, and returns a copy after each round, before its pop: long chains, with rows that the pops free and the
+    pushes write again.
 
     :param rng: the random generator
     :type rng: random.Random
@@ -247,9 +247,8 @@ def random_trails(rng: random.Random) -> list[tuple[NDArray, NDArray, NDArray, N
 
 def build_valid_trail() -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray]:
     """
-    Builds the implication trail of a path to choice point 1 on two variables in [0, 9]: at choice point 0, a
-    propagator sets [x0 >= 2]; choice point 0 then branches on the decision [x1 <= 5]; at choice point 1, a propagator
-    then sets [x0 >= 3].
+    Builds the trail of a path to choice point 1 on two variables in [0, 9]: at choice point 0 a propagator sets [x0 >=
+    2], then the decision [x1 <= 5]; at choice point 1 a propagator sets [x0 >= 3].
 
     :return: the state, the implication trail, the number of rows in use, the last row of each bound and the stack of
              choice points

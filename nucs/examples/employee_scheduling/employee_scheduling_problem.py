@@ -66,11 +66,9 @@ class EmployeeSchedulingProblem(Problem):
         max_shift_count_per_nurse = min_shift_count_per_nurse + (
             0 if self.shift_nb * self.day_nb % self.nurse_nb == 0 else 1
         )
-        super().__init__([(0, 1)] * self.shift_total_nb)  # the boolean variables for shifts
-        self.add_variables(
-            [(min_shift_count_per_nurse, max_shift_count_per_nurse)] * self.nurse_nb
-        )  # the number of shifts per nurse
-        self.satisfied_request_nb = self.add_variable((0, self.shift_total_nb))  # the number of satisfied requests
+        super().__init__([(0, 1)] * self.shift_total_nb)
+        self.add_variables([(min_shift_count_per_nurse, max_shift_count_per_nurse)] * self.nurse_nb)
+        self.satisfied_request_nb = self.add_variable((0, self.shift_total_nb))
         for d in range(self.day_nb):
             for s in range(self.shift_nb):
                 self.add_propagator(ALG_SUM_EQ_C, self.nurses(d, s), [1])

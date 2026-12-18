@@ -32,12 +32,11 @@ def smallest_domain_max_degree_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses the unbound variable with the smallest domain, and on a tie the one with the largest degree (the FlatZinc
-    selector most_constrained, Gecode's INT_VAR_SIZE_MIN with the tie-break INT_VAR_DEGREE_MAX).
+    Chooses the unbound variable with the smallest domain, then the largest degree (the FlatZinc selector
+    most_constrained, INT_VAR_SIZE_MIN with INT_VAR_DEGREE_MAX of Gecode).
 
-    The degree is that of max_degree_var_heuristic: the number of the propagators that watch the variable and are not
-    entailed. It is computed only for the variables whose domain is as small as the smallest so far. The ties that
-    remain go to the first variable in decision order.
+    The degree is that of max_degree_var_heuristic, computed only for the variables with a domain as small as the best
+    so far. The other ties go to the first variable.
 
     :param decision_variables: the decision variables
     :type decision_variables: NDArray

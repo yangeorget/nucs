@@ -18,10 +18,11 @@ from nucs.solvers.searches import Search
 
 class TestRandomValueDomHeuristic:
     def test_find_all(self) -> None:
-        """Randomizing the order must not lose or repeat a solution.
+        """
+        A random order must not lose or repeat a solution.
 
-        The order is what varies, so the order is the one thing not asserted: the enumeration is still a
-        partition of the domain, because DECISION_EQ parks the values on either side of the one it draws.
+        The order is not asserted: DECISION_EQ parks the values on the two sides of the draw, so the enumeration is
+        still a partition.
         """
         problem = Problem([(1, 8)])
         solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_RANDOM_VALUE)])
@@ -29,11 +30,11 @@ class TestRandomValueDomHeuristic:
         assert sorted(solution[0] for solution in solutions) == list(range(1, 9))
 
     def test_find_all_over_a_negative_domain(self) -> None:
-        """A drawn value below zero has to survive the trip to the solver.
+        """
+        A negative drawn value must reach the solver unchanged.
 
-        random.randint hands back an int64 where the other domain heuristics return a domain bound that is
-        already int32, so this is the one heuristic whose value is narrowed on the way out to
-        SIGN_DOM_HEURISTIC. Without a negative domain the whole suite passes either way.
+        random.randint gives an int64, so this heuristic is the one whose value is narrowed to SIGN_DOM_HEURISTIC; only
+        a negative domain shows it.
         """
         problem = Problem([(-5, -1)])
         solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_RANDOM_VALUE)])

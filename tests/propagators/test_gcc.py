@@ -76,11 +76,10 @@ class TestGCC(PropagatorTest):
         ],
     )
     def test_a_vacuous_gcc_is_not_posted(self, n: int, parameters: list[int]) -> None:
-        """A gcc that no assignment can violate is a property of the parameters, so it never becomes a
-        propagator at all.
+        """
+        A gcc that no assignment can violate is not posted.
 
-        MiniZinc emits these in quantity: global_cardinality_low_up leaves the values outside its cover
-        unconstrained, so a cover whose own capacities do not bite makes the whole constraint vacuous.
+        MiniZinc emits many: global_cardinality_low_up leaves the values outside its cover free.
         """
         assert is_vacuous_gcc(n, parameters, [(0, n - 1)] * n)
         problem = Problem([(0, n - 1)] * n)
@@ -101,8 +100,9 @@ class TestGCC(PropagatorTest):
         assert problem.propagator_nb == 1
 
     def test_a_binding_capacity_is_not_treated_as_vacuous(self) -> None:
-        """An upper capacity below the number of variables still binds, so the guard must not fire: the
-        constraint stays active and keeps filtering."""
+        """
+        An upper capacity below the number of variables binds: the constraint is posted and filters.
+        """
         self.assert_compute_domains(
             compute_domains_gcc,
             [(0, 1), (0, 1), 0],  # at most 2 of the 3 variables per value, one already fixed to 0
@@ -111,10 +111,8 @@ class TestGCC(PropagatorTest):
             [[0, 1], [0, 1], [0, 0]],
         )
 
-    # the block persists across calls, so a reused one has to filter exactly as a fresh one would: the
-    # partial-sum tables are now built only on the cold call, and the sort permutations are warm-started
-    # from whatever the previous call left. Neither is exercised by assert_compute_domains, which always
-    # starts cold.
+    # the block persists, so a reused block must filter as a new one: the partial sums are built on the cold call only,
+    # and the permutations start from the previous call. assert_compute_domains always starts cold.
     @pytest.mark.parametrize("n,m", [(3, 3), (8, 6), (SORT_MAX_N, 12), (SORT_MAX_N + 1, 12)])
     def test_a_reused_state_block_filters_as_a_fresh_one(self, n: int, m: int) -> None:
         rng = np.random.default_rng(n * 100 + m)

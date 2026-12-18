@@ -43,8 +43,8 @@ class TestProblem:
         assert problem.propagator_infos[:, INFO_COPIES].tolist() == [0, 1, 0]
 
     def test_init_twice_two_solvers_on_one_problem(self) -> None:
-        # each solver initializes the problem again, which used to count the unbound variables twice: the second
-        # solver never saw them all bound and found no solution
+        # each solver initializes the problem again; a double count of the unbound variables made the second solver find
+        # no solution
         problem = Problem([(0, 1), (0, 1)])
         problem.add_propagator(ALG_NEQ, [0, 1])
         assert len(BacktrackSolver(problem).find_all()) == 2

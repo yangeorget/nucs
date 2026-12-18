@@ -212,16 +212,11 @@ def find_largest_max(domains: NDArray, is_max: bool, lo: int, hi: int) -> tuple[
 @njit(cache=True, inline="always")
 def compute_domains_arg_extremum(domains: NDArray, parameters: NDArray, is_max: bool) -> int:
     """
-    Filters the index of the first maximum (arg_max), or of the first minimum (arg_min) through the negation of all
-    the values. The result is bounds consistent.
+    Filters the index of the first maximum (arg_max), or of the first minimum (arg_min) through the negation of the
+    values. The result is bounds consistent.
 
-    One pass is idempotent. The caps do not change an index that can be the first maximum: such an x_i before the
-    first candidate with u is already below u, and no candidate is above u. Thus the caps change only the x_j out of
-    the index bounds. When the index is fixed, its minimum becomes the largest minimum, and the index stays a
-    candidate.
-
-    The only failure is a box with no candidate. A cap cannot empty a domain: an x_j with a minimum above u makes
-    the largest minimum a larger than u, and then no candidate can reach a.
+    One pass is idempotent: the caps change only the x_j outside the index bounds, and a fixed index stays a candidate.
+    The only failure is a box with no candidate: a cap cannot empty a domain.
 
     :param domains: the domains of the variables: the x_i, then the index
     :type domains: NDArray
@@ -247,7 +242,7 @@ def compute_domains_arg_extremum(domains: NDArray, parameters: NDArray, is_max: 
         narrow_extremum_bound(domains, is_max, j, DOMAIN_MAX, u - 1 if j < first_u else u)
     if lo < hi:
         return PROP_CONSISTENCY
-    # a fixed index must reach x_first, and must be larger than it when first comes before the index
+    # a fixed index must reach x_first, and be larger than it when first comes before the index
     if first != lo:
         # the candidate test makes sure that x_lo can reach this bound
         narrow_extremum_bound(domains, is_max, lo, DOMAIN_MIN, a + (1 if first < lo else 0))
@@ -272,10 +267,9 @@ def write_index_reason(
     row: int,
 ) -> int:
     """
-    Writes the literals that keep the position of the index from p to q: the bounds of the index, and, for each
-    position between these bounds and [p, q], literals that make the position unable to be the first maximum. The
-    witness of these positions is x_first, which also reaches first_min. With p > q, the literals keep the index out
-    of all the positions.
+    Writes the literals that keep the index in [p, q]: the bounds of the index, and for each position between these
+    bounds and [p, q], the literals that stop it from being the first maximum, with x_first as the witness. With p > q,
+    the index is kept out of all the positions.
 
     :param domains: the bounds that the call read: the x_i, then the index
     :type domains: NDArray
@@ -311,7 +305,7 @@ def write_index_reason(
     below_end = min(p, hi + 1, n)
     above_start = max(q + 1, lo, 0, below_end)
     above_end = min(hi + 1, n)
-    # the smallest value of x_first that excludes all these positions; it makes their literals as weak as possible
+    # the smallest value of x_first that excludes all these positions: it makes their literals as weak as possible
     t = first_min
     for i in range(max(lo, 0), below_end):
         t = max(t, extremum_bound(domains, is_max, i, DOMAIN_MAX) + 1 - (1 if first < i else 0))
@@ -332,18 +326,18 @@ def explain_arg_extremum(
     domains: NDArray, parameters: NDArray, is_max: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of arg_max, or of arg_min through the negation of all the values, from the
-    bounds that the call read (design/proposals/lcg.md, 5.3). A position i is not a candidate because
-    [x_first >= t] and [x_i <= t - 1], or [x_i <= t] when first comes before i, with the smallest t that excludes all
-    the positions to explain:
+    Explains a literal or a failure of arg_max, or of arg_min through the negation of the values, from the bounds
+    that the call read (design/proposals/lcg.md, 5.3). Position i is not a candidate because [x_first >= t] and
+    [x_i <= t - 1] (or [x_i <= t] when first comes before i), with the smallest t that excludes all the positions:
 
     - [index >= v] or [index <= v]: the bound of the index that the call read, and the positions between it and v;
-    - [x_j <= w], for an x_j out of the candidates lo to hi: the candidates, and [x_i <= w], or [x_i <= w + 1] when j
-      comes before i, for each candidate i;
-    - [x_i >= w], for a fixed index i: the index, and [x_first >= w], or [x_first >= w - 1] when first comes before i;
-    - a failure, which is always a box with no candidate: the bounds of the index, and all the positions between them.
+    - [x_j <= w], for an x_j outside the candidates lo to hi: the candidates, and [x_i <= w] (or [x_i <= w + 1] when
+      j comes before i) for each candidate i;
+    - [x_i >= w], for a fixed index i: the index, and [x_first >= w] (or [x_first >= w - 1] when first comes
+      before i);
+    - a failure (a box with no candidate): the bounds of the index, and all the positions between them.
 
-    When the bounds do not give the literal by these rules, the explanation falls back to the naive one.
+    Else the explanation is the naive one.
 
     :param domains: the bounds that the call read: the x_i, then the index
     :type domains: NDArray

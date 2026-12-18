@@ -17,8 +17,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DECISION_EQ, DOMAIN_MAX, DOMAIN_MIN
 
-# the largest seed of seed_random: the generator of Numba takes a 32-bit unsigned seed, so that a larger or a negative
-# one gives the draws of the seed equal to it modulo 2^32
+# Numba takes a 32-bit unsigned seed: a larger or a negative seed acts as the seed modulo 2^32
 RANDOM_SEED_MAX = (1 << 32) - 1
 
 
@@ -27,13 +26,10 @@ def random_value_dom_heuristic(
     domains: NDArray, variable: int, saved_values: NDArray, params: NDArray
 ) -> tuple[int, int]:
     """
-    Chooses a value uniformly at random in the domain.
+    Chooses a value at random in the domain, uniformly: the indomain_random of FlatZinc.
 
-    This is FlatZinc's indomain_random. Domains are intervals here, so every value between the two bounds
-    is in the domain and drawing uniformly between them needs no rejection.
-
-    The draw is a decision, not a restriction: DECISION_EQ parks the values below and above the one it
-    picks, so the enumeration stays exhaustive and only the order in which it is explored is random.
+    A domain is an interval, so the draw needs no rejection. The draw is a decision: DECISION_EQ parks the values below
+    and above it, so the enumeration stays complete; only the order is random.
 
     :param domains: the domains
     :type domains: NDArray
@@ -53,11 +49,10 @@ def random_value_dom_heuristic(
 @njit(cache=True)
 def seed_random(seed: int) -> None:
     """
-    Sets the seed of the random generator that random_value_dom_heuristic uses.
+    Sets the seed of the generator of random_value_dom_heuristic.
 
-    Numba gives jitted code its own generator, which random.seed in plain Python does not set: only a call in jitted
-    code does. With NUMBA_DISABLE_JIT=1, this function is plain Python and sets the generator of Python, which the
-    heuristic then uses.
+    Jitted code has its own generator, which only a call in jitted code can seed. With NUMBA_DISABLE_JIT=1, this sets
+    the generator of Python, which the heuristic then uses.
 
     :param seed: the seed, from 0 to RANDOM_SEED_MAX
     :type seed: int

@@ -25,12 +25,11 @@ class TestMinValueDomHeuristic:
         assert solutions == [[1], [2], [3], [4], [5]]
 
     def test_find_all_over_a_negative_domain(self) -> None:
-        """A split value below zero has to survive the trip to the solver.
+        """
+        A negative split value must reach the solver unchanged.
 
-        A domain heuristic is compiled for SIGN_DOM_HEURISTIC and reached through a function pointer, so
-        how it hands its value back is an ABI question: returned in a heterogeneous tuple, the int32 half
-        is zero-extended and -5 arrives as 4294967291. An int32 pair widens nothing and so avoids that,
-        and this pins it -- without a negative domain, the whole suite passes either way.
+        The heuristic returns through a function pointer: in a heterogeneous tuple, the int32 is zero-extended and -5
+        becomes 4294967291. An int32 pair avoids it; only a negative domain shows it.
         """
         problem = Problem([(-5, -1)])
         solver = BacktrackSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_MIN_VALUE)])

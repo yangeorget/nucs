@@ -24,14 +24,13 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
 )
 
-STATE_REPORT = 0  # the engine's change-report cell
+STATE_REPORT = 0  # the change report
 
 
 def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
     """
-    Returns the parameters of the propagator for a chain of distinct values: the chain length k, the smallest
-    chain value, the k chain values, then the chain index of every value from the smallest to the largest chain
-    value (-1 for a value outside the chain).
+    Returns the parameters of the propagator for a chain of distinct values: the length k, the smallest chain value, the
+    k values, then the chain index of each value from the smallest to the largest chain value (-1 outside the chain).
 
     :param chain: the values c[0], c[1], ..., in the order their first occurrences must follow
     :type chain: Sequence[int]
@@ -63,9 +62,7 @@ def get_complexity_value_precede_chain(n: int, parameters: NDArray) -> int:
 
 def get_state_value_precede_chain(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the one cell it reports its changes in.
-
-    The cell is untrailed: it describes the call that has just happened, not the node.
+    Returns the size of the state block: the change report cell, untrailed.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -93,19 +90,18 @@ def get_triggers_value_precede_chain(n: int, variable: int, parameters: NDArray)
     :return: an event mask
     :rtype: int
     """
-    return EVENT_MASK_MIN_MAX  # any bound change may lower how far the chain can be realised
+    return EVENT_MASK_MIN_MAX  # a change of a bound can lower the length of the chain
 
 
 @njit(cache=True)
 def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements value_precede_chain: the first occurrences of c[0], c[1], ..., c[k-1] in x come in that order
-    (a value may not occur at all, but then no later chain value occurs either). Values outside the chain are free.
+    Implements value_precede_chain: the first occurrences of c[0], ..., c[k-1] in x come in this order (a value can be
+    missing, but then no later chain value occurs). Other values are free.
 
-    One forward pass keeps r, the highest chain index such that c[0], ..., c[r] can occur in order in the prefix
-    before position i (a greedy subsequence match, which is optimal). Position i then cannot take c[m] for any
-    m >= r + 2, which prunes its bounds; r grows by at most one per position, so the pass stops as soon as r
-    reaches k - 1. Pruning position i only affects later positions, so one pass is a fixpoint.
+    One forward pass keeps r, the highest chain index such that c[0], ..., c[r] can occur in order before position i (a
+    greedy match). Position i cannot take c[m] for m >= r + 2. r grows by at most one per position, and pruning i
+    affects only later positions, so one pass is a fixpoint.
 
     :param domains: the domains of the variables (the array x)
     :type domains: NDArray
@@ -122,12 +118,12 @@ def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, p
     table_start = 2 + k
     table_sz = len(parameters) - table_start
     changed = False
-    fixed = True  # whether every position so far is fixed
+    fixed = True  # all the positions so far are fixed
     r = -1
     for i in range(len(domains)):
         lo = domains[i, DOMAIN_MIN]
         hi = domains[i, DOMAIN_MAX]
-        forbidden = r + 2  # the lowest chain index position i cannot take
+        forbidden = r + 2  # the lowest chain index that position i cannot take
         new_lo = lo
         while new_lo <= hi:
             j = new_lo - base
@@ -154,10 +150,10 @@ def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, p
             r += 1
         fixed = fixed and new_lo == new_hi
         if r == k - 1:
-            # nothing is forbidden past here; with a fixed prefix, every chain value has already occurred in order
+            # nothing is forbidden after this point; with a fixed prefix, all the chain values already occurred in order
             if fixed:
                 return PROP_ENTAILMENT
             break
     if not changed:
-        prop_state[STATE_REPORT] = 0  # nothing written: the engine can skip the write-back scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

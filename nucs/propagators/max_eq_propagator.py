@@ -68,9 +68,7 @@ def compute_domains_max_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     x = domains[:-1]
     y = domains[-1]
     n = len(x)
-    # y = max_i x_i, so y is bounded by [max of the x mins, max of the x maxes]. A single manual
-    # loop computes both reductions at once (replacing two np.max passes) and y's bounds are kept in
-    # locals to avoid repeated array indexing.
+    # y = max x_i, so y is in [max of the mins, max of the maxes]: one loop computes both
     max_x_min = x[0, DOMAIN_MIN]
     max_x_max = x[0, DOMAIN_MAX]
     for i in range(1, n):
@@ -86,9 +84,7 @@ def compute_domains_max_eq(domains: NDArray, parameters: NDArray, prop_state: ND
         y[DOMAIN_MAX] = y_max
     if y_min > y_max:
         return PROP_INCONSISTENCY
-    # No x_i may exceed y, so cap every x_i[DOMAIN_MAX] at y_max. The maximum y can take any value in
-    # [y_min, y_max], so an x_i is a possible maximizer as soon as it can reach y_min; if a single
-    # x_i can, it is the only one able to attain the maximum, hence it must be at least y_min.
+    # No x_i can exceed y. An x_i is a candidate when it can reach y_min; the only candidate must be at least y_min.
     candidates_nb = 0
     candidate_idx = -1
     for i in range(n):
@@ -155,18 +151,18 @@ def explain_extremum(
     domains: NDArray, parameters: NDArray, is_max: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal, or a failure, of y = max(x_i) (design/proposals/lcg.md, 5.3), or of y = min(x_i) through the
-    negation of all the values, from the bounds that the call read:
+    Explains a literal or a failure of y = max(x_i) (design/proposals/lcg.md, 5.3), or of y = min(x_i) through the
+    negation of the values, from the bounds that the call read:
 
     - [y >= w]: one x_k with [x_k >= w];
     - [y <= w]: [x_i <= w] for each i;
     - [x_i <= w], the cap of x_i by y: [y <= w];
     - [x_c >= w], the only x that can reach the minimum of y: [y >= v] and [x_i <= v - 1] for each other i, with the
-      smallest v >= w that the bounds of the other x_i allow;
-    - a failure: an x_k above y, [x_k >= y_max + 1] and [y <= y_max]; or all the x_i below y, [x_i <= y_min - 1] and
-      [y >= y_min].
+      smallest v >= w that the other x_i allow;
+    - a failure: an x_k above y ([x_k >= y_max + 1] and [y <= y_max]), or all the x_i below y
+      ([x_i <= y_min - 1] and [y >= y_min]).
 
-    When the bounds do not force the literal, the explanation falls back to the naive one.
+    Else the explanation is the naive one.
 
     :param domains: the bounds that the call read: the x_i, then y
     :type domains: NDArray

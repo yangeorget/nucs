@@ -14,30 +14,28 @@
 Runs NuCS and other MiniZinc solvers on a list of instances, and compares their results.
 
 Usage:
-    python scripts/compare_solvers.py ~/dev/mzn-challenge/2026/medium.txt
-    python scripts/compare_solvers.py medium.txt --arm nucs --arm nucs_f=nucs,-f --arm chuffed_f=chuffed,-f
-    python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --only tdtsp
+python scripts/compare_solvers.py ~/dev/mzn-challenge/2026/medium.txt
+python scripts/compare_solvers.py medium.txt --arm nucs --arm nucs_f=nucs,-f --arm chuffed_f=chuffed,-f
+python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --only tdtsp
 
-The list file has one instance on each line: a model, then its data file if it has one. The paths are relative to
-the list file. A line that starts with # is a comment. The problem is the name of the directory of the model.
+The list file has one instance per line: a model, then its data file if any, relative to the list file. A line
+that starts with # is a comment. The problem is the name of the directory of the model.
 
-An arm is LABEL=SOLVER[,FLAG...]: SOLVER is a MiniZinc solver (nucs, gecode, choco, cp-sat, chuffed) and the FLAGs
-go to MiniZinc. Without --arm, the arms are the solvers of DEFAULT_ARMS that MiniZinc finds.
+An arm is LABEL=SOLVER[,FLAG...]: a MiniZinc solver (nucs, gecode, choco, cp-sat, chuffed) and flags for MiniZinc.
+Without --arm, the arms are the solvers of DEFAULT_ARMS that MiniZinc finds.
 
-The script prevents these errors, which each gave wrong results in an earlier comparison:
+The script prevents these errors, each of which gave wrong results before:
 
-- It keeps the computer awake (caffeinate), and marks a run whose wall time is more than the cap.
-- It gives -i to each arm: without it, CP-SAT reports nothing when it reaches the cap.
-- It gets the kind of each instance (sat, min, max) from MiniZinc, not from the text of the model.
-- It stops when the fzn-nucs that MiniZinc runs does not import NuCS from this checkout, and it warms the Numba
-  cache of this checkout before the first run (scripts/warm_cache.py). It notes each run that adds a function to the
-  cache: the wall time of that run includes a compilation, which a warm cache would not have.
-- It ignores the objective of a run that found no solution: Choco prints the bound of the objective variable.
-- It writes each run to the CSV with its arm and its flags, at once, so no result comes from an unlabelled log line.
-  The name of the CSV has the NuCS commit and the cap. The same command continues a round after a crash: it skips
-  the runs that are done, and runs again those that failed (ERROR, KILLED).
-- At the hard timeout, it kills the solver too: MiniZinc starts it in a process group of its own.
-- It reports each conflict between two arms (a proof that another arm contradicts), which can be a soundness bug.
+- it keeps the computer awake (caffeinate), and marks a run whose wall time is above the cap;
+- it gives -i to each arm: without it, CP-SAT reports nothing at the cap;
+- it gets the kind of each instance (sat, min, max) from MiniZinc, not from the model text;
+- it stops when fzn-nucs does not import NuCS from this checkout, warms the Numba cache first
+  (scripts/warm_cache.py), and notes each run that compiles a function;
+- it ignores the objective of a run with no solution: Choco prints the bound of the objective variable;
+- it writes each run to the CSV at once, with its arm and flags; the CSV name has the NuCS commit and the cap, and
+  the same command continues a round: it skips the done runs and runs the failed ones (ERROR, KILLED) again;
+- at the hard timeout, it also kills the solver, which MiniZinc starts in its own process group;
+- it reports each conflict between two arms (a proof that another arm contradicts): a possible soundness bug.
 """
 
 import argparse
@@ -84,8 +82,8 @@ KIND_SAT = "sat"
 KIND_MIN = "min"
 KIND_MAX = "max"
 
-# A run is done when the CSV has it with the same arm and the same flags, and it did not fail: the same command
-# then runs again the failed runs. The cap is in the name of the CSV.
+# A run is done when the CSV has it with the same arm and flags and it did not fail: so the same command runs the failed
+# runs again.
 FAILED = ("ERROR", "KILLED")
 
 CSV_FIELDS = ["problem", "instance", "kind", "arm", "solver", "flags", "status", "objective", "wall_s", "rc", "note"]
@@ -347,8 +345,8 @@ def run_one(
 
 def compiled_nb() -> int:
     """
-    Returns the number of the compiled functions in the Numba cache of this checkout: Numba writes one .nbc file for
-    each function and signature that it compiles.
+    Returns the number of compiled functions in the Numba cache of this checkout: one .nbc file per function and
+    signature.
 
     :return: the number of the compiled functions
     :rtype: int
@@ -360,8 +358,8 @@ def kill_tree(pid: int) -> None:
     """
     Kills a process, its descendants and their process groups.
 
-    MiniZinc starts its solver in a process group of its own: a kill of the group of minizinc does not stop the
-    solver, which then runs until its own deadline and slows down the next runs.
+    MiniZinc starts its solver in its own process group: a kill of the group of minizinc does not stop the solver, which
+    then slows down the next runs.
 
     :param pid: the process
     :type pid: int
@@ -581,7 +579,7 @@ def main() -> None:
         console.print(f"Continue {csv_path}: {len(done)} runs are done, {len(results) - len(done)} failed")
     console.print(f"{len(instances)} instances, arms {', '.join(arm.label for arm in arms)}, cap {args.time_limit} s")
     if sys.platform == "darwin" and shutil.which("caffeinate"):
-        # the timeout of subprocess.run uses a clock that stops when the computer sleeps, but the solvers do not
+        # the timeout of subprocess.run uses a clock that stops when the computer sleeps; the solvers do not stop
         subprocess.Popen(["caffeinate", "-dims", "-w", str(os.getpid())])
     write_header = not csv_path.exists()
     with csv_path.open("a", newline="") as csv_file:

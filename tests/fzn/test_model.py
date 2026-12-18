@@ -20,8 +20,7 @@ from tests.fzn.fzn_test import solve_fzn
 
 class TestModel:
     def test_equal_variables_share_one_variable(self) -> None:
-        # int_eq/bool_eq/bool2int between two declared variables is represented by a single NuCS variable,
-        # so neither the channelling propagator nor the second variable is created
+        # two equal declared variables are one NuCS variable: no propagator, no second variable
         model = build_model(
             parse(
                 "var 0..9: x;\nvar 0..9: y;\nvar bool: b;\nvar 0..1: i;\n"
@@ -44,8 +43,7 @@ class TestModel:
         assert model.vars["x"] == model.vars["y"] == model.vars["z"]
 
     def test_build_model_aliasing_intersects_domains(self) -> None:
-        # the shared variable gets the intersection of the two declared domains, which is at least as tight
-        # as what the channelling propagator would have derived
+        # the shared variable gets the intersection of the two domains
         model = build_model(parse("var 0..9: x;\nvar 4..20: y;\nconstraint int_eq(x, y);\nsolve satisfy;"))
         assert model.problem.domain_nb == 1
         assert list(model.problem.domains[model.vars["x"]]) == [4, 9]
@@ -97,8 +95,7 @@ class TestModel:
         assert "x = 1;" in out and "x = 3;" in out and "x = 5;" in out
 
     def test_solve_fzn_alias_declaration_narrows_its_right_hand_side(self) -> None:
-        # `var 0..2: b = a;` constrains a as much as it constrains b: the equality class takes the
-        # intersection of the two declared domains, so a is 0..2 and not 0..10
+        # `var 0..2: b = a;` also constrains a: the class takes the intersection, so a is 0..2
         out = solve_fzn(
             "var 0..10: a :: output_var;\nvar 0..2: b = a;\nsolve satisfy;",
             all_solutions=True,
@@ -116,8 +113,7 @@ class TestModel:
         assert "a = 11;" not in out
 
     def test_solve_fzn_alias_declaration_with_a_disjoint_domain_is_unsatisfiable(self) -> None:
-        # the class cannot represent both domains, so the two stay separate variables and the equality is
-        # left to a propagator -- which refutes it, rather than the constraint being silently dropped
+        # the class cannot hold both domains, so a propagator refutes the equality; the constraint is not dropped
         out = solve_fzn("var 0..10: a :: output_var;\nvar 20..30: b = a;\nsolve satisfy;")
         assert out.strip() == "=====UNSATISFIABLE====="
 
@@ -130,9 +126,8 @@ class TestModel:
         assert out.strip() == "=====UNSATISFIABLE====="
 
     def test_build_model_unit_linear_equality_is_absorbed_as_an_alias(self) -> None:
-        # int_lin_eq([1, -1], [x, y], 0) states x = y, so the two share one variable and no propagator is
-        # posted -- as for int_eq. MiniZinc 2.9.x aliases this shape away itself, so it reaches NuCS only
-        # from hand-written FlatZinc or another flattener.
+        # int_lin_eq([1, -1], [x, y], 0) is x = y: one variable, no propagator. MiniZinc 2.9 removes this shape itself,
+        # so it comes only from other FlatZinc.
         model = build_model(
             parse(
                 "var 0..9: x;\nvar 0..9: y;\narray [1..2] of var int: v = [x, y];\n"
@@ -144,8 +139,7 @@ class TestModel:
         assert model.vars["x"] == model.vars["y"]
 
     def test_build_model_offset_linear_equality_is_not_absorbed(self) -> None:
-        # a non-zero right-hand side makes y an offset of x, which an equality class cannot express: the
-        # constraint must stay a propagator over two distinct variables
+        # y is an offset of x, which a class cannot express: the constraint stays a propagator
         model = build_model(
             parse(
                 "var 0..9: x;\nvar 0..9: y;\narray [1..2] of var int: v = [x, y];\n"

@@ -25,8 +25,7 @@ from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.tsp
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.tsp
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("--dataset", default="datasets/examples/tsp/gr17.json")
@@ -51,7 +50,6 @@ if __name__ == "__main__":
                         dom_heuristic_params=costs,
                     )
                 ],
-                # after a failure, the search comes back to the variable of the refuted decision
                 last_conflict=True,
             ),
         )

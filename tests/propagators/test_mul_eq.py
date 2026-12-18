@@ -37,8 +37,7 @@ class TestMulEq(PropagatorTest):
             ([(2, 4), (-1, 2), (-100, 100)], [], PROP_CONSISTENCY, [[2, 4], [-1, 2], [-4, 8]]),
             # x fixed to 0 forces z to 0 and entails the constraint for any y
             ([(0, 0), (5, 9), (-100, 100)], [], PROP_ENTAILMENT, [[0, 0], [5, 9], [0, 0]]),
-            # division rounds inward: z in [7, 11], y = 3 -> x in [3, 3] (ceil(7/3)=3, floor(11/3)=3),
-            # then z is re-tightened to 3 * 3 = 9 and the constraint is entailed
+            # the division rounds inward: z in [7, 11], y = 3 gives x = 3, then z = 9, and the constraint is entailed
             ([(0, 10), (3, 3), (7, 11)], [], PROP_ENTAILMENT, [[3, 3], [3, 3], [9, 9]]),
             # x = 1 / -2 has no integer value: the empty quotient fails instead of dividing by a crossed x
             ([(-1, 0), (-2, -2), (1, 1)], [], PROP_INCONSISTENCY, None),
@@ -55,8 +54,8 @@ class TestMulEq(PropagatorTest):
         self.assert_compute_domains(compute_domains_mul_eq, domains, parameters, consistency_result, expected_domains)
 
     def test_soundness_against_brute_force(self) -> None:
-        # over every small domain triple spanning 0, iterated to its fixpoint as the engine iterates a non-idempotent
-        # propagator: it never raises, never fails when a solution exists, and never prunes a value of one
+        # all the small domain triples around 0, at the fixpoint: no exception, no failure when a solution exists, no
+        # pruned solution value
         for x0, x1, y0, y1, z0, z1 in itertools.product(range(-3, 4), repeat=6):
             if x0 > x1 or y0 > y1 or z0 > z1:
                 continue
@@ -76,8 +75,8 @@ class TestMulEq(PropagatorTest):
                     assert domains[v, 0] <= value <= domains[v, 1], f"pruned {solution} from {bounds}"
 
     def test_idempotent(self) -> None:
-        # a call reaches its own fixpoint, which is what registering it idempotent claims: over every domain triple
-        # within [-3, 3], a second call narrows nothing -- a one-pass mul_eq fails this on 496 of them
+        # a call reaches its fixpoint, as the idempotent flag claims: within [-3, 3], a second call narrows nothing (a
+        # one-pass mul_eq fails on 496 triples)
         empty = np.empty(0, dtype=np.int32)
         for x0, x1, y0, y1, z0, z1 in itertools.product(range(-3, 4), repeat=6):
             if x0 > x1 or y0 > y1 or z0 > z1:

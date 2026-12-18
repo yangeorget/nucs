@@ -37,17 +37,14 @@ def dom_wdeg_var_heuristic(
     params: NDArray,
 ) -> int:
     """
-    Chooses the unbound variable with the smallest ratio of its domain size to its weighted degree
-    (dom/wdeg, Boussemart et al. 2004, as in Choco; with a weight decay, Gecode's AFC).
+    Chooses the unbound variable with the smallest ratio of domain size to weighted degree (dom/wdeg, Boussemart et al.
+    2004, as in Choco; with a decay, the AFC of Gecode).
 
-    The weighted degree of a variable is the sum of the weights of the live propagators that watch it (see watchers):
-    a propagator that never wakes on the variable cannot fail because of it. A propagator is live when it
-    is not entailed and has an unbound variable other than this one: a propagator that can no longer fail on a
-    decision about this variable says nothing about it. A variable with no live propagator is chosen only when no
-    other variable is left, by smallest domain. Ties go to the first variable in decision order.
+    The weighted degree is the sum of the weights of the live propagators that watch the variable (see watchers). A
+    propagator is live when it is not entailed and has another unbound variable. A variable with no live propagator is
+    chosen only when no other is left, by smallest domain. Ties go to the first variable.
 
-    The cost is the number of propagators of the unbound decision variables, plus one scan of each of these
-    propagators, since its liveness is computed once.
+    Each propagator is scanned once, for its liveness.
 
     :param decision_variables: the decision variables
     :type decision_variables: NDArray
@@ -75,15 +72,15 @@ def dom_wdeg_var_heuristic(
     """
     liveness = np.zeros(len(entailed), dtype=np.uint8)
     best_variable = -1
-    best_isolated = True  # whether the best variable so far has no live propagator
+    best_isolated = True  # the best variable so far has no live propagator
     best_score = np.inf
     for variable in decision_variables:
         size = np.int64(domains[variable, DOMAIN_MAX]) - np.int64(domains[variable, DOMAIN_MIN])
         if size == 0:
             continue
         wdeg = 0.0
-        # the propagators that watch the variable: a failure of a propagator that never wakes on it, such as a linear
-        # constraint where its coefficient is 0, says nothing about it
+        # only the propagators that watch the variable: a failure of a propagator that never wakes on it tells nothing
+        # about it
         watchers_start, watchers_end = watchers(triggers_offsets, variable)
         for idx in range(watchers_start, watchers_end):
             propagator = triggers[idx]

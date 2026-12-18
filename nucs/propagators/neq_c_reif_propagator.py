@@ -60,8 +60,7 @@ def get_triggers_neq_c_reif(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def compute_domains_neq_c_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`b \\Leftrightarrow x \\neq c` for a constant c (the specialization of ``int_ne_reif``
-    when one operand is constant, mirroring ``eq_c_reif``).
+    Implements :math:`b \\Leftrightarrow x \\neq c` for a constant c (``int_ne_reif`` with a constant operand).
 
     :param domains: the domains of the variables, b is the first domain, x the second
     :type domains: NDArray
@@ -81,17 +80,17 @@ def compute_domains_neq_c_reif(domains: NDArray, parameters: NDArray, prop_state
             return PROP_INCONSISTENCY
         x[:] = c
         return PROP_ENTAILMENT
-    elif b[DOMAIN_MIN] == 1:  # b is true: x != c (bounds can only drop c when it sits on a bound)
+    elif b[DOMAIN_MIN] == 1:  # b is true: x != c (only a bound can remove c)
         if x[DOMAIN_MIN] == c:
-            if x[DOMAIN_MAX] == c:  # x = c: stepping a bound past an int32 limit overflows
+            if x[DOMAIN_MAX] == c:  # x = c: a step past an int32 limit overflows
                 return PROP_INCONSISTENCY
             x[DOMAIN_MIN] = c + 1
         elif x[DOMAIN_MAX] == c:
             x[DOMAIN_MAX] = c - 1
-    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed -> b = 1
+    if x[DOMAIN_MIN] > c or x[DOMAIN_MAX] < c:  # x != c is entailed: b = 1
         b[:] = 1
         return PROP_ENTAILMENT
-    elif x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed -> b = 0
+    elif x[DOMAIN_MIN] == c and x[DOMAIN_MAX] == c:  # x = c is entailed: b = 0
         b[:] = 0
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

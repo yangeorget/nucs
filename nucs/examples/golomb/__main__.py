@@ -15,10 +15,9 @@ from nucs.examples.golomb.golomb_problem import GolombProblem, golomb_consistenc
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.backtrack.consistency_algorithms import register_consistency_algorithm
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.golomb -n 10 --symmetry-breaking
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.golomb -n 10 --symmetry-breaking
 if __name__ == "__main__":
-    # registered before the parser is built so that GOLOMB is a valid --consistency-algorithm choice
+    # before the parser, so that GOLOMB is a valid --consistency-algorithm
     golomb_consistency_algorithm = register_consistency_algorithm(golomb_consistency_algorithm)  # type: ignore[assignment]
     parser = DefaultArgumentParser()
     parser.add_argument("-n", type=int, default=10)

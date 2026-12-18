@@ -11,16 +11,13 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-End-to-end cross-checks: for well-defined problems, the result obtained by solving the native NuCS model
-must match the result obtained through the MiniZinc -> FlatZinc -> NuCS pipeline.
+End-to-end checks: the native NuCS model and the MiniZinc -> FlatZinc -> NuCS pipeline must give the same result.
 
-The native side uses the example ``Problem`` classes directly; the pipeline side compiles a faithful MiniZinc
-model to FlatZinc with the real ``minizinc`` binary and solves that FlatZinc with the in-process NuCS runner.
-For satisfaction problems we compare the total number of solutions (relabeling-invariant); for optimization
-problems we compare the optimum (symmetry-invariant). Expected values are not hardcoded -- each test computes
-both sides and asserts they agree.
+The native side uses the example ``Problem`` classes; the pipeline compiles an equivalent MiniZinc model with
+``minizinc`` and solves it with the runner. Satisfaction compares the number of solutions, optimization the optimum;
+both sides are computed.
 
-These tests are skipped unless ``minizinc`` is on PATH (or pointed to by the ``MINIZINC`` env var).
+Skipped unless ``minizinc`` is on PATH (or in the ``MINIZINC`` variable).
 """
 
 import io

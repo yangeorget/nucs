@@ -140,8 +140,7 @@ class TestBuiltins:
         assert [prop[2] for prop in model.problem.propagators] == [[5], [3]]
 
     def test_build_model_arity_one_reified_linear_needs_no_auxiliary_sum(self) -> None:
-        # a one-term unit-coefficient linear is the variable itself, so the reification is posted directly
-        # against a constant: no auxiliary sum variable and a single propagator each
+        # a one-term unit linear is the variable itself: one propagator against a constant, no sum variable
         model = build_model(
             parse(
                 "var 0..9: x;\nvar bool: p;\nvar bool: q;\nvar bool: s;\nvar bool: t;\n"
@@ -191,8 +190,7 @@ class TestBuiltins:
         )
 
     def test_build_model_int_eq_against_a_constant_uses_the_dedicated_equality(self) -> None:
-        # only one operand is a declared variable, so the equality is posted rather than absorbed, and it
-        # goes to ALG_EQ (a bound intersection) instead of the general linear propagator
+        # only one operand is a declared variable, so the equality is posted (not absorbed), as ALG_EQ
         model = build_model(parse("var 0..9: x;\nconstraint int_eq(x, 5);\nsolve satisfy;"))
         assert [prop[1] for prop in model.problem.propagators] == [ALG_EQ]
 
@@ -280,8 +278,7 @@ class TestBuiltins:
         assert "a = false;\nb = true;" in out
 
     def test_build_model_gcc_over_an_unbounded_domain_is_rejected(self) -> None:
-        # the value range follows the variable domains, so an unbounded 'var int' would blow the parameter
-        # array up; it must be reported rather than allocated
+        # the value range follows the domains: an unbounded 'var int' must be an error, not an allocation
         with pytest.raises(FznUnsupportedError) as exc:
             build_model(
                 parse(
@@ -412,9 +409,8 @@ class TestBuiltins:
         assert "a = 0;" in out and "b = 1;" in out and "c = 2;" in out
 
     def test_solve_fzn_gcc_values_outside_cover_are_unconstrained(self) -> None:
-        # alldifferent_except_0 lowers to a gcc whose cover is only the non-zero values; values outside the
-        # cover (here 0) must stay unconstrained and may repeat. Forcing every variable to 0 must remain
-        # satisfiable even though 0 is not in the cover (regression for the spurious-UNSAT GCC bug).
+        # alldifferent_except_0 becomes a gcc whose cover has only the non-zero values: 0 must stay free and can repeat
+        # (regression for a false UNSAT)
         out = solve_fzn(
             "var 0..3: a :: output_var;\nvar 0..3: b :: output_var;\nvar 0..3: c :: output_var;\n"
             "array [1..3] of var int: x = [a, b, c];\n"
@@ -471,8 +467,7 @@ class TestBuiltins:
         assert "UNSATISFIABLE" in out
 
     def test_solve_fzn_diffn(self) -> None:
-        # rectangle 0 is a 2x2 square pinned at the origin; rectangle 1 (also 2x2) is pinned to overlap it
-        # vertically (y in [0,1]), so it is forced to the right: x[1] >= 2
+        # rectangle 0 is a 2x2 square at the origin; rectangle 1 overlaps it vertically (y in [0,1]), so x[1] >= 2
         out = solve_fzn(
             "array [1..2] of var 0..5: x :: output_array([1..2]);\n"
             "array [1..2] of var 0..5: y;\n"
@@ -582,8 +577,7 @@ class TestBuiltins:
         assert "x = 1;" in out and "x = 3;" in out
 
     def test_solve_fzn_set_in_reif_non_contiguous_is_a_single_propagator(self) -> None:
-        # a sparse set reifies through MEMBER_REIF: one propagator carrying the values, and no auxiliary
-        # boolean per value feeding a disjunction, which is what the equality decomposition used to cost
+        # a sparse set uses MEMBER_REIF: one propagator, no boolean per value
         model = build_model(
             parse("var 0..9: x;\nvar bool: b;\nconstraint set_in_reif(x, {1, 4, 8}, b);\nsolve satisfy;")
         )
@@ -592,8 +586,7 @@ class TestBuiltins:
         assert len(model.problem.domains) == 2  # x and b, nothing else
 
     def test_solve_fzn_set_in_reif_non_contiguous_prunes_both_ways(self) -> None:
-        # b false removes the values sitting on x's bounds (0 and 1 at the bottom, 9 at the top) but not the
-        # interior hole at 5, which an interval domain cannot express
+        # b false removes the values on the bounds of x (0, 1 and 9) but not the hole at 5
         out = solve_fzn(
             "var 0..9: x :: output_var;\nconstraint set_in_reif(x, {0, 1, 5, 9}, false);\nsolve satisfy;",
             all_solutions=True,
@@ -608,8 +601,7 @@ class TestBuiltins:
         assert "b = true;" in out
 
     def test_solve_fzn_set_in_reif_used_for_counting(self) -> None:
-        # set_in_reif feeding a linear sum on the reif bools is exactly how `among` is decomposed:
-        # forcing the count of members to 2 makes both x and y land in 1..2
+        # set_in_reif into a linear sum is the decomposition of `among`: a count of 2 puts x and y in 1..2
         out = solve_fzn(
             "var 0..3: x :: output_var;\nvar 0..3: y :: output_var;\nvar bool: bx;\nvar bool: by;\n"
             "constraint set_in_reif(x, 1..2, bx);\nconstraint set_in_reif(y, 1..2, by);\n"
@@ -767,8 +759,7 @@ class TestBuiltins:
         assert "y = 2;" in out
 
     def test_solve_fzn_int_lin_le_reif_binary_difference(self) -> None:
-        # the [1,-1]/[-1,1] difference pattern is posted directly as r <=> x <= y + c (no aux variable);
-        # check both the reif direction (deriving r) and the filtering direction (deriving x from r)
+        # the difference pattern is posted as r <=> x <= y + c, with no new variable; check the two directions
         out = solve_fzn(
             "var 0..9: x :: output_var;\nvar bool: r :: output_var;\n"
             "constraint int_eq(x, 4);\nvar 0..9: y;\nconstraint int_eq(y, 2);\n"
@@ -796,8 +787,7 @@ class TestBuiltins:
         )
         assert out.count("----------") == 3  # x in {0, 1, 2}
         assert "x = 2;" in out and "x = 3;" not in out
-        # r false: the implication is vacuous so x is unconstrained -- this is what distinguishes imp from
-        # reif (reif would force x in {3, 4, 5})
+        # r false: x is free; this is the difference between imp and reif
         out = solve_fzn(
             "var 0..5: x :: output_var;\nvar bool: r;\n"
             "constraint int_lin_le_imp([1], [x], 2, r);\nconstraint bool_eq(r, false);\n"
@@ -1010,8 +1000,8 @@ class TestBuiltins:
         assert list(propagator[0]) == [1, 2, 3, 0]
 
     def test_solve_fzn_if_then_else_var_int(self) -> None:
-        # y = if c then x else 0 over x, y in 0..2: c true pairs y with x (3 solutions), c false fixes y to 0
-        # whatever x is (3 solutions); the else value is a constant, which becomes a fixed variable
+        # y = if c then x else 0, x and y in 0..2: c true gives 3 solutions, c false gives 3; the constant becomes a
+        # fixed variable
         out = solve_fzn(
             "var bool: c :: output_var;\nvar 0..2: x :: output_var;\nvar 0..2: y :: output_var;\n"
             "array [1..2] of var bool: cs = [c, true];\narray [1..2] of var int: xs = [x, 0];\n"
@@ -1096,8 +1086,7 @@ class TestBuiltins:
         assert propagator[2] == [1, 2]  # params [s, t]
 
     def test_solve_fzn_value_precede_solves(self) -> None:
-        # value 1 must precede value 2: of the 9 (a, b) pairs over {0,1,2}, 4 are excluded -> 5 remain,
-        # and a (the first position) can never be 2
+        # value 1 must precede value 2: 5 of the 9 (a, b) pairs remain, and a is never 2
         out = solve_fzn(
             "var 0..2: a :: output_var;\nvar 0..2: b :: output_var;\n"
             "array [1..2] of var int: x = [a, b];\n"
@@ -1142,8 +1131,8 @@ class TestBuiltins:
         assert out.count("----------") == expected
 
     def test_build_model_lex_less_maps_to_lexleq_with_sentinels(self) -> None:
-        # a, b are vars 0,1,2,3; lex_less reduces to lexleq over (a ++ [1]) and (b ++ [0]).
-        # var_index_of(1)/(0) create the sentinel constants (indices 4, 5 here).
+        # a and b are variables 0 to 3; lex_less becomes lexleq over (a ++ [1]) and (b ++ [0]), with the constants at 4
+        # and 5
         model = build_model(
             parse(
                 "var 0..1: a0;\nvar 0..1: a1;\nvar 0..1: b0;\nvar 0..1: b1;\n"
@@ -1270,8 +1259,8 @@ class TestBuiltins:
         assert "a = 2;\nb = 3;\nc = 1;" in out and "a = 3;\nb = 1;\nc = 2;" in out
 
     def test_solve_fzn_circuit_zero_based(self) -> None:
-        # 3 nodes with 0-based successors (values 0..2): the node numbering reaches the propagator as the
-        # offset parameter, so the successors are read as they are. The only circuits are the two 3-cycles.
+        # 3 nodes with 0-based successors: the offset is a parameter, so the successors are used as they are. Only the
+        # two 3-cycles are circuits.
         out = solve_fzn(
             "var 0..2: a :: output_var;\nvar 0..2: b :: output_var;\nvar 0..2: c :: output_var;\n"
             "array [1..3] of var int: x = [a, b, c];\n"
@@ -1284,8 +1273,7 @@ class TestBuiltins:
         assert "a = 1;\nb = 2;\nc = 0;" in out and "a = 2;\nb = 0;\nc = 1;" in out
 
     def test_build_model_circuit_uses_variables_directly(self) -> None:
-        # the node numbering is a propagator parameter, so the successors are used as they are under any
-        # offset: ALLDIFFERENT + CIRCUIT_CHAINS and nothing else, no shifted copies
+        # the offset is a parameter: ALLDIFFERENT + CIRCUIT_CHAINS only, no shifted copies, for each offset
         for offset, domain in ((0, "0..2"), (1, "1..3"), (-4, "-4..-2")):
             model = build_model(
                 parse(f"array [1..3] of var {domain}: x;\nconstraint nucs_circuit(x, {offset});\nsolve satisfy;")
@@ -1312,8 +1300,7 @@ class TestBuiltins:
         assert model.problem.propagators[1][2] == [1]
 
     def test_solve_fzn_subcircuit_solves_without_duplicates(self) -> None:
-        # over 3 nodes the sub-circuits are: all self-loops, the three 2-cycles, and the two 3-cycles = 6,
-        # and crucially each is enumerated exactly once (no auxiliary-variable duplicates)
+        # over 3 nodes: all self-loops, three 2-cycles and two 3-cycles = 6, each found once
         out = solve_fzn(
             "var 1..3: a :: output_var;\nvar 1..3: b :: output_var;\nvar 1..3: c :: output_var;\n"
             "array [1..3] of var int: x = [a, b, c];\n"

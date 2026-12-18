@@ -65,9 +65,8 @@ class TestNeighborhoods:
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_find_best_proves_the_optimum(self, mode: str) -> None:
-        # a descent with no fixing searches the whole space: with 15 variables fixed with 20% each, one restart in 28
-        # has none, and the search ends with the optimum, proven, when the limit of that descent is long enough; the
-        # limits of a constant policy do not grow, and with them no descent could prove the optimum
+        # a descent with no fixing searches all the space: with 15 variables at 20%, one restart in 28 has none, and the
+        # search proves the optimum when that descent is long enough (constant limits would never be)
         problem = GolombProblem(GOLOMB_MARK_NB)
         solver = BacktrackSolver(
             problem,
@@ -83,9 +82,8 @@ class TestNeighborhoods:
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_find_best_without_a_descent_with_no_fixing_proves_nothing(self, mode: str) -> None:
-        # each neighborhood fixes all the variables but the length, which the bound excludes: each descent fails at
-        # once, and only the timeout ends the search; a solver that takes an exhausted neighborhood for a proof ends
-        # after the first one
+        # each neighborhood fixes all the variables but the length, which the bound excludes: only the timeout ends the
+        # search; a solver that takes an exhausted neighborhood for a proof stops after the first one
         problem = GolombProblem(GOLOMB_MARK_NB)
         solver = BacktrackSolver(
             problem,
@@ -116,8 +114,8 @@ class TestNeighborhoods:
         assert np.array_equal(totals[1] - totals[0], totals[0])
 
     def test_find_best_reset_fixes_a_neighborhood_at_each_solution(self) -> None:
-        # in OPTIM_RESET, the return to the root after each solution fixes a neighborhood, also with no restart: each
-        # neighborhood fixes all the variables but the length, and only the timeout ends the search
+        # in OPTIM_RESET, a neighborhood is fixed after each solution, also with no restart; only the timeout ends the
+        # search
         problem = GolombProblem(GOLOMB_MARK_NB)
         solver = BacktrackSolver(
             problem, log_level="ERROR", neighborhood=RandomNeighborhood(range(problem.domain_nb), 100)
@@ -126,8 +124,8 @@ class TestNeighborhoods:
         assert solver.interrupted
 
     def test_solve_after_find_best_has_no_fixing(self) -> None:
-        # the neighborhood acts only after a solution of the current optimization: the restarts of an enumeration
-        # after one, which come before its first solution, fix nothing, and the enumeration finds all the solutions
+        # the neighborhood acts only after a solution of the current optimization: an enumeration finds all the
+        # solutions
         problem = QueensProblem(QUEENS_NB)
         solver = BacktrackSolver(
             problem,

@@ -60,14 +60,13 @@ def get_triggers_mod_c_eq(n: int, variable: int, parameters: NDArray) -> int:
 @njit(cache=True)
 def _res_minmax(a: int, b: int, lo: int, hi: int, m: int) -> tuple[bool, int, int]:
     """
-    Returns ``(found, rmin, rmax)``: the smallest and largest remainder achievable as v % m for some v in the
-    non-negative range [a, b], restricted to the window [lo, hi] (0 <= lo <= hi < m).
+    Returns ``(found, rmin, rmax)``: the smallest and largest v % m for v in the non-negative range [a, b], in the
+    window [lo, hi] (0 <= lo <= hi < m).
 
-    The achievable remainders of [a, b] form the full period when the range spans at least m integers, a
-    single interval [a % m, b % m] when it stays within one block, and otherwise two intervals
-    ([0, b % m] and [a % m, m - 1]) -- the wrap leaves a hole, so the hull would be too loose.
+    The remainders are the full period when the range has at least m values, one interval [a % m, b % m] in one block,
+    else two intervals ([0, b % m] and [a % m, m - 1]): the hull would be too loose.
     """
-    if b - a >= m - 1:  # spans a full period: every remainder is reachable
+    if b - a >= m - 1:  # a full period: all the remainders are possible
         return True, lo, hi
     ra = a % m
     rb = b % m
@@ -86,7 +85,7 @@ def _res_minmax(a: int, b: int, lo: int, hi: int, m: int) -> tuple[bool, int, in
         rmax = min(rb, hi)
         found = True
     if hi >= ra:  # intersect [ra, m - 1] with [lo, hi]
-        hi2 = hi  # min(m - 1, hi) == hi since hi < m
+        hi2 = hi  # hi < m
         lo2 = max(ra, lo)
         if found:
             rmax = hi2
@@ -107,7 +106,7 @@ def _first_ge(start: int, rl: int, ru: int, m: int) -> int:
         return start + (rl - r)
     if r <= ru:
         return start
-    return start + (m - r) + rl  # the next block's rl
+    return start + (m - r) + rl  # the rl of the next block
 
 
 @njit(cache=True)
@@ -120,17 +119,17 @@ def _last_le(end: int, rl: int, ru: int, m: int) -> int:
         return end - (r - ru)
     if r >= rl:
         return end
-    return end - r - (m - ru)  # the previous block's ru
+    return end - r - (m - ru)  # the ru of the previous block
 
 
 @njit(cache=True)
 def compute_domains_mod_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x \\bmod m = z` for a constant modulus m, with truncated division (the remainder takes
-    the sign of the dividend x), i.e. the FlatZinc/MiniZinc ``int_mod`` semantics with a fixed divisor.
+    Implements :math:`x \\bmod m = z` for a constant m, with truncated division (the remainder has the sign of x), as
+    ``int_mod`` of FlatZinc.
 
-    The remainder is independent of the sign of m, so the modulus magnitude is used throughout and the
-    negative part of x is mirrored onto the non-negative remainder arithmetic. Filtering is bound-consistent.
+    The remainder does not depend on the sign of m, and the negative part of x is mirrored. The filtering is bound
+    consistent.
 
     :param domains: the domains of the variables, x is the first domain, z the second
     :type domains: NDArray
@@ -153,8 +152,8 @@ def compute_domains_mod_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
         return PROP_ENTAILMENT if x[DOMAIN_MIN] == x[DOMAIN_MAX] else PROP_CONSISTENCY
     xl = x[DOMAIN_MIN]
     xu = x[DOMAIN_MAX]
-    # tighten z to the achievable remainders of (x mod m) over [xl, xu] that fall inside z, handling the
-    # non-negative and negative parts of x separately (the remainder mirrors the sign of x)
+    # tighten z to the remainders of x over [xl, xu] that are in z; the remainder has the sign of x, so the two parts
+    # are separate
     found = False
     z_lo = 0
     z_hi = 0
@@ -186,7 +185,7 @@ def compute_domains_mod_c_eq(domains: NDArray, parameters: NDArray, prop_state: 
         return PROP_INCONSISTENCY
     z[DOMAIN_MIN] = z_lo
     z[DOMAIN_MAX] = z_hi
-    # prune x to the values whose remainder lands in the tightened z, again by part
+    # prune x to the values whose remainder is in z, by part
     x_min = 0
     x_max = 0
     feasible = False

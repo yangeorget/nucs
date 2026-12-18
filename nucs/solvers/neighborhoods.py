@@ -11,18 +11,15 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The neighborhoods of a Large Neighborhood Search (LNS): which variables each descent after a restart fixes to their
-values in the best solution so far.
+The neighborhoods of a Large Neighborhood Search (LNS): the variables that each descent after a restart fixes to their
+values in the best solution.
 
-A neighborhood is a setting of BacktrackSolver, as a restart policy is. It acts only during an optimization, and only
-after its first solution: at each return to the root (a restart, or each solution in OPTIM_RESET), the solver applies
-the bound of the objective, then fixes the variables that the neighborhood draws, and the descent searches only the
-rest. The fixings hold until the next return to the root.
+A neighborhood is a setting of BacktrackSolver. It acts only during an optimization, after its first solution: at each
+return to the root (a restart, or a solution in OPTIM_RESET), the solver applies the objective bound, then fixes the
+drawn variables until the next return to the root.
 
-An LNS is an incomplete search. A descent that exhausts a neighborhood with at least one fixing proves nothing, so the
-solver restarts with a new neighborhood. Only a descent with no fixing, or a root that the bound of the objective
-empties, proves the optimum. With a high fix percentage on many variables, that never happens, and the search ends
-only at its timeout.
+An LNS is incomplete: an exhausted neighborhood proves nothing, and the solver restarts. Only a descent with no fixing,
+or a root that the bound empties, proves the optimum.
 """
 
 from collections.abc import Sequence
@@ -44,13 +41,12 @@ class RandomNeighborhood:
     The neighborhood of the MiniZinc annotation relax_and_reconstruct(x, p): at each return to the root after a
     solution, each variable of x is fixed to its value in the best solution with a probability of p percent.
 
-    The draws come from a generator that each search starts again from seed, so that two searches with the same
-    neighborhood are the same.
+    Each search starts the generator again from seed, so that the searches are deterministic.
     """
 
-    variables: Sequence[int]  # the variables that a neighborhood can fix
-    fix_percentage: int  # the probability, in percent, that a neighborhood fixes each variable, from 0 to 100
-    seed: int = 0  # the seed of the generator of the draws
+    variables: Sequence[int]
+    fix_percentage: int  # from 0 to 100
+    seed: int = 0
     variable_array: NDArray = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -104,11 +100,10 @@ def fix_at_root(
     values: NDArray,
 ) -> int:
     """
-    Fixes variables to values at the root, with a mark of 0: the next return to the root undoes the fixings.
+    Fixes variables to values at the root, with a mark of 0: the next return to the root undoes them.
 
-    The events of the writes schedule nobody, since at the root every propagator is in the queue. A value outside the
-    domain of its variable is not written: the bound of the objective can exclude the value of the objective in the best
-    solution, and a fixing must not empty the root, which would read as a proof.
+    The events schedule nobody: at the root, all the propagators are in the queue. A value outside its domain is not
+    written: the objective bound can exclude the best value of the objective, and an empty root would read as a proof.
 
     :param state: all the backtrackable state
     :type state: NDArray

@@ -14,8 +14,7 @@ from nucs.examples.default_argument_parser import DefaultArgumentParser, run_sol
 from nucs.examples.social_golfers.social_golfers_problem import SocialGolfersProblem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
-# Run with the following command (the second run is much faster because the code has been compiled):
-# NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.social_golfers
+# Run: NUMBA_CACHE_DIR=.numba/cache python -m nucs.examples.social_golfers
 if __name__ == "__main__":
     parser = DefaultArgumentParser()
     parser.add_argument("-n", type=int, default=2)
