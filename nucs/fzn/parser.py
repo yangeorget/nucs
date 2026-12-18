@@ -509,17 +509,16 @@ class Parser:
         return ArrayDecl(name, elems, annotations, is_var, lo, hi, size, is_bool, values)
 
 
-def _float_end(text: str, start: int, end: int) -> int:
+def _float_end(text: str, end: int) -> int:
     """
-    Returns where the number at ``start`` ends: past ``end`` when the integer literal is the head of a float.
+    Returns where the number whose integer literal ends at ``end`` ends: past ``end`` when the literal is the head of a
+    float.
 
     A ``.`` starts a float only before a digit, so ``lo..hi`` stays a range. A float is accepted only in an annotation
     (see _reject_floats).
 
     :param text: the FlatZinc source
     :type text: str
-    :param start: the offset of the first character of the integer literal
-    :type start: int
     :param end: the offset just past the last digit of the integer literal
     :type end: int
 
@@ -560,7 +559,7 @@ def _append_number(tokens: list[tuple[str, object]], text: str, start: int, end:
     :return: the offset just past the literal
     :rtype: int
     """
-    stop = _float_end(text, start, end)
+    stop = _float_end(text, end)
     if stop == end:
         tokens.append(("INT", int(text[start:end])))
     else:

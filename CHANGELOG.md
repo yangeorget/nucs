@@ -71,6 +71,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   the shared function instead. The search does not change: an A/B on 5 FlatZinc models and `queens_12` gave the same
   trees and no measurable difference in solve or wall time.
 
+### Removed
+
+- **`EVENT_MASK_MIN_GROUND` and `EVENT_MASK_MAX_GROUND` in `nucs.constants`.** No propagator, heuristic or test used
+  them. A program that used one of them writes `EVENT_MASK_MIN | EVENT_MASK_GROUND` or
+  `EVENT_MASK_MAX | EVENT_MASK_GROUND` instead.
+
 ### Fixed
 
 - **`scripts/warm_cache.py` did not warm `LcgSolver`, so the first `-f` run of a solver comparison included a
