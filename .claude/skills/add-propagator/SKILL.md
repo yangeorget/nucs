@@ -46,6 +46,19 @@ def compute_domains_<name>(domains: NDArray, parameters: NDArray, prop_state: ND
     # narrow the domains in place; return PROP_INCONSISTENCY, PROP_CONSISTENCY or PROP_ENTAILMENT
 ```
 
+Write `get_complexity_<name>` and `get_triggers_<name>` only when their body is specific to the propagator. Else
+register a shared function of `nucs/propagators/propagators.py`:
+
+| Body                                                       | Shared function               |
+|------------------------------------------------------------|-------------------------------|
+| `return 1`                                                 | `get_complexity_constant`     |
+| `return n`                                                 | `get_complexity_linear`       |
+| `return n * n`                                             | `get_complexity_quadratic`    |
+| `return len(parameters)`                                   | `get_complexity_parameter_nb` |
+| `return EVENT_MASK_MIN_MAX`                                | `get_triggers_min_max`        |
+| `return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX` | `get_triggers_condition_min` |
+| `return 0, 1` (the change report cell only)               | `get_state_change_report`     |
+
 Rules for `compute_domains_<name>`:
 
 - Keep the `prop_state` parameter, also when you do not use it. Each `compute_domains` is compiled for the same
@@ -98,7 +111,7 @@ In `nucs/propagators/propagators.py`, import the functions, and add the registra
 alphabetical order:
 
 ```python
-ALG_<NAME> = register_propagator(get_triggers_<name>, get_complexity_<name>, compute_domains_<name>)
+ALG_<NAME> = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_<name>)
 ```
 
 The optional declarations are the other parameters. Each one that you do not give has its default value:
@@ -110,7 +123,7 @@ ALG_<NAME> = register_propagator(
     compute_domains_<name>,
     is_vacuous_<name>,               # default is_never_vacuous: always post
     idempotent=False,                # default True: make sure that it is correct, see above
-    get_state_fct=get_state_<name>,  # default get_state_default: no state block
+    get_state_fct=get_state_<name>,  # default get_state_default: no state block; get_state_change_report: the report only
     reports_changes=True,            # default False
     explain_fct=explain_<name>,      # default explain_naive: the bounds of all the variables, correct but long
 )

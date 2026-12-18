@@ -35,7 +35,8 @@ STATE_LIVE = 3  # the live permutation
 
 When many calls narrow nothing, the engine can skip its write-back scan, but only when the propagator tells it. To
 do this, register with `reports_changes=True`, and keep the report cell. This cell is the first cell of the hint
-suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more.
+suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more. When the report cell is the only state, register
+`get_state_fct=get_state_change_report`, as `sum_eq_c` does.
 
 - Before each call, the engine sets the cell to 1 ("changed"). It reads the cell only when the call returns
   `PROP_CONSISTENCY`. Write 0 only when the call narrowed no domain, as `sum_eq_c_propagator.py` does.
@@ -55,7 +56,7 @@ suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more.
   its `np.argsort` path above `SORT_MAX_N`. If a hint is fast only when the calls are near in the search, keep a
   path that does not use it.
 - **Give the reason for each cell in the docstring of `get_state_<name>`**: why the cell is trailed, or why it is
-  safe that it is not. See `get_state_alldifferent`, `get_state_gcc` and `get_state_sum_eq_c`. A wrong claim that a
+  safe that it is not. See `get_state_alldifferent`, `get_state_gcc` and `get_state_change_report`. A wrong claim that a
   cell needs no trail makes a bug that is difficult to reproduce: the search finds different solutions, as a
   function of the path that it took to a node.
 

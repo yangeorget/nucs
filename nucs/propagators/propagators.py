@@ -415,8 +415,6 @@ def get_triggers_min_max(n: int, variable: int, parameters: NDArray) -> int:
     """
     Returns the triggers of a propagator that wakes on each bound change of each of its variables.
 
-    One shared function: a model with several such algorithms loads one compiled function, not one for each algorithm.
-
     :param n: the number of variables, unused here
     :type n: int
     :param variable: the variable, unused here
