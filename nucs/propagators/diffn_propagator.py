@@ -16,44 +16,10 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-
-
-def get_complexity_diffn(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables (twice the number of rectangles)
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n * n
-
-
-@njit(cache=True)
-def get_triggers_diffn(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever a coordinate bound changes.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

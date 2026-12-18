@@ -16,44 +16,10 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-
-
-def get_complexity_mod_eq(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return 1
-
-
-@njit(cache=True)
-def get_triggers_mod_eq(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers for this propagator.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

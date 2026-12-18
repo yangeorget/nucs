@@ -20,7 +20,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -68,24 +67,6 @@ def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]
     bounds_nb = 2 * (n + 1)
     # the change report, the cold flag, then the permutations and the scratch
     return 0, 2 + 4 * n + 4 * bounds_nb
-
-
-@njit(cache=True)
-def get_triggers_alldifferent(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever there is a change in the domain of a variable.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

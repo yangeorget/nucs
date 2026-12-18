@@ -24,21 +24,6 @@ from nucs.constants import (
 )
 
 
-def get_complexity_abs_eq(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return 1
-
-
 @njit(cache=True)
 def get_triggers_abs_eq(n: int, variable: int, parameters: NDArray) -> int:
     """

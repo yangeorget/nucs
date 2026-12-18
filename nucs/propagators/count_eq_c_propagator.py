@@ -18,7 +18,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     LIVE_SET_MIN_ARITY,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
@@ -49,39 +48,6 @@ def get_state_count_eq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     if n < LIVE_SET_MIN_ARITY:
         return 0, 1
     return 2, 1 + n
-
-
-def get_complexity_count_eq_c(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n
-
-
-@njit(cache=True)
-def get_triggers_count_eq_c(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator is triggered whenever there is a change in the domain of a variable.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 # inlined: a short constraint takes this path at each call

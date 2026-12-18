@@ -16,46 +16,12 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
 from nucs.propagators.explanations import INT32_MIN, explain_naive, write_literal
 from nucs.propagators.max_eq_propagator import extremum_bound, write_extremum_literal
-
-
-def get_complexity_arg_max(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: the time complexity of the propagator
-    :rtype: int
-    """
-    return n
-
-
-@njit(cache=True)
-def get_triggers_arg_max(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers for this propagator.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

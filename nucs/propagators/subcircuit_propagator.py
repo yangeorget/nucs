@@ -18,30 +18,12 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
 
 ON_CYCLE = 2  # the visited mark of the nodes of a fixed cycle
-
-
-def get_complexity_subcircuit(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    # O(n) per pass, but with O(n) rank it goes before the element and reified propagators that narrow the successors,
-    # and wakes after each of them: on a prize-collecting TSP, 2.8-3.4x the calls for the same tree.
-    return n * n
 
 
 def get_state_subcircuit(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -60,25 +42,6 @@ def get_state_subcircuit(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :rtype: tuple[int, int]
     """
     return 0, 3 * n
-
-
-@njit(cache=True)
-def get_triggers_subcircuit(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers: a bound can land on an excluded label, or leave the own label of a node, with no new fixed
-    successor, so each bound change counts.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

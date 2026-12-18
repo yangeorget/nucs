@@ -19,7 +19,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -69,24 +68,6 @@ def get_state_regular(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
     q_nb = int(parameters[0])
     return 0, 2 + 2 * (n + 1) * (q_nb + 1) + 2 * n
-
-
-@njit(cache=True)
-def get_triggers_regular(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Triggered whenever a bound of a sequence variable changes.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index, unused here
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tuple[int, int]]) -> bool:

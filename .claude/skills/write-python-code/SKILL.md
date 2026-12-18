@@ -29,8 +29,11 @@ These rules are the decisions of this project, not general advice. For jitted co
   that come from outside NuCS (the standard library, Numba, a dataset key) keep their spelling.
 - A propagator `<name>` lives in `nucs/propagators/<name>_propagator.py` and has the functions
   `get_complexity_<name>`, `get_triggers_<name>`, `compute_domains_<name>` and, when it has a state,
-  `get_state_<name>`. A private variant of one of them starts with `_` and ends with what makes it different
-  (`_compute_domains_count_eq_plain`). The `add-propagator` skill has the full contract.
+  `get_state_<name>`. When one of the shared functions of `nucs/propagators/propagators.py` has the same body
+  (`get_triggers_min_max`, `get_complexity_linear`, `get_state_change_report`, ...), register the shared function,
+  and do not write a copy (for clarity: an A/B measured no speed difference). A private variant of one
+  of them starts with `_` and ends with what makes it different (`_compute_domains_count_eq_plain`). The
+  `add-propagator` skill has the full contract.
 - A constant is in capitals and starts with the name of its group: `DOMAIN_MIN`, `OFFSETS_STATE`, `ALG_*`,
   `PROP_FLAG_*`, `STATS_IDX_*`. A column index of an array is a constant, never a literal number.
 - A rename applies to all the code, the tests and the open documents. Closed proposals and the sections of

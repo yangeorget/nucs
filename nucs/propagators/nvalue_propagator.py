@@ -18,7 +18,6 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_MIN_MAX,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
@@ -45,39 +44,6 @@ def get_state_nvalue(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :rtype: tuple[int, int]
     """
     return 0, 2 + 2 * max(n - 1, 0)
-
-
-def get_complexity_nvalue(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return n * n
-
-
-@njit(cache=True)
-def get_triggers_nvalue(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    Returns the triggers for this propagator.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_MIN_MAX
 
 
 @njit(cache=True)

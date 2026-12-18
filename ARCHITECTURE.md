@@ -22,7 +22,10 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   cost of a call, which orders the propagation queue). Two more functions are optional and have defaults in
   `register_propagator`: `get_state_*` (the size of the propagator's state block, see *Propagator state* below) and
   `is_vacuous_*` (whether the parameters and the initial domains make the constraint impossible to violate, in which
-  case it is not posted). See `nucs/propagators/abs_eq_propagator.py` for the minimal template.
+  case it is not posted). A module defines `get_triggers_*`, `get_complexity_*` and `get_state_*` only when their
+  body is its own; else the registration uses a shared function of `propagators.py` (`get_triggers_min_max`,
+  `get_complexity_linear`, `get_state_change_report`, ...). See `nucs/propagators/abs_eq_propagator.py` for the
+  minimal template.
 - **`nucs/solvers/`** — the solvers. Two subpackages hold one solver each, and the modules at the top are shared. No
   shared module imports a subpackage, and no subpackage imports the other one. `backtrack/` holds `BacktrackSolver`
   (`backtrack_solver.py`), which does the search (backtracking) and the propagation. The propagation to a fixpoint is
