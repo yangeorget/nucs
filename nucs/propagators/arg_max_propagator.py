@@ -27,12 +27,18 @@ from nucs.propagators.max_eq_propagator import extremum_bound, write_extremum_li
 @njit(cache=True)
 def compute_domains_arg_max(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
-    Implements :math:`x_{n} = o + \\min \\{ i \\mid x_i = \\max_j x_j \\}`: x_n is the index of the first maximum
-    of the x_i, where o is the index of x_0.
+    Implements arg_max: the index is the position of the first maximum of x_0, ..., x_{n-1}.
 
-    :param domains: the domains of the variables: the x_i, then the index
+    :math:`index = o + \\min \\{ i \\mid x_i = \\max_j x_j \\}`. The variables are x_0, ..., x_{n-1}, then the index.
+    The parameter o is the value of the index for x_0: 0 when the positions count from 0, 1 for a MiniZinc array. When
+    several x_i have the maximum value, the index is the first of them.
+
+    For example, with x_0 in [0, 5], x_1 in [3, 4], x_2 in [0, 2], o = 1 and the index in [1, 3]: x_2 is at most 2 and
+    x_1 is at least 3, so x_2 is never the maximum, and the index becomes [1, 2].
+
+    :param domains: the domains of the variables: x_0, ..., x_{n-1}, then the index
     :type domains: NDArray
-    :param parameters: the parameters: o, the index of x_0
+    :param parameters: the parameters: o, the value of the index for x_0
     :type parameters: NDArray
     :param prop_state: this propagator's state block (unused)
     :type prop_state: NDArray
@@ -181,12 +187,17 @@ def compute_domains_arg_extremum(domains: NDArray, parameters: NDArray, is_max: 
     Filters the index of the first maximum (arg_max), or of the first minimum (arg_min) through the negation of the
     values. The result is bounds consistent.
 
+    The maximum is at least a, the largest minimum of the x_i. A candidate is a position that the index can take and
+    where x_i can reach a: the index gets the bounds of the candidates. Then each x_j gets a cap: it is at most u, the
+    largest maximum of the candidates, and at most u - 1 before the first candidate that reaches u, which would win the
+    tie.
+
     One pass is idempotent: the caps change only the x_j outside the index bounds, and a fixed index stays a candidate.
     The only failure is a box with no candidate: a cap cannot empty a domain.
 
-    :param domains: the domains of the variables: the x_i, then the index
+    :param domains: the domains of the variables: x_0, ..., x_{n-1}, then the index
     :type domains: NDArray
-    :param parameters: the parameters: the index of x_0
+    :param parameters: the parameters: o, the value of the index for x_0
     :type parameters: NDArray
     :param is_max: True for arg_max, False for arg_min
     :type is_max: bool
