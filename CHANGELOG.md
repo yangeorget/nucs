@@ -43,7 +43,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   (7.0 ms against 2.2 ms on queens 8), and compiles it when the cache is cold (1,277 ms). The new
   `scripts/jit_activity.py` counts the events of the JIT (loads and compilations) in the timed solve, and the
   runners give the count with each result; their reports mark a time that includes JIT work with JIT.
-  `scripts/ab_benchmark.py` always uses `--warm-up`, and stops when a timed solve has an event of the JIT.
+  `scripts/ab_benchmark.py` uses `--warm-up` when the runners of both commits have it (else neither, with a
+  notice), stops when a timed solve has an event of the JIT, and subtracts the second pass from the wall time, which
+  stays the start of the process and one pass.
   `scripts/compare_solvers.py` notes each run that compiles a function (see "Fixed").
 
 - **Large Neighborhood Search: the MiniZinc annotation `relax_and_reconstruct(x, p)`, and the `neighborhood` parameter of

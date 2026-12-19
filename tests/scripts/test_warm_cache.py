@@ -11,6 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import io
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +26,9 @@ from nucs.numba_helper import NUMBA_DISABLE_JIT
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
 from jit_activity import watch_jit
 from warm_cache import warm
+
+# the time of warm() and of the runs in a new process; warm() alone takes about 70 s on a cold cache
+CHILD_TIMEOUT_S = 600
 
 
 def mycielski_edges(vertex_nb: int) -> list[tuple[int, int]]:
@@ -79,22 +84,42 @@ MAGIC_SQUARE_FZN = "\n".join(
 class TestWarmCache:
     @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="without the JIT, there is nothing to warm")
     def test_fzn_runs_after_warm_up_need_no_jit(self) -> None:
-        # warm() loads all that it compiles into this process: a JIT event in a later run is a function that warm() does
-        # not compile (27 LcgSolver functions did, when warm() used only BacktrackSolver)
-        warm()
-        modes = [(False, False, None), (True, False, None), (False, False, True), (False, True, None)]
-        # only the search of the model with BacktrackSolver uses a neighborhood: -f and --lcg ignore the annotation
-        runs = [(fzn, *mode) for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN) for mode in modes]
-        runs.append((COLORING_LNS_FZN, False, False, None))
-        with watch_jit() as activity:
-            for fzn, all_solutions, free_search, lcg in runs:
-                run(
-                    build_model(parse(fzn)),
-                    io.StringIO(),
-                    all_solutions=all_solutions,
-                    statistics=True,
-                    free_search=free_search,
-                    lcg=lcg,
-                    time_limit_ms=1000,
-                )
-        assert activity.lock_nb == 0, f"{activity.lock_nb} events of the JIT, {activity.compile_nb} compilations"
+        # in a new process, which has loaded nothing: in the process of the suite, the tests before this one have
+        # loaded the functions of LcgSolver and of the optimization, and a gap in warm() would not show
+        completed = subprocess.run(
+            [sys.executable, __file__], capture_output=True, text=True, check=True, timeout=CHILD_TIMEOUT_S
+        )
+        lock_nb, compile_nb = json.loads(completed.stdout.strip().splitlines()[-1])
+        assert lock_nb == 0, f"{lock_nb} events of the JIT, {compile_nb} compilations"
+
+
+def jit_events_after_warm_up() -> tuple[int, int]:
+    """
+    Runs warm(), then fzn-nucs runs in its modes on models that warm() does not solve, and counts the JIT events of
+    these runs: warm() loads all that it compiles into the process, so an event is a function that warm() does not
+    compile (27 LcgSolver functions did, when warm() used only BacktrackSolver).
+
+    :return: the number of the events of the compiler lock (loads and compilations), and of the compilations
+    :rtype: tuple[int, int]
+    """
+    warm()
+    modes = [(False, False, None), (True, False, None), (False, False, True), (False, True, None)]
+    # only the search of the model with BacktrackSolver uses a neighborhood: -f and --lcg ignore the annotation
+    runs = [(fzn, *mode) for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN) for mode in modes]
+    runs.append((COLORING_LNS_FZN, False, False, None))
+    with watch_jit() as activity:
+        for fzn, all_solutions, free_search, lcg in runs:
+            run(
+                build_model(parse(fzn)),
+                io.StringIO(),
+                all_solutions=all_solutions,
+                statistics=True,
+                free_search=free_search,
+                lcg=lcg,
+                time_limit_ms=1000,
+            )
+    return activity.lock_nb, activity.compile_nb
+
+
+if __name__ == "__main__":
+    print(json.dumps(jit_events_after_warm_up()))
