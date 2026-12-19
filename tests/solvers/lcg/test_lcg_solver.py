@@ -47,6 +47,7 @@ from nucs.solvers.lcg.implication_trail import (
     itrail_push,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver, save_bound_values
+from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
@@ -354,6 +355,54 @@ class TestLcgSolver:
                 if solution is not None:
                     assert solution[0] == min(point[0] for point in expected), f"{bounds} {problem.propagators}"
                     assert tuple(solution.tolist()) in expected
+
+    @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
+    def test_random_problems_with_a_neighborhood_against_brute_force(self, mode: str) -> None:
+        # The fixings of a neighborhood are assumptions: a clause learned under them has their negation, so it stays
+        # true in the next neighborhoods, and the empty clause proves the optimum. A fixing at the root would be a fact
+        # of level 0: its clauses would remove solutions of the next neighborhoods, and the search would prove a wrong
+        # optimum. The Luby restarts grow, so each search ends with a proof.
+        rng = random.Random(20261219)
+        for _ in range(100):
+            problem, bounds, is_solution = random_small_problem(rng)
+            expected = [
+                point for point in itertools.product(*[range(lo, hi + 1) for lo, hi in bounds]) if is_solution(point)
+            ]
+            solver = LcgSolver(
+                problem,
+                restart_policy=RestartPolicy(RESTART_LUBY, 1),
+                debug=True,
+                neighborhood=RandomNeighborhood(range(1, len(bounds)), 50, seed=rng.randrange(100)),
+            )
+            solution = solver.find_best(0, DOMAIN_MIN, mode=mode)
+            assert not solver.interrupted
+            assert (solution is None) == (not expected), f"{bounds} {problem.propagators}"
+            if solution is not None:
+                assert solution[0] == min(point[0] for point in expected), f"{bounds} {problem.propagators}"
+                assert tuple(solution.tolist()) in expected
+
+    @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
+    @pytest.mark.parametrize("mark_nb,fix_percentage,length", [(6, 40, 17), (7, 20, 25)])
+    def test_find_best_with_a_neighborhood_stores_the_clauses_of_the_neighborhoods(
+        self, mode: str, mark_nb: int, fix_percentage: int, length: int
+    ) -> None:
+        # A conflict with no UIP at the level of the assumptions ends the neighborhood, and its clause, which asserts
+        # nothing, goes to the store. The debug mode checks the rows of the assumptions and each explanation. The small
+        # random problems give no such conflict; these Golomb rulers give some in each mode. In OPTIM_PRUNE, Golomb 7
+        # also gets one in the backjump after a solution, which must restart and not end the search.
+        problem = GolombProblem(mark_nb)
+        solver = LcgSolver(
+            problem,
+            restart_policy=RestartPolicy(RESTART_LUBY, 2),
+            debug=True,
+            neighborhood=RandomNeighborhood(range(problem.domain_nb), fix_percentage),
+        )
+        solution = solver.find_best(problem.length_idx, DOMAIN_MIN, mode=mode)
+        assert solution is not None
+        assert solution[problem.length_idx] == length
+        assert not solver.interrupted
+        # the empty clause of the proof also asserts nothing
+        assert any(literals and assertion_level == -1 for literals, _, assertion_level, _ in solver.learned_clauses())
 
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
     def test_optimize_yields_only_improving_solutions(self, mode: str) -> None:

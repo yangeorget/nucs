@@ -107,9 +107,9 @@ def jit_events_after_warm_up() -> tuple[int, int]:
     """
     warm()
     modes = [(False, False, None), (True, False, None), (False, False, True), (False, True, None)]
-    # only the search of the model with BacktrackSolver uses a neighborhood: -f and --lcg ignore the annotation
+    # only the search of the model uses a neighborhood, with each solver: -f ignores the annotation
     runs = [(fzn, *mode) for fzn in (COLORING_FZN, MAGIC_SQUARE_FZN) for mode in modes]
-    runs.append((COLORING_LNS_FZN, False, False, None))
+    runs += [(COLORING_LNS_FZN, False, False, None), (COLORING_LNS_FZN, False, False, True)]
     with watch_jit() as activity:
         for fzn, all_solutions, free_search, lcg in runs:
             run(

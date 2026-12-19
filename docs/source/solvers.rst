@@ -71,9 +71,11 @@ generation). At each failure, it finds a reason for the failure in terms of the 
 a store of learned clauses, and jumps back to the highest decision that the clause still needs. The learned clauses
 then prune the rest of the search, in the same way as the propagators.
 
-It takes the same searches, restart policy and last-conflict parameter as :code:`BacktrackSolver`, but no
-neighborhood, and finds the same solutions and optima, with another tree. Its propagation is always bound
-consistency. It has one more parameter, :code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable
+It takes the same searches, restart policy, last-conflict and neighborhood parameters as :code:`BacktrackSolver`,
+and finds the same solutions and optima, with another tree. Its propagation is always bound consistency. The fixings
+of a neighborhood are not facts of the root but assumptions: decisions on one level before those of the heuristics.
+Thus a learned clause has the negation of each fixing that it uses and stays true in the next neighborhoods, and the
+empty clause still proves the optimum. It has one more parameter, :code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable
 heuristic that only :code:`LcgSolver` feeds (see :doc:`heuristics`).
 
 .. code-block:: python

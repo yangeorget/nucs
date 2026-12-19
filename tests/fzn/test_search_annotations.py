@@ -363,7 +363,7 @@ class TestSearchAnnotations:
 
     @pytest.mark.parametrize("lcg", [False, True])
     def test_solve_fzn_relax_and_reconstruct(self, lcg: bool, caplog: pytest.LogCaptureFixture) -> None:
-        # the LNS proves the optimum of a small model; LcgSolver ignores the neighborhood with a warning
+        # the LNS proves the optimum of a small model, with each solver
         fzn = "\n".join(
             [
                 *(f"var 1..6: x{i} :: output_var;" for i in range(4)),
@@ -380,7 +380,7 @@ class TestSearchAnnotations:
             out = solve_fzn(fzn, lcg=lcg)
         assert "obj = 20;" in out  # 4 * 1 + 3 * 2 + 2 * 3 + 1 * 4
         assert "==========" in out
-        assert ("LcgSolver does not support relax_and_reconstruct" in caplog.text) == lcg
+        assert "relax_and_reconstruct" not in caplog.text  # no warning
 
     def test_build_model_search_heuristics_dom_w_deg(self, caplog: pytest.LogCaptureFixture) -> None:
         model = build_model(parse("var 0..3: x;\nsolve :: int_search([x], dom_w_deg, indomain_min, complete) satisfy;"))

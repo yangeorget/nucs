@@ -78,8 +78,15 @@ from nucs.solvers.lcg.conflict_analysis import (
     set_conflict,
 )
 from nucs.solvers.lcg.decisions import (
+    ASSUMPTION_VALUE,
+    ASSUMPTION_VARIABLE,
+    ASSUMPTION_WIDTH,
+    ASSUMPTIONS_DECIDED,
+    ASSUMPTIONS_FALSE,
+    ASSUMPTIONS_ROOM,
     PENDING_LIT_VAR_SIDE,
     decide,
+    decide_assumptions,
     decision_literal,
     take_pending_lit,
 )
@@ -104,6 +111,7 @@ from nucs.solvers.lcg.lcg_algorithm import (
     lcg_algorithm,
 )
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, lit_negate
+from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
@@ -145,6 +153,11 @@ LEARN_NO_SOLUTION = 1  # the clause is empty or false at level 0: no solution is
 LEARN_ROOM = 2  # the store or the log is full: the conflict stays pending
 LEARN_EXPLANATION_INVALID = 3  # debug mode: an explanation is wrong
 LEARN_NO_UIP = 4  # a level has two decisions, which the search never does
+LEARN_NEIGHBORHOOD_DONE = 5  # the conflict is at the level of the assumptions and has no UIP there
+
+# The LBD of the clause of a conflict with no UIP at the level of the assumptions: its literals are on that level and
+# below
+NEIGHBORHOOD_CLAUSE_LBD = 2
 
 NO_UIP_MESSAGE = "A nogood of the decisions has no UIP: a level of the implication trail has two decisions"
 
@@ -165,6 +178,10 @@ class LcgSolver(TreeSearchSolver):
     finds the solutions and the optima of BacktrackSolver, with another tree and maybe another order. The debug mode
     keeps the learned clauses for the tests. See ARCHITECTURE.md ("The solve loop of LcgSolver") and
     design/proposals/lcg.md.
+
+    With a neighborhood, the fixings are assumptions: decisions on one level before those of the heuristics, not facts
+    of the root (see _apply_neighborhood). The learned clauses thus stay true in the next neighborhoods, and the empty
+    clause still proves the optimum.
     """
 
     def __init__(
@@ -177,6 +194,7 @@ class LcgSolver(TreeSearchSolver):
         last_conflict: bool = False,
         activity_decay: float = ACTIVITY_DECAY_DEFAULT,
         debug: bool = False,
+        neighborhood: RandomNeighborhood | None = None,
     ):
         """
         Initializes the solver.
@@ -207,9 +225,16 @@ class LcgSolver(TreeSearchSolver):
                       agree, or the first explanation that is not proven correct. This is slow: it is for the tests.
                       Defaults to False
         :type debug: bool
+        :param neighborhood: the neighborhood of a Large Neighborhood Search, as for BacktrackSolver, defaults to None.
+                             Its fixings are assumptions, so an exhausted neighborhood restarts, and the empty clause
+                             still proves the optimum.
+        :type neighborhood: Optional[RandomNeighborhood]
         """
         # before TreeSearchSolver.__init__, which calls _record_root
         self.itrail, self.itrail_top, self.itrail_last = allocate_itrail(problem.domain_nb)
+        # the fixings of the current neighborhood, and the level that holds them, 0 when there is none
+        self.assumptions = np.zeros((0, ASSUMPTION_WIDTH), dtype=np.int32)
+        self.assumption_level = np.zeros(1, dtype=np.int64)
         # the second literal of an interior EQ (see nucs.solvers.lcg.decisions)
         self.pending_lit = np.full(2, -1, dtype=np.int32)
         # and the first row whose watches the clause propagation did not visit
@@ -235,7 +260,9 @@ class LcgSolver(TreeSearchSolver):
         # debug mode: the row of the first explanation that is not proven correct, and its verdict
         self.explanation_report = np.full(2, -1, dtype=np.int64)
         self.debug = debug
-        super().__init__(problem, searches, log_level, weight_decay, restart_policy, last_conflict, activity_decay)
+        super().__init__(
+            problem, searches, log_level, weight_decay, restart_policy, last_conflict, activity_decay, neighborhood
+        )
         logger.info(f"{type(self).__name__} uses an activity decay of {activity_decay}")
         # as compute_domains_addrs: only the algorithms of the problem, a placeholder without the JIT
         self.explain_addrs = addresses_from_functions(
@@ -365,12 +392,43 @@ class LcgSolver(TreeSearchSolver):
         self.clause_log_top.fill(0)
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
 
+    def _reset_to_root(self) -> None:
+        """
+        Resets the search to the root, as TreeSearchSolver does, with no assumption: the next neighborhood sets them.
+        """
+        self.assumptions = self.assumptions[:0]
+        super()._reset_to_root()
+
+    def _apply_neighborhood(self, variables: NDArray, values: NDArray) -> None:
+        """
+        Makes the fixings of a neighborhood the assumptions of the next descents.
+
+        At level 0, before the decisions of the heuristics, the search loop fixes each variable of the assumptions that
+        is not bound, all on one choice point (decide_assumptions). A fixing at the root would be a fact of level 0,
+        and a clause learned from it would remove solutions of the next neighborhoods; a clause has instead the
+        negation of each fixing that it uses. When an assumption is false, or a conflict at their level has no UIP,
+        the neighborhood holds no better solution, and the search restarts. As fix_at_root does, a value out of the
+        domain at the root is skipped.
+
+        :param variables: the variables to fix
+        :type variables: NDArray
+        :param values: the value of each variable in the best solution
+        :type values: NDArray
+        """
+        inside = (self.domains[variables, DOMAIN_MIN] <= values) & (values <= self.domains[variables, DOMAIN_MAX])
+        assumptions = np.empty((int(inside.sum()), ASSUMPTION_WIDTH), dtype=np.int32)
+        assumptions[:, ASSUMPTION_VARIABLE] = variables[inside]
+        assumptions[:, ASSUMPTION_VALUE] = values[inside]
+        self.assumptions = assumptions
+        logger.debug(f"The neighborhood fixes {len(assumptions)} variables by assumptions")
+
     def _record_root(self) -> None:
         """
         Builds the implication trail again for the new root, with no pending literal, and applies the unit clauses there
         (design/proposals/lcg.md, 4.7).
         """
         self.pending_lit[PENDING_LIT_VAR_SIDE] = -1
+        self.assumption_level[0] = 0
         # a pending conflict is about the implication trail that the root replaces
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
         itrail_root(self.state, self.problem.initial_domains, self.itrail, self.itrail_top, self.itrail_last)
@@ -463,6 +521,7 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_log_top,
                 self.explanation_report,
                 self.pending_conflict,
+                int(self.assumption_level[0]),
             )
             if status == LEARN_ROOM:
                 self._grow_clause_store()
@@ -470,6 +529,8 @@ class LcgSolver(TreeSearchSolver):
                 raise AssertionError(f"The explanation of row {self.explanation_report[0]} is not true")
             elif status == LEARN_NO_UIP:
                 raise AssertionError(NO_UIP_MESSAGE)
+            elif status == LEARN_NEIGHBORHOOD_DONE:
+                return self._restart()
             else:
                 return status == LEARN_DONE
 
@@ -553,6 +614,8 @@ class LcgSolver(TreeSearchSolver):
                 self.clause_head,
                 self.root_failed,
                 self.pending_conflict,
+                self.assumptions,
+                self.assumption_level,
             )
             if status == SOLVER_ITRAIL_FULL:
                 self.itrail = double_rows(self.itrail)
@@ -661,6 +724,8 @@ def run_search_loop(
     clause_head: NDArray,
     root_failed: NDArray,
     pending_conflict: NDArray,
+    assumptions: NDArray,
+    assumption_level: NDArray,
 ) -> tuple[int, NDArray | None]:
     """
     The search loop of LcgSolver: searches for one solution, as the run_search_loop of BacktrackSolver.
@@ -673,7 +738,10 @@ def run_search_loop(
     - a decision writes the trail size on its choice point (CHOICEPOINT_ITRAIL_MARK) and adds a REASON_DECISION row;
     - a conflict (a failure, or a dead end with no variable to branch on) becomes the pending conflict, and
       learn_and_backjump learns a clause, jumps back and asserts it. The empty clause ends the search; a clause with no
-      room in the store stays pending, and the loop returns for the store to grow.
+      room in the store stays pending, and the loop returns for the store to grow;
+    - at level 0, the assumptions of a neighborhood come before the other decisions, all on one choice point, and do
+      not count as choices; a false assumption, or a conflict with no UIP at their level, ends the neighborhood with
+      SOLVER_RESTART.
 
     STATS_IDX_SOLVER_CHOICE_NB counts the decision literals, so an interior EQ can count two choices.
 
@@ -830,6 +898,11 @@ def run_search_loop(
                              A conflict waits across a return while the store grows; it also stays after a return
                              of a debug check, which stops the search, and _record_root clears it
     :type pending_conflict: NDArray
+    :param assumptions: the fixings of the neighborhood, in the ASSUMPTION_* columns, decided at level 0 before the
+                        decisions of the heuristics; empty with no neighborhood
+    :type assumptions: NDArray
+    :param assumption_level: the level of the assumptions, 0 when no level holds them, as a one-cell array
+    :type assumption_level: NDArray
 
     :return: why the loop returned, and the solution when it found one
     :rtype: Tuple[int, Optional[NDArray]]
@@ -890,9 +963,12 @@ def run_search_loop(
                 clause_log_top,
                 explanation_report,
                 pending_conflict,
+                assumption_level[0],
             )
             if status == LEARN_ROOM:
                 return SOLVER_CLAUSES_FULL, None
+            if status == LEARN_NEIGHBORHOOD_DONE:
+                return restart_status(state, itrail, itrail_top, choicepoints, choicepoint_top, saved_values)
             if status == LEARN_NO_SOLUTION:
                 return SOLVER_RUNNING, None
             if status == LEARN_EXPLANATION_INVALID:
@@ -906,9 +982,8 @@ def run_search_loop(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
         if status != SOLVER_RUNNING:
-            if status == SOLVER_RESTART and choicepoint_top[0] > 0:
-                # the restart goes back to the root in Python, with no backjump: save the values here
-                save_bound_values(state, itrail, itrail_top, choicepoints[0, CHOICEPOINT_ITRAIL_MARK], saved_values)
+            if status == SOLVER_RESTART:
+                return restart_status(state, itrail, itrail_top, choicepoints, choicepoint_top, saved_values)
             return status, None
         # lcg_algorithm makes sure that the rows of each call and of the next step fit
         if debug and not is_itrail_valid(
@@ -990,6 +1065,33 @@ def run_search_loop(
         variable = -1
         var_side = -1
         value = 0
+        if problem_status == PROBLEM_UNBOUND and choicepoint_top[0] == 0 and len(assumptions) > 0:
+            assumption_level[0] = 0
+            assumption_status = decide_assumptions(
+                state,
+                utrail_log,
+                utrail_top,
+                utrail_indices,
+                choicepoints,
+                choicepoint_top,
+                itrail,
+                itrail_top,
+                itrail_last,
+                triggered_propagators,
+                entailed,
+                triggers,
+                triggers_offsets,
+                propagator_infos,
+                assumptions,
+            )
+            if assumption_status == ASSUMPTIONS_DECIDED:
+                assumption_level[0] = choicepoint_top[0]
+                continue
+            if assumption_status == ASSUMPTIONS_FALSE:
+                # the clauses refute the neighborhood at level 0
+                return SOLVER_RESTART, None
+            if assumption_status == ASSUMPTIONS_ROOM:
+                return SOLVER_ITRAIL_FULL, None
         if problem_status == PROBLEM_UNBOUND:
             var_side, value = take_pending_lit(state, pending_lit)
             if var_side >= 0:
@@ -1192,6 +1294,41 @@ def save_bound_values(
             saved_values[variable] = value
 
 
+@njit(cache=True, inline="always")
+def restart_status(
+    state: NDArray,
+    itrail: NDArray,
+    itrail_top: NDArray,
+    choicepoints: NDArray,
+    choicepoint_top: NDArray,
+    saved_values: NDArray,
+) -> tuple[int, NDArray | None]:
+    """
+    Saves the values that a restart unbinds, and returns the status of a restart.
+
+    The restart goes back to the root in Python, with no backjump, so the values are saved here.
+
+    :param state: all the backtrackable state
+    :type state: NDArray
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param itrail_top: the number of rows in use, as a one-cell array
+    :type itrail_top: NDArray
+    :param choicepoints: the per-choice-point metadata
+    :type choicepoints: NDArray
+    :param choicepoint_top: the index of the top of the choice points as a Numpy array
+    :type choicepoint_top: NDArray
+    :param saved_values: the saved value of each variable
+    :type saved_values: NDArray
+
+    :return: SOLVER_RESTART and no solution
+    :rtype: Tuple[int, Optional[NDArray]]
+    """
+    if choicepoint_top[0] > 0:
+        save_bound_values(state, itrail, itrail_top, choicepoints[0, CHOICEPOINT_ITRAIL_MARK], saved_values)
+    return SOLVER_RESTART, None
+
+
 @njit(cache=True)
 def learn_and_backjump(
     statistics: NDArray,
@@ -1243,6 +1380,7 @@ def learn_and_backjump(
     clause_log_top: NDArray,
     explanation_report: NDArray,
     pending_conflict: NDArray,
+    assumption_level: int,
 ) -> int:
     """
     Learns a clause from the pending conflict, jumps back to its assertion level, and sets its asserting literal there
@@ -1365,11 +1503,15 @@ def learn_and_backjump(
     :param pending_conflict: the conflict to analyze, in the CONFLICT_* cells; CONFLICT_NONE after the call, unless
                              the store had no room
     :type pending_conflict: NDArray
+    :param assumption_level: the level of the assumptions of a neighborhood, 0 when no level holds them
+    :type assumption_level: int
 
     :return: LEARN_DONE, LEARN_NO_SOLUTION when the clause is empty, LEARN_ROOM when the store or the log has no room,
-             or LEARN_EXPLANATION_INVALID in debug mode
+             LEARN_NEIGHBORHOOD_DONE when the conflict ends the neighborhood (its clause, if any, is in the store), or
+             LEARN_EXPLANATION_INVALID in debug mode
     :rtype: int
     """
+    neighborhood_done = False
     while True:
         if not store_has_room(clause_lits, clause_start, watches, unit_lits, store_top, len(learned)) or (
             debug
@@ -1407,7 +1549,18 @@ def learn_and_backjump(
             explanation_report[0] = level
             explanation_report[1] = EXPLANATION_NOT_TRUE
             return LEARN_EXPLANATION_INVALID
-        if lit_nb < 0 or (lit_nb > 0 and assertion_level < 0):
+        if lit_nb > 0 and assertion_level < 0 and level == assumption_level > 0:
+            # The level of the assumptions has more than one decision, so a conflict there can have no UIP: the
+            # assumptions and the clauses refute the neighborhood. The clause is the negation of the assumptions that
+            # the conflict uses, with literals of lower levels. It asserts nothing: it goes to the store, and the
+            # search restarts with a new neighborhood.
+            neighborhood_done = True
+            lbd = NEIGHBORHOOD_CLAUSE_LBD
+        elif lit_nb < 0 or (lit_nb > 0 and assertion_level < 0):
+            if 0 < assumption_level == choicepoint_top[0]:
+                # no clause, but the neighborhood is refuted all the same
+                pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
+                return LEARN_NEIGHBORHOOD_DONE
             if pending_conflict[CONFLICT_KIND] == CONFLICT_DECISIONS:
                 return LEARN_NO_UIP  # each level has one decision, so their nogood always has a UIP
             set_conflict(pending_conflict, CONFLICT_DECISIONS, -1, 0, itrail_top[0])
@@ -1426,6 +1579,9 @@ def learn_and_backjump(
         lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] += 1
         lcg_statistics[STATS_LCG_IDX_LEARNED_LIT_NB] += lit_nb
         lcg_statistics[STATS_LCG_IDX_LEARNED_LBD_SUM] += lbd
+        if neighborhood_done:
+            # below the assumptions, where the watches of the clause find literals that are not false
+            assertion_level = assumption_level - 1
         # Keep the clause of each nogood of the decisions. For a solution, the clause is the only record of it: without
         # it, the search finds the solution again. These clauses are rare.
         if pending_conflict[CONFLICT_KIND] == CONFLICT_DECISIONS:
@@ -1551,4 +1707,4 @@ def learn_and_backjump(
                     events,
                     -1,
                 )
-        return LEARN_DONE
+        return LEARN_NEIGHBORHOOD_DONE if neighborhood_done else LEARN_DONE
