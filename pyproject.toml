@@ -84,3 +84,6 @@ patch = ["subprocess"]
 
 [tool.pytest]
 testpaths = ["tests"]
+markers = [
+    "warm_cache: checks that scripts/warm_cache.py covers the runs of fzn-nucs; the CI runs it in its own job",
+]

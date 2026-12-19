@@ -82,6 +82,9 @@ MAGIC_SQUARE_FZN = "\n".join(
 
 
 class TestWarmCache:
+    # the new process compiles everything on a cold cache, which took about 2 minutes in each CI job of the suite: the
+    # CI runs this test in its own job, in parallel (.github/workflows/test.yml)
+    @pytest.mark.warm_cache
     @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="without the JIT, there is nothing to warm")
     def test_fzn_runs_after_warm_up_need_no_jit(self) -> None:
         # in a new process, which has loaded nothing: in the process of the suite, the tests before this one have
