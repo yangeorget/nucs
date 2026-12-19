@@ -42,7 +42,8 @@ dev = [
 ]
 test = [
     "coverage",
-    "pytest"
+    "pytest",
+    "pytest-xdist"
 ]
 [project.scripts]
 fzn-nucs = "nucs.fzn.__main__:main"
@@ -74,6 +75,12 @@ include = ["nucs*"]
 
 [tool.setuptools.package-data]
 "nucs.fzn" = ["share/**/*", "README.md"]
+
+[tool.coverage.run]
+source = ["nucs"]
+# measure the processes that the tests start: the pytest-xdist workers, and fzn-nucs under MiniZinc; each process
+# writes its own data file, and coverage combine merges them before the report
+patch = ["subprocess"]
 
 [tool.pytest]
 testpaths = ["tests"]
