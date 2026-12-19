@@ -79,6 +79,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **Without the JIT, a timeout stopped the search late.** With `NUMBA_DISABLE_JIT=1`, `find_best(..., timeout=0.1)` on
+  a Large Neighborhood Search ended after 0.85 to 5.4 s, and up to 23 s under pytest. The deadline is a
+  `threading.Timer`, and its thread did not get the GIL back while the Python restart loop ran: a sample of the stacks
+  showed it still in its wait, after its 0.1 s. The solver now also compares the clock with the deadline each time the
+  compiled search returns to Python (a solution, a restart, the growth of an array), so the search stops at its next
+  node. The timer stays, for a descent that never returns to Python. With the JIT, the search loop releases the GIL,
+  and nothing changes. Found because the four LNS tests took 28 s of the suite without the JIT, against 0.2 s each
+  with it; that suite now takes 97 s instead of 125 s.
+
 - **`scripts/warm_cache.py` did not warm `LcgSolver`, so the first `-f` run of a solver comparison included a
   compilation.** After it, the first `fzn-nucs -f` run compiled 27 functions (the search loop of `LcgSolver`, the
   clause store, the conflict analysis, the explain functions), and an optimization that restarts compiled

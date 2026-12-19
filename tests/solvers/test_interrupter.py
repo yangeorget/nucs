@@ -19,8 +19,14 @@ from types import CodeType, FrameType, SimpleNamespace
 
 import pytest
 
+from nucs.constants import DOMAIN_MAX
+from nucs.examples.queens.queens_problem import QueensProblem
 from nucs.solvers import interrupter as interrupter_module
-from nucs.solvers.interrupter import INTERRUPTION_DEADLINE, Interrupter
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.interrupter import INTERRUPTION_DEADLINE, INTERRUPTION_EXTERNAL, Interrupter
+from nucs.solvers.neighborhoods import RandomNeighborhood
+from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
+from nucs.solvers.solver import OPTIM_PRUNE
 
 
 class TestInterrupter:
@@ -53,6 +59,40 @@ class TestInterrupter:
         disarm()
         time.sleep(0.04)  # past the write of a timer that disarm did not wait for
         assert interrupter.cells.tolist() == [False, False]
+
+    def test_find_best_stops_at_the_deadline_when_the_timer_does_not_fire(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The solver checks the deadline at each return to Python: a late timer does not delay the end of the search."""
+
+        class SilentTimer(threading.Timer):
+            # never fires, as a timer thread that does not get the GIL: without the JIT, a 0.1 s timer fired after up
+            # to 5 s while the restart loop of an LNS ran
+            def start(self) -> None:
+                pass
+
+            def join(self, timeout: float | None = None) -> None:
+                pass
+
+        # an LNS that fixes all the variables: only the deadline ends it, and it returns to Python at each restart
+        problem = QueensProblem(6)
+        solver = BacktrackSolver(
+            problem,
+            log_level="ERROR",
+            restart_policy=RestartPolicy(RESTART_LUBY, 1),
+            neighborhood=RandomNeighborhood(range(6), 100),
+        )
+        # before the fix, nothing else stops this search: the watchdog makes the test fail and not hang
+        watchdog = threading.Timer(3.0, solver.interrupt)
+        monkeypatch.setattr(interrupter_module, "threading", SimpleNamespace(Timer=SilentTimer))
+        watchdog.start()
+        start = time.perf_counter()
+        solver.find_best(0, DOMAIN_MAX, OPTIM_PRUNE, timeout=0.05)
+        elapsed = time.perf_counter() - start
+        watchdog.cancel()
+        assert solver.interrupted
+        assert not solver.interrupter.cells[INTERRUPTION_EXTERNAL], "the watchdog stopped the search, not the deadline"
+        assert elapsed < 1.0
 
     def test_interrupt_inside_disarm_is_kept(self) -> None:
         """An interrupt() that runs in the middle of disarm, as a signal handler can, is not lost."""
