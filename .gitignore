@@ -3,6 +3,7 @@
 *.private.*
 .DS_Store
 .coverage
+.coverage.*
 .idea
 .numba
 .venv*
