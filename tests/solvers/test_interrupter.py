@@ -74,22 +74,28 @@ class TestInterrupter:
             def join(self, timeout: float | None = None) -> None:
                 pass
 
-        # an LNS that fixes all the variables: only the deadline ends it, and it returns to Python at each restart
-        problem = QueensProblem(6)
-        solver = BacktrackSolver(
-            problem,
-            log_level="ERROR",
-            restart_policy=RestartPolicy(RESTART_LUBY, 1),
-            neighborhood=RandomNeighborhood(range(6), 100),
-        )
+        def lns_solver() -> BacktrackSolver:
+            # an LNS that fixes all the variables: only the deadline ends it, and it returns to Python at each restart
+            return BacktrackSolver(
+                QueensProblem(6),
+                log_level="ERROR",
+                restart_policy=RestartPolicy(RESTART_LUBY, 1),
+                neighborhood=RandomNeighborhood(range(6), 100),
+            )
+
+        # the same search with the real timer first: with a cold cache, the compilation must not fall in the timed part
+        lns_solver().find_best(0, DOMAIN_MAX, OPTIM_PRUNE, timeout=0.05)
+        solver = lns_solver()
         # before the fix, nothing else stops this search: the watchdog makes the test fail and not hang
         watchdog = threading.Timer(3.0, solver.interrupt)
         monkeypatch.setattr(interrupter_module, "threading", SimpleNamespace(Timer=SilentTimer))
         watchdog.start()
-        start = time.perf_counter()
-        solver.find_best(0, DOMAIN_MAX, OPTIM_PRUNE, timeout=0.05)
-        elapsed = time.perf_counter() - start
-        watchdog.cancel()
+        try:
+            start = time.perf_counter()
+            solver.find_best(0, DOMAIN_MAX, OPTIM_PRUNE, timeout=0.05)
+            elapsed = time.perf_counter() - start
+        finally:
+            watchdog.cancel()
         assert solver.interrupted
         assert not solver.interrupter.cells[INTERRUPTION_EXTERNAL], "the watchdog stopped the search, not the deadline"
         assert elapsed < 1.0
