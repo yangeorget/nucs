@@ -9,17 +9,21 @@ permissions:
   contents: read
 jobs:
   test-nucs:
-    name: Test NUCS
+    name: Test NUCS (${{ matrix.python-version }}, ${{ matrix.jit && 'with Numba' || 'without Numba' }})
     runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: [ "3.12", "3.15" ]
+        # The suite with Numba and the suite without Numba are separate jobs, so that they run in parallel: in one
+        # job, one after the other, they took 414 s and 228 s on 3.15 (2026-12-18).
+        jit: [ true, false ]
         # Coverage is measured on one version only, the one where it is cheap. On 3.15, coverage.py uses
         # sys.monitoring (core SysMonitor) and costs almost nothing. On 3.12, its default core (CTracer) traces each
         # line: on 2026-11-13, the no-JIT step under coverage took 1110 s on 3.12 and 508 s on 3.15. Both versions
         # run the same tests.
         include:
           - python-version: "3.15"
+            jit: false
             coverage: true
     steps:
       - uses: actions/checkout@v6
@@ -53,22 +57,27 @@ jobs:
           echo "var 1..3: x; solve satisfy;" > /tmp/check.mzn
           for solver in org.gecode.gecode org.chuffed.chuffed; do minizinc --solver "$solver" /tmp/check.mzn; done
       # Check only, never fix: a fix made on the runner is thrown away, and the step would pass on code that is not clean.
+      # the style checks do not depend on Numba: they run once for each Python version, in the job with Numba
       - name: Ruff check
+        if: ${{ matrix.jit }}
         run: ruff check nucs tests scripts
       - name: Ruff format
+        if: ${{ matrix.jit }}
         run: ruff format --diff nucs tests scripts
       - name: Check typing with mypy
+        if: ${{ matrix.jit }}
         run: mypy nucs tests scripts
       - name: Test with pytest (with Numba)
+        if: ${{ matrix.jit }}
         run: NUMBA_CACHE_DIR=.numba/cache pytest -rs
       - name: Test with pytest (without Numba)
-        if: ${{ !matrix.coverage }}
+        if: ${{ !matrix.jit && !matrix.coverage }}
         run: NUMBA_DISABLE_JIT=1 pytest -rs
       # Coverage is measured on this run, not the jitted one: under the JIT a propagator's body is compiled and
       # never executes as Python, so coverage would report the hottest code in the library as unexecuted.
       # PYTHONPATH=. puts the working tree ahead of the installed copy, so the paths reported are repo-relative.
       - name: Test with pytest (without Numba), under coverage
-        if: ${{ matrix.coverage }}
+        if: ${{ !matrix.jit && matrix.coverage }}
         run: NUMBA_DISABLE_JIT=1 PYTHONPATH=. coverage run --source=nucs -m pytest -rs
       - name: Report coverage
         if: ${{ matrix.coverage }}
