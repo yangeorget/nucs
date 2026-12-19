@@ -33,6 +33,7 @@ import os
 import resource
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -81,6 +82,9 @@ BenchmarkResult = tuple[str, dict[str, int], int, int, dict[str, int]]
 STATS_LBL_DOMAIN_NB = "DOMAIN_NB"
 STATS_LBL_PEAK_RSS_KB = "PEAK_RSS_KB"
 STATS_LBL_CHOICEPOINT_BYTES = "CHOICEPOINT_BYTES"
+# the time in ms of the run that follows the warm-up run: the process makes two runs, and the wall time of one is the
+# wall time of the process less this time
+REPEAT_KEY = "repeat_ms"
 
 # the solver attributes that hold the backtrackable search state, those that the measured branch has
 CHOICEPOINT_ARRAYS = (
@@ -416,13 +420,18 @@ def _run_one(key: str, warm_up: bool = False) -> dict[str, Any]:
         the timed run then calls only jitted functions that are already loaded
     :type warm_up: bool
 
-    :return: the statistics, augmented with the domain nb, the peak RSS of the process and the events of the JIT
+    :return: the statistics, augmented with the domain nb, the peak RSS of the process and the events of the JIT, and
+        with warm_up the time of the timed run in ms (REPEAT_KEY), which ab_benchmark.py subtracts from the wall time of
+        the process
     :rtype: Dict[str, Any]
     """
     if warm_up:
         _benchmarks()[key]()
+    started = time.perf_counter()
     name, statistics, domain_nb, choicepoint_bytes, jit = _benchmarks()[key]()
     result: dict[str, Any] = {"name": name, **statistics, **jit}
+    if warm_up:
+        result[REPEAT_KEY] = (time.perf_counter() - started) * 1000
     result[STATS_LBL_DOMAIN_NB] = domain_nb
     result[STATS_LBL_CHOICEPOINT_BYTES] = choicepoint_bytes
     # ru_maxrss is bytes on macOS and kibibytes on Linux

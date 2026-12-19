@@ -58,6 +58,8 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "datasets" / "fzn"
 NUCS_SOLVER_ID = "org.nucs.nucs"
+# the time in ms of the pass that follows the warm-up pass (see solve)
+REPEAT_KEY = "repeat_ms"
 MINIZINC = os.environ.get("MINIZINC") or shutil.which("minizinc")
 
 
@@ -164,7 +166,8 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bo
         is deterministic, so the timed solve then calls only jitted functions that are already loaded
     :type warm_up: bool
 
-    :return: the model's statistics, its propagator counts by algorithm name, and its arities
+    :return: the model's statistics, its propagator counts by algorithm name, and its arities, and with warm_up the time
+        in ms of the timed pass (REPEAT_KEY: the model, the solver and the search)
     :rtype: Dict[str, Any]
     """
     from nucs.problems.problem import INFO_ALGORITHM, OFFSETS_VARIABLE
@@ -173,7 +176,9 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bo
 
     if warm_up:
         _search(fzn, all_solutions, lcg)
+    started = time.perf_counter()
     problem, solver, found, elapsed, activity = _search(fzn, all_solutions, lcg)
+    repeat_ms = (time.perf_counter() - started) * 1000
     names = get_algorithm_names()
     # the arity of the posted propagators: it tells if the model uses an algorithm at the size where it costs
     arity: dict[str, int] = {}
@@ -195,6 +200,8 @@ def solve(fzn: Path, all_solutions: bool = False, lcg: bool = False, warm_up: bo
         "statistics": solver.get_statistics_as_dictionary(),
         "calls": calls,
         **activity.as_dict(),
+        # the process makes two passes with warm_up: the wall time of one is the wall time of the process less this
+        **({REPEAT_KEY: repeat_ms} if warm_up else {}),
     }
 
 

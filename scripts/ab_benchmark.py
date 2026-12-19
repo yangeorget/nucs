@@ -25,7 +25,9 @@ A model is a key of scripts/benchmark.py (a Python example) or the stem of a mod
 - gives each commit a new Numba cache and discards a first run of each model, so no stale constant and no
   compilation enters the times;
 - solves each model twice per run (--warm-up) and times only the second solve, and stops when the timed solve
-  had a JIT event (scripts/jit_activity.py);
+  had a JIT event (scripts/jit_activity.py); the wall time is that of the process less the second pass, so it stays
+  the start of the process and one pass. When the runners of a side lack --warm-up (older runners, with
+  --own-runners), both sides solve once, and the script says that the times include the loads of the JIT;
 - always runs a control model (--control, by default queens_12) in the same command;
 - changes the order of the two commits at each run, and gives the ratio of each order;
 - gives each run an environment variable of random length, and gives the median of the runs;
@@ -82,6 +84,9 @@ SHORT_SOLVE_MS = 100
 
 # These values are not counters of the search: a change to the memory, to the clock or to the JIT changes them.
 JIT_LOCK_KEY = "jit_lock_nb"
+# the time in ms of the pass after the warm-up pass of a runner, which the wall time of the process less gives the wall
+# time of one pass
+REPEAT_KEY = "repeat_ms"
 IGNORED_KEYS = {
     "name",
     STATS_LBL_SOLVER_ELAPSED_TIME,
@@ -89,6 +94,7 @@ IGNORED_KEYS = {
     "CHOICEPOINT_BYTES",
     JIT_LOCK_KEY,
     "jit_compile_nb",
+    REPEAT_KEY,
 }
 # The option of the runners that solves the model once before the timed solve (see jit_activity.py).
 WARM_UP_OPTION = "--warm-up"
@@ -114,7 +120,11 @@ class Side:
     times: dict[str, list[tuple[int, float, float]]] = field(default_factory=dict)
     # for each model, the counters of each run
     counters: dict[str, list[dict[str, int]]] = field(default_factory=dict)
-    # the models whose runner does not count the events of the JIT (an older runner, with --own-runners)
+    # whether the runners solve each model two times and time the second solve (WARM_UP_OPTION): main sets the same
+    # value for the two sides, so that they follow the same protocol
+    warm_up: bool = False
+    # the models whose solve times can include the JIT: the runners have no WARM_UP_OPTION (older runners, with
+    # --own-runners), or do not count the events of the JIT
     unguarded_models: set[str] = field(default_factory=set)
 
     def environment(self, padding_sz: int) -> dict[str, str]:
@@ -147,7 +157,7 @@ def git(*arguments: str) -> str:
     return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def runner_command(runner_root: Path, model: str, lcg: bool) -> list[str]:
+def runner_command(runner_root: Path, model: str, lcg: bool, warm_up: bool) -> list[str]:
     """
     Returns the command that runs one model in a child process and prints its statistics as JSON.
 
@@ -157,22 +167,32 @@ def runner_command(runner_root: Path, model: str, lcg: bool) -> list[str]:
     :type model: str
     :param lcg: whether an LcgSolver solves a FlatZinc model; a Python model ignores it
     :type lcg: bool
+    :param warm_up: whether the runner solves the model two times and times the second solve
+    :type warm_up: bool
 
     :return: the command
     :rtype: list[str]
     """
     mzn = FZN_MODEL_DIR / f"{model}.mzn"  # always the model of the current checkout, so the two commits solve it
     if mzn.exists():
-        runner = runner_root / FZN_RUNNER
-        command = [sys.executable, str(runner), "--child", str(mzn), *(["--lcg"] if lcg else [])]
+        command = [sys.executable, str(runner_root / FZN_RUNNER), "--child", str(mzn), *(["--lcg"] if lcg else [])]
     else:
-        runner = runner_root / PYTHON_RUNNER
-        command = [sys.executable, str(runner), "--child", model]
-    # the runners of an older commit (--own-runners) can lack the option: run_once then warns that the time can
-    # include the JIT
-    if WARM_UP_OPTION in runner.read_text():
-        command.append(WARM_UP_OPTION)
-    return command
+        command = [sys.executable, str(runner_root / PYTHON_RUNNER), "--child", model]
+    return [*command, WARM_UP_OPTION] if warm_up else command
+
+
+def has_warm_up(runner_root: Path) -> bool:
+    """
+    Tells whether the two runners of a checkout have WARM_UP_OPTION: the runners of an older commit, with --own-runners,
+    can lack it.
+
+    :param runner_root: the checkout whose runner scripts run the models
+    :type runner_root: Path
+
+    :return: true when the two runners have the option
+    :rtype: bool
+    """
+    return all(WARM_UP_OPTION in (runner_root / runner).read_text() for runner in (FZN_RUNNER, PYTHON_RUNNER))
 
 
 def counters_of(result: dict[str, Any]) -> dict[str, int]:
@@ -212,7 +232,7 @@ def run_once(side: Side, model: str, padding_sz: int, timeout: float, lcg: bool)
     """
     start = time.perf_counter()
     completed = subprocess.run(
-        runner_command(side.runner_root, model, lcg),
+        runner_command(side.runner_root, model, lcg, side.warm_up),
         cwd=side.worktree,  # the Python examples read their data from a relative path
         env=side.environment(padding_sz),
         capture_output=True,
@@ -231,9 +251,12 @@ def run_once(side: Side, model: str, padding_sz: int, timeout: float, lcg: bool)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError) as error:
         raise RuntimeError(f"{model} on {side.label} ({side.ref}) printed no statistics: {error}") from error
+    # with WARM_UP_OPTION, the process makes two passes: the wall time of one pass is the time of the process less the
+    # time of the second pass, so that the wall time stays the start of the process and one pass
+    wall_ms -= float(result.get(REPEAT_KEY, 0.0))
     # the FlatZinc runner gives the events of the JIT beside its statistics, the Python runner among them
     jit_lock_nb = result.get(JIT_LOCK_KEY)
-    if jit_lock_nb is None:
+    if not side.warm_up or jit_lock_nb is None:
         side.unguarded_models.add(model)
     elif jit_lock_nb > 0:
         raise RuntimeError(
@@ -498,6 +521,15 @@ def main() -> None:
             console.print("[yellow]A and B are the same commit: this is an A/A run, which shows the noise.[/yellow]")
         for side in sides:
             console.print(f"{side.label} = {side.ref} ({side.commit[:8]}) imports {check_import(side)}")
+        # the two sides follow the same protocol: two solves in each process, or one when a runner cannot
+        warm_up = all(has_warm_up(side.runner_root) for side in sides)
+        for side in sides:
+            side.warm_up = warm_up
+        if not warm_up:
+            console.print(
+                f"[yellow]A runner has no {WARM_UP_OPTION}: on the two sides, each process solves once, and the solve "
+                "times include the loads of the JIT.[/yellow]"
+            )
         rng = random.Random(args.seed)
         console.print("\nWarm-up: one run of each model and commit, discarded")
         for side in sides:
@@ -517,8 +549,9 @@ def main() -> None:
         for side in sides:
             if side.unguarded_models:
                 console.print(
-                    f"[yellow]The runners of {side.label} ({side.ref}) do not count the events of the JIT: the solve "
-                    f"times of {', '.join(sorted(side.unguarded_models))} can include loads or compilations.[/yellow]"
+                    f"[yellow]The runners of {side.label} ({side.ref}) do not solve two times or do not count the "
+                    f"events of the JIT: the solve times of {', '.join(sorted(side.unguarded_models))} can include "
+                    "loads or compilations.[/yellow]"
                 )
         if args.json:
             raw = {
