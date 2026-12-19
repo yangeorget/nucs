@@ -296,6 +296,8 @@ class TreeSearchSolver(Solver):
         :rtype: Optional[NDArray]
         """
         while True:
+            # the compiled search reads the cell at its first node
+            self.interrupter.check_deadline()
             status, solution = self._run_search_loop()
             if status == SOLVER_RUNNING:
                 if solution is not None:
