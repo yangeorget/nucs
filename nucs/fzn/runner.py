@@ -29,7 +29,6 @@ from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.model import FznModel
 from nucs.fzn.output import print_search_complete, print_solution, print_unknown, print_unsatisfiable
 from nucs.fzn.search_annotations import (
-    RELAX_AND_RECONSTRUCT,
     free_search_heuristics,
     neighborhood_of,
     search_heuristics,
@@ -135,16 +134,13 @@ def run(
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
     solver: TreeSearchSolver
     if lcg:
-        if neighborhood is not None:
-            # a fixing at the root would be a fact of level 0, and the learned clauses would remove solutions of the
-            # next neighborhoods
-            logger.warning(f"LcgSolver does not support {RELAX_AND_RECONSTRUCT}: searching without it")
         solver = LcgSolver(
             model.problem,
             searches=searches,
             log_level="ERROR",
             restart_policy=restart_policy,
             last_conflict=last_conflict,
+            neighborhood=neighborhood,
         )
     else:
         solver = BacktrackSolver(

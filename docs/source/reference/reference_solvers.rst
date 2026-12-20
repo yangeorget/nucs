@@ -22,7 +22,7 @@ The restart policies it accepts:
 .. autofunction:: nucs.solvers.restart_policies.luby
 .. autofunction:: nucs.solvers.restart_policies.parse_restart
 
-The neighborhood of a Large Neighborhood Search that :code:`BacktrackSolver` accepts:
+The neighborhood of a Large Neighborhood Search that :code:`BacktrackSolver` and :code:`LcgSolver` accept:
 
 .. autoclass:: nucs.solvers.neighborhoods.RandomNeighborhood
    :members:

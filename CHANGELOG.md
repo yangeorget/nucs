@@ -48,19 +48,25 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   stays the start of the process and one pass.
   `scripts/compare_solvers.py` notes each run that compiles a function (see "Fixed").
 
-- **Large Neighborhood Search: the MiniZinc annotation `relax_and_reconstruct(x, p)`, and the `neighborhood` parameter of
-  `BacktrackSolver` (`nucs.solvers.neighborhoods.RandomNeighborhood`).** At each restart of an optimization after its
-  first solution, and after each solution in `OPTIM_RESET`, the solver fixes each variable of the neighborhood to its
-  value in the best solution with a probability of p percent, and the descent searches only the other variables. A
-  descent that exhausts a neighborhood restarts with a new one; only a descent with no fixing proves the optimum, so
-  the search is incomplete. `fzn-nucs` ignored the annotation. Without a restart annotation, the search now restarts
-  as the free search does (Luby, scale 500); `-r` sets the seed of the draws. On two rcpsp-wet instances of the
-  MiniZinc Challenge 2017 with the search of the model and `relax_and_reconstruct(s, 80)`, the objective after 60 s
-  went from 742 to 269 (j60_28_3) and from 1,665 to 514 (j90_48_4), the values of Gecode with the same annotation; the
-  Luby restarts alone gave 763 and 1,688. `LcgSolver` does not support it: with `--lcg`, `fzn-nucs` ignores the
-  annotation with a warning, since a fixing at the root would be a fact that the learned clauses keep. `-f` ignores
-  it, as it ignores the other search annotations. `scripts/warm_cache.py` compiles the new jitted function, so a
-  run with the annotation compiles nothing in its timed solve.
+- **Large Neighborhood Search: the MiniZinc annotation `relax_and_reconstruct(x, p)`, and the `neighborhood` parameter
+  of `BacktrackSolver` and `LcgSolver` (`nucs.solvers.neighborhoods.RandomNeighborhood`).** At each restart of an
+  optimization after its first solution, and after each solution in `OPTIM_RESET`, the solver fixes each variable of the
+  neighborhood to its value in the best solution with a probability of p percent, and the descent searches only the
+  other variables. A descent that exhausts a neighborhood restarts with a new one; with `BacktrackSolver`, only a
+  descent with no fixing proves the optimum, so the search is incomplete. `fzn-nucs` ignored the annotation. Without a
+  restart annotation, the search now restarts as the free search does (Luby, scale 500); `-r` sets the seed of the
+  draws. On two rcpsp-wet instances of the MiniZinc Challenge 2017 with the search of the model and
+  `relax_and_reconstruct(s, 80)`, the objective after 60 s went from 742 to 269 (j60_28_3) and from 1,665 to 514
+  (j90_48_4), the values of Gecode with the same annotation; the Luby restarts alone gave 763 and 1,688. In `LcgSolver`,
+  a fixing at the root would be a fact of level 0, and the clauses learned from it would remove solutions of the next
+  neighborhoods. Thus its fixings are assumptions: at level 0, before the decisions of the heuristics, the search fixes
+  them all on one choice point, so a learned clause has the negation of each fixing that it uses. A conflict at that
+  level can have no UIP: its clause, the negation of the fixings that the conflict uses, then goes to the store, and the
+  search restarts with a new neighborhood. The empty clause still proves the optimum. With `--lcg`, the objective after
+  60 s went from 720 to 269 (j60_28_3) and from 1,658 to 526 (j90_48_4), the values of `BacktrackSolver`. One level for
+  each fixing learned better clauses, but each restart then ran one fixpoint for each fixing, and it gave 273 and 589.
+  `-f` ignores the annotation, as it ignores the other search annotations. `scripts/warm_cache.py` compiles the new
+  jitted function, so a run with the annotation compiles nothing in its timed solve.
 
 ### Changed
 

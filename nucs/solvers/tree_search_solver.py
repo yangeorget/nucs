@@ -351,20 +351,27 @@ class TreeSearchSolver(Solver):
 
     def _fix_neighborhood(self) -> None:
         """
-        Fixes the variables of a new neighborhood at the root, when the solver has a neighborhood and the optimization
-        has a best solution.
+        Draws a new neighborhood and fixes its variables (_apply_neighborhood), when the solver has a neighborhood and
+        the optimization has a best solution.
         """
         if self.neighborhood is None or self.bb[BB_VARIABLE] < 0:
             return
         assert self.neighborhood_generator is not None
         positions = self.neighborhood.draw(self.neighborhood_generator)
+        self._apply_neighborhood(self.neighborhood.variable_array[positions], self.neighborhood_values[positions])
+
+    def _apply_neighborhood(self, variables: NDArray, values: NDArray) -> None:
+        """
+        Fixes the variables of a neighborhood at the root, which makes the search incomplete: a descent that exhausts
+        the neighborhood proves nothing. A subclass that must not change the root fixes them in another way.
+
+        :param variables: the variables to fix
+        :type variables: NDArray
+        :param values: the value of each variable in the best solution
+        :type values: NDArray
+        """
         self.neighborhood_fixed_nb = fix_at_root(
-            self.state,
-            self.utrail_log,
-            self.utrail_top,
-            self.utrail_indices,
-            self.neighborhood.variable_array[positions],
-            self.neighborhood_values[positions],
+            self.state, self.utrail_log, self.utrail_top, self.utrail_indices, variables, values
         )
         logger.debug(f"The neighborhood fixes {self.neighborhood_fixed_nb} variables")
         if self.neighborhood_fixed_nb > 0:

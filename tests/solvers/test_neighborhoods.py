@@ -18,6 +18,7 @@ from nucs.examples.golomb.golomb_problem import GolombProblem
 from nucs.examples.queens.queens_problem import QueensProblem
 from nucs.problems.problem import Problem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.neighborhoods import RandomNeighborhood, fix_at_root
 from nucs.solvers.restart_policies import RESTART_CONSTANT, RESTART_LUBY, RestartPolicy
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
@@ -63,12 +64,13 @@ class TestNeighborhoods:
         solver._reset_to_root()
         assert solver.state[0:2].tolist() == [0, 5]
 
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
-    def test_find_best_proves_the_optimum(self, mode: str) -> None:
+    def test_find_best_proves_the_optimum(self, solver_class: type[BacktrackSolver | LcgSolver], mode: str) -> None:
         # a descent with no fixing searches all the space: with 15 variables at 20%, one restart in 28 has none, and the
         # search proves the optimum when that descent is long enough (constant limits would never be)
         problem = GolombProblem(GOLOMB_MARK_NB)
-        solver = BacktrackSolver(
+        solver = solver_class(
             problem,
             log_level="ERROR",
             restart_policy=RestartPolicy(RESTART_LUBY, 2),
@@ -80,12 +82,15 @@ class TestNeighborhoods:
         assert not solver.interrupted
         assert solver.statistics[STATS_IDX_SOLVER_RESTART_NB] > 0
 
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
     @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
-    def test_find_best_without_a_descent_with_no_fixing_proves_nothing(self, mode: str) -> None:
+    def test_find_best_without_a_descent_with_no_fixing_proves_nothing(
+        self, solver_class: type[BacktrackSolver | LcgSolver], mode: str
+    ) -> None:
         # each neighborhood fixes all the variables but the length, which the bound excludes: only the timeout ends the
         # search; a solver that takes an exhausted neighborhood for a proof stops after the first one
         problem = GolombProblem(GOLOMB_MARK_NB)
-        solver = BacktrackSolver(
+        solver = solver_class(
             problem,
             log_level="ERROR",
             restart_policy=RestartPolicy(RESTART_CONSTANT, 2),
@@ -95,10 +100,11 @@ class TestNeighborhoods:
         assert solution is not None
         assert solver.interrupted
 
-    def test_find_best_is_the_same_for_each_search(self) -> None:
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
+    def test_find_best_is_the_same_for_each_search(self, solver_class: type[BacktrackSolver | LcgSolver]) -> None:
         # each search starts the draws of the neighborhoods again: two searches of one solver find the same solutions
         problem = GolombProblem(GOLOMB_MARK_NB)
-        solver = BacktrackSolver(
+        solver = solver_class(
             problem,
             log_level="ERROR",
             restart_policy=RestartPolicy(RESTART_LUBY, 2),
@@ -113,21 +119,25 @@ class TestNeighborhoods:
         assert totals[0][0] > 0
         assert np.array_equal(totals[1] - totals[0], totals[0])
 
-    def test_find_best_reset_fixes_a_neighborhood_at_each_solution(self) -> None:
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
+    def test_find_best_reset_fixes_a_neighborhood_at_each_solution(
+        self, solver_class: type[BacktrackSolver | LcgSolver]
+    ) -> None:
         # in OPTIM_RESET, a neighborhood is fixed after each solution, also with no restart; only the timeout ends the
         # search
         problem = GolombProblem(GOLOMB_MARK_NB)
-        solver = BacktrackSolver(
+        solver = solver_class(
             problem, log_level="ERROR", neighborhood=RandomNeighborhood(range(problem.domain_nb), 100)
         )
         assert solver.find_best(problem.length_idx, DOMAIN_MIN, OPTIM_RESET, timeout=0.2) is not None
         assert solver.interrupted
 
-    def test_solve_after_find_best_has_no_fixing(self) -> None:
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
+    def test_solve_after_find_best_has_no_fixing(self, solver_class: type[BacktrackSolver | LcgSolver]) -> None:
         # the neighborhood acts only after a solution of the current optimization: an enumeration finds all the
         # solutions
         problem = QueensProblem(QUEENS_NB)
-        solver = BacktrackSolver(
+        solver = solver_class(
             problem,
             log_level="ERROR",
             restart_policy=RestartPolicy(RESTART_LUBY, 1),
