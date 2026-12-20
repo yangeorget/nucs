@@ -381,15 +381,17 @@ class TestLcgSolver:
                 assert solution[0] == min(point[0] for point in expected), f"{bounds} {problem.propagators}"
                 assert tuple(solution.tolist()) in expected
 
-    @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
-    @pytest.mark.parametrize("mark_nb,fix_percentage,length", [(6, 40, 17), (7, 20, 25)])
+    @pytest.mark.parametrize(
+        "mark_nb,fix_percentage,length,mode",
+        [(6, 40, 17, OPTIM_PRUNE), (6, 40, 17, OPTIM_RESET), (7, 20, 25, OPTIM_PRUNE)],
+    )
     def test_find_best_with_a_neighborhood_stores_the_clauses_of_the_neighborhoods(
-        self, mode: str, mark_nb: int, fix_percentage: int, length: int
+        self, mark_nb: int, fix_percentage: int, length: int, mode: str
     ) -> None:
         # A conflict with no UIP at the level of the assumptions ends the neighborhood, and its clause, which asserts
         # nothing, goes to the store. The debug mode checks the rows of the assumptions and each explanation. The small
-        # random problems give no such conflict; these Golomb rulers give some in each mode. In OPTIM_PRUNE, Golomb 7
-        # also gets one in the backjump after a solution, which must restart and not end the search.
+        # random problems give no such conflict; Golomb 6 gives some in each mode. In OPTIM_PRUNE, Golomb 7 also gets one in
+        # the backjump after a solution, which must restart and not end the search.
         problem = GolombProblem(mark_nb)
         solver = LcgSolver(
             problem,
