@@ -188,6 +188,16 @@ KEPT_GLOBALS = {
         "fzn_lex_lesseq_int",
         "fzn_lex_lesseq_int.mzn",
     ),
+    "lex_less_bool": (
+        "array[1..3] of var bool: a; array[1..3] of var bool: b; constraint lex_less(a,b);",
+        "fzn_lex_less_int",
+        "fzn_lex_less_bool.mzn",
+    ),
+    "lex_lesseq_bool": (
+        "array[1..3] of var bool: a; array[1..3] of var bool: b; constraint lex_lesseq(a,b);",
+        "fzn_lex_lesseq_int",
+        "fzn_lex_lesseq_bool.mzn",
+    ),
     "member_int": (
         'include "member.mzn"; var 0..600: x; constraint member([3, 5, 7, 23, 507], x);',
         "nucs_member_int",
@@ -545,6 +555,22 @@ def test_int_pow_with_a_variable_exponent_counts_solutions(model, count, tmp_pat
 )
 def test_array_bool_xor_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
     """array_bool_xor is a sum of the Booleans equal to 2 * k + 1: it keeps exactly the assignments with an odd sum."""
+    assert _count_solutions(model, tmp_path) == count
+
+
+@pytest.mark.parametrize(
+    "model, count",
+    [
+        # 8 vectors of 3 Booleans: the 56 pairs of different vectors, half in each order
+        ("array[1..3] of var bool: a; array[1..3] of var bool: b; constraint lex_less(a, b);", 28),
+        # and the 8 pairs of equal vectors
+        ("array[1..3] of var bool: a; array[1..3] of var bool: b; constraint lex_lesseq(a, b);", 36),
+        # the second array has constants: a <= (true, false) keeps the 3 vectors 00, 01 and 10
+        ("array[1..2] of var bool: a; constraint lex_lesseq(a, [true, false]);", 3),
+    ],
+)
+def test_lex_bool_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The Boolean lex constraints reach the lexleq propagator through bool2int, which the adapter absorbs."""
     assert _count_solutions(model, tmp_path) == count
 
 
