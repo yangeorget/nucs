@@ -532,12 +532,14 @@ def _offset_member(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: l
 
 
 def _offset_lex(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
-    a, b, c, d = rng.sample(xs, 4)
+    # the arrays can have different lengths: the shorter one is compared with a prefix of the other
+    x = [rng.choice(xs) for _ in range(rng.randint(1, 3))]
+    y = [rng.choice(xs) for _ in range(rng.randint(1, 3))]
     if rng.randrange(2) == 0:
         # arrays of booleans, for the Boolean forms of the library
-        a, b, c, d = (f"({x} {rng.choice(['<', '<=', '='])} {rng.choice(xs)})" for x in (a, b, c, d))
+        x, y = ([f"({v} {rng.choice(['<', '<=', '='])} {rng.choice(xs)})" for v in array] for array in (x, y))
     # the two arrays get different index sets: the constraint compares them by position
-    arrays = f"{_array1d(_offset_base(rng), [a, b])}, {_array1d(_offset_base(rng), [c, d])}"
+    arrays = f"{_array1d(_offset_base(rng), x)}, {_array1d(_offset_base(rng), y)}"
     return [f"constraint {rng.choice(['lex_lesseq', 'lex_less'])}({arrays});"]
 
 

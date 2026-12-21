@@ -24,16 +24,17 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   goes from 0.45 s to 0.19 s, 0.51 s to 0.40 s, 5.95 s to 1.71 s and 5.99 s to 1.44 s (median of 5 runs). The propagator
   and its explanation both contribute: with the naive explanation, the same 4 instances take 0.43 s, 0.47 s, 1.91 s and
   2.86 s.
-- **The FlatZinc library keeps `lex_less` and `lex_lesseq` on booleans native.** `fzn-nucs` used the decomposition
-  of the standard library for arrays of booleans, a chain of reified constraints with one new variable for each
-  element. The library now sends the two arrays to the native `fzn_lex_less_int` and `fzn_lex_lesseq_int`, so they
-  reach the `lexleq` propagator. A boolean is a 0/1 integer variable in NuCS, and the adapter absorbs the `bool2int`
-  into the variable of the boolean, so the arrays add no variable. Gecode, Choco and Chuffed have this global. On the
-  3 instances of `pattern-set-mining-k2` (MiniZinc Challenge 2012), the FlatZinc has 44 to 49% fewer constraints and
-  variables. With `-f`, `segment` is proved in 21.9 s instead of 33.2 s, `audiology` in 0.26 s instead of 0.34 s, and
-  `german-credit` gets 426 in 60 s instead of 418. With the search of the model, `segment` gets 296 in 60 s instead
-  of 295, and `german-credit` does 14% more nodes; `audiology` has the same tree, but its proof takes 16.7 s instead
-  of 15.0 s: the order of the propagation queue changes, and the propagators of the sums make more calls.
+- **The FlatZinc library keeps `lex_less` and `lex_lesseq` on booleans native.** `fzn-nucs` used the decomposition of
+  the standard library for arrays of booleans, a chain of reified constraints with one new variable for each element.
+  The library now sends the two arrays to the native `fzn_lex_less_int` and `fzn_lex_lesseq_int`, so they reach the
+  `lexleq` propagator. A boolean is a 0/1 integer variable in NuCS, and the adapter absorbs the `bool2int` into the
+  variable of the boolean, so the arrays add no variable (see "Fixed" for arrays of different lengths). Gecode, Choco
+  and Chuffed have this global. On the 3 instances of `pattern-set-mining-k2` (MiniZinc Challenge 2012), the FlatZinc
+  has 44 to 49% fewer constraints and variables. With `-f`, `segment` is proved in 21.9 s instead of 33.2 s, `audiology`
+  in 0.26 s instead of 0.34 s, and `german-credit` gets 426 in 60 s instead of 418. With the search of the model,
+  `segment` gets 296 in 60 s instead of 295, and `german-credit` does 14% more nodes; `audiology` has the same tree, but
+  its proof takes 16.7 s instead of 15.0 s: the order of the propagation queue changes, and the propagators of the sums
+  make more calls.
 - **`scripts/fzn_benchmark.py --lcg` and `scripts/ab_benchmark.py --lcg` solve the FlatZinc models with `LcgSolver`.**
   The two scripts used only `BacktrackSolver`, so they could not measure a change to an explain function, to the
   learned clauses or to the conflict analysis. With `--lcg`, the solver has the settings of `fzn-nucs --lcg` (the
@@ -97,6 +98,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`lex_less` and `lex_lesseq` on two arrays of different lengths gave wrong solutions.** With
+  `array[1..3] of var 0..1: a; array[1..2] of var 0..1: b; constraint lex_less(a, b);`, `fzn-nucs` found 26
+  solutions, and Gecode 12. The builtins joined the two arrays, and the `lexleq` propagator cut the joined vector in
+  two halves of the same length, so it compared the wrong elements. The builtins now compare the first m elements of
+  each array, where m is the length of the shorter one; when these are equal, the lengths decide, as in MiniZinc. The
+  code review of the change that keeps the boolean forms native found it (see "Added"): the boolean forms now go to
+  the same builtins.
 - **Without the JIT, a timeout stopped the search late.** With `NUMBA_DISABLE_JIT=1`, `find_best(..., timeout=0.1)` on
   a Large Neighborhood Search ended after 0.85 to 5.4 s, and up to 23 s under pytest. The deadline is a
   `threading.Timer`, and its thread did not get the GIL back while the Python restart loop ran: a sample of the stacks
