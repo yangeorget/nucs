@@ -1113,19 +1113,38 @@ def _lex_lesseq(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``lex_lesseq_int(x, y)`` as x <=_lex y.
     """
-    variables = model.var_list_of(args[0]) + model.var_list_of(args[1])
-    model.problem.add_propagator(ALG_LEXLEQ, variables)
+    _post_lex(model, args, False)
 
 
 def _lex_less(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``lex_less_int(x, y)`` as lexleq over (x ++ [1]) and (y ++ [0]): equal vectors give 1 <= 0, which is false.
-    MiniZinc writes lex_greater(x, y) as lex_less(y, x).
+    Handles ``lex_less_int(x, y)`` as x <_lex y. MiniZinc writes lex_greater(x, y) as lex_less(y, x).
+    """
+    _post_lex(model, args, True)
+
+
+def _post_lex(model: "FznModel", args: list[Term], strict: bool) -> None:
+    """
+    Adds lexleq over the first m elements of x and of y, where m is the length of the shorter array. When these elements
+    are equal, the lengths decide: x is before y when x is shorter, or when the lengths are equal and the order is not
+    strict. When this tie is false, the two prefixes get the sentinels 1 and 0, and equal prefixes give 1 <= 0. The
+    arrays can have different lengths: the lexleq propagator cuts its variables in two halves of the same length.
+
+    :param model: the model
+    :type model: FznModel
+    :param args: the arrays x and y
+    :type args: list[Term]
+    :param strict: whether the order is strict (lex_less)
+    :type strict: bool
     """
     x = model.var_list_of(args[0])
     y = model.var_list_of(args[1])
-    variables = x + [model.var_index_of(1)] + y + [model.var_index_of(0)]
-    model.problem.add_propagator(ALG_LEXLEQ, variables)
+    m = min(len(x), len(y))
+    if len(x) < len(y) or (len(x) == len(y) and not strict):
+        if m > 0:
+            model.problem.add_propagator(ALG_LEXLEQ, x[:m] + y[:m])
+    else:
+        model.problem.add_propagator(ALG_LEXLEQ, x[:m] + [model.var_index_of(1)] + y[:m] + [model.var_index_of(0)])
 
 
 def _if_then_else(model: "FznModel", args: list[Term]) -> None:

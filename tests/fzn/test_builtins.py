@@ -1145,6 +1145,31 @@ class TestBuiltins:
         one, zero = model.var_index_of(1), model.var_index_of(0)
         assert list(propagator[0]) == [0, 1, one, 2, 3, zero]  # (a ++ [1]) ++ (b ++ [0])
 
+    @pytest.mark.parametrize("constraint, strict", [("fzn_lex_less_int", True), ("fzn_lex_lesseq_int", False)])
+    @pytest.mark.parametrize("x_nb, y_nb", list(itertools.product(range(4), repeat=2)))
+    def test_solve_fzn_lex_on_arrays_of_different_lengths(
+        self, constraint: str, strict: bool, x_nb: int, y_nb: int
+    ) -> None:
+        # the order of Python tuples is the lexicographic order of MiniZinc, also when one array is a prefix of the
+        # other: (1,) < (1, 0); before the fix, lexleq cut x ++ y in the middle, and lex_less on lengths 3 and 2 gave 26
+        # solutions instead of 12
+        a = [f"a{i}" for i in range(x_nb)]
+        b = [f"b{i}" for i in range(y_nb)]
+        out = solve_fzn(
+            "".join(f"var 0..1: {v} :: output_var;\n" for v in a + b)
+            + f"array [1..{x_nb}] of var int: a = [{', '.join(a)}];\n"
+            + f"array [1..{y_nb}] of var int: b = [{', '.join(b)}];\n"
+            + f"constraint {constraint}(a, b);\nsolve satisfy;",
+            all_solutions=True,
+        )
+        expected = sum(
+            1
+            for x in itertools.product(range(2), repeat=x_nb)
+            for y in itertools.product(range(2), repeat=y_nb)
+            if (x < y if strict else x <= y)
+        )
+        assert out.count("----------") == expected, (x_nb, y_nb)
+
     def test_solve_fzn_lex_less_solves(self) -> None:
         from itertools import product
 
