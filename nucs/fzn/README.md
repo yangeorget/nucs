@@ -22,9 +22,9 @@ all_different_int, arg_max_bool, arg_max_int, arg_min_bool, arg_min_int, at_leas
 bin_packing, bin_packing_capa, bin_packing_load, circuit, count_eq, count_geq, count_leq, cumulative, diffn,
 disjunctive, disjunctive_strict, exactly_int, global_cardinality, global_cardinality_low_up,
 if_then_else_bool, if_then_else_int, if_then_else_var_bool, if_then_else_var_int, increasing_int, inverse,
-lex_less_int, lex_lesseq_int, member_int, member_int_imp, member_int_reif, nvalue, regular,
-seq_precede_chain_int, strictly_increasing_int, subcircuit, table_bool, table_int, value_precede_chain_int,
-value_precede_int
+lex_less_bool, lex_less_int, lex_lesseq_bool, lex_lesseq_int, member_int, member_int_imp, member_int_reif, nvalue,
+regular, seq_precede_chain_int, strictly_increasing_int, subcircuit, table_bool, table_int,
+value_precede_chain_int, value_precede_int
 ```
 
 `global_cardinality` keeps its native propagator only when its counts are fixed (then it is
