@@ -50,6 +50,9 @@ CHUFFED = "org.chuffed.chuffed"
 REFERENCE_SOLVERS = ("org.gecode.gecode", CHUFFED)
 # a search that does not end fails the seed, and does not stop the suite
 NUCS_TIME_LIMIT_MS = 60_000
+# a seed whose model has more solutions is skipped: NuCS enumerates them 4 times, and under the load of a sweep a run
+# can reach NUCS_TIME_LIMIT_MS (seed 1380 with offset index sets: 171,072 solutions, 54 s alone)
+MAX_SOLUTION_NB = 10_000
 
 # A solution: the value of each output variable, by name. An answer: the solutions of a satisfaction model, or the
 # optimum of an optimization model (None when there is no solution).
@@ -79,6 +82,13 @@ class ReferenceSolverError(Exception):
     """
 
 
+class IncompleteSearchError(Exception):
+    """
+    A search stopped at its time limit: the answer is not complete, but it is not wrong. Not an AssertionError, so that a
+    sweep reports it as an error and not as a failure; the test still fails.
+    """
+
+
 class TestDifferential:
     # without the JIT, the first seeds run the same code at a fraction of the cost
     @pytest.mark.parametrize(
@@ -94,6 +104,30 @@ class TestDifferential:
     )
     def test_solve_random_model_on_offset_index_sets(self, seed: int, reference_solvers: list[str]) -> None:
         assert_agrees_with_the_references(seed, reference_solvers, True)
+
+    @pytest.mark.parametrize(
+        "stream, objective, expected",
+        [
+            ("x = 1;\n----------\nx = 2;\n----------\n==========\n", None, {(("x", 1),), (("x", 2),)}),
+            ("=====UNSATISFIABLE=====\n", None, set()),
+            # the last solution of a complete optimization: 3 * 2
+            ("x = 4;\n----------\nx = 2;\n----------\n==========\n", {"x": 3}, 6),
+            ("=====UNSATISFIABLE=====\n", {"x": 3}, None),
+            # stopped at the time limit: the solutions found before it, with no "=========="
+            ("x = 1;\n----------\n", None, IncompleteSearchError),
+            ("x = 4;\n----------\n", {"x": 3}, IncompleteSearchError),
+            # stopped at the time limit before the first solution
+            ("=====UNKNOWN=====\n", None, IncompleteSearchError),
+        ],
+    )
+    def test_answer(self, stream: str, objective: dict[str, int] | None, expected: object) -> None:
+        # an incomplete search is not an AssertionError: a sweep reports it as an error, and a failure stays a wrong
+        # answer
+        if expected is IncompleteSearchError:
+            with pytest.raises(IncompleteSearchError):
+                _answer(stream, objective)
+        else:
+            assert _answer(stream, objective) == expected
 
 
 @pytest.fixture(scope="module")
@@ -148,7 +182,7 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
         reference_answers = {
             solver: _answer(run.stdout, objective) for solver, run in runs.items() if solver not in rejected
         }
-    except AssertionError as error:
+    except (AssertionError, IncompleteSearchError) as error:
         # not an AssertionError: a sweep reports it as an error of the references, not as a failure of NuCS
         raise ReferenceSolverError(f"a reference solver failed on seed {seed}: {error}") from error
     if set(reference_answers) <= {CHUFFED}:
@@ -158,12 +192,18 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
     if len(set(reference_answers.values())) > 1:
         pytest.skip(f"the reference solvers disagree on seed {seed}")
     reference, expected = next(iter(reference_answers.items()))
+    if isinstance(expected, frozenset) and len(expected) > MAX_SOLUTION_NB:
+        pytest.skip(f"{len(expected)} solutions on seed {seed}, more than {MAX_SOLUTION_NB}")
     with tempfile.TemporaryDirectory() as tmp:
         ozn_path = os.path.join(tmp, "model.ozn")
         fzn = compile_to_fzn(model, ozn_path)
-        nucs_answers = {
-            name: _nucs_answer(fzn, ozn_path, objective, lcg) for name, lcg in (("nucs", False), ("nucs --lcg", True))
-        }
+        try:
+            nucs_answers = {
+                name: _nucs_answer(fzn, ozn_path, objective, lcg)
+                for name, lcg in (("nucs", False), ("nucs --lcg", True))
+            }
+        except IncompleteSearchError as error:
+            raise IncompleteSearchError(f"NuCS on seed {seed}: {error}") from error
     for name, answer in nucs_answers.items():
         assert answer == expected, f"{name} differs from {reference} on seed {seed}:\n{model}"
     _assert_debug_lcg_agrees_with_backtrack(fzn, seed, model)
@@ -181,7 +221,10 @@ def _assert_debug_lcg_agrees_with_backtrack(fzn: str, seed: int, model: str) -> 
     :param model: the MiniZinc text, for the message
     :type model: str
     """
-    results = [_solve_directly(fzn, lcg) for lcg in (False, True)]
+    try:
+        results = [_solve_directly(fzn, lcg) for lcg in (False, True)]
+    except IncompleteSearchError as error:
+        raise IncompleteSearchError(f"NuCS on seed {seed}: {error}") from error
     assert results[0] == results[1], f"LcgSolver(debug=True) differs from BacktrackSolver on seed {seed}:\n{model}"
 
 
@@ -225,11 +268,22 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
         variable = model.var_index_of(model.solve.objective)
         bound = DOMAIN_MIN if model.solve.kind == "minimize" else DOMAIN_MAX
         best = solver.find_best(variable, bound, OPTIM_PRUNE, timeout=NUCS_TIME_LIMIT_MS / 1000)
-        assert not solver.interrupted, "the search did not end"
+        _check_complete(solver)
         return None if best is None else int(best[variable])
     solver.solve_all(timeout=NUCS_TIME_LIMIT_MS / 1000)
-    assert not solver.interrupted, "the search did not end"
+    _check_complete(solver)
     return int(solver.statistics[STATS_IDX_SOLUTION_NB])
+
+
+def _check_complete(solver: TreeSearchSolver) -> None:
+    """
+    Raises IncompleteSearchError when the search of a solver stopped at its time limit.
+
+    :param solver: the solver, after its search
+    :type solver: TreeSearchSolver
+    """
+    if solver.interrupted:
+        raise IncompleteSearchError(f"{type(solver).__name__} did not end its search in {NUCS_TIME_LIMIT_MS} ms")
 
 
 def _nucs_answer(fzn: str, ozn_path: str, objective: dict[str, int] | None, lcg: bool) -> Answer:
@@ -291,7 +345,8 @@ def _reference_run(model: str, solver: str, all_solutions: bool) -> subprocess.C
 
 def _answer(stream: str, objective: dict[str, int] | None) -> Answer:
     """
-    Reads the answer of a complete search from a solution stream.
+    Reads the answer of a complete search from a solution stream. Raises IncompleteSearchError when the search stopped
+    at its time limit.
 
     :param stream: the solution stream of MiniZinc, with one "name = value;" line for each variable of the model
     :type stream: str
@@ -301,11 +356,11 @@ def _answer(stream: str, objective: dict[str, int] | None) -> Answer:
     :return: the answer
     :rtype: Answer
     """
-    assert "=====UNKNOWN=====" not in stream, stream
     blocks = stream.split("----------")[:-1]
+    if "=====UNKNOWN=====" in stream or (blocks and "==========" not in stream):
+        # no line of the stream: it can have all the solutions found before the time limit
+        raise IncompleteSearchError(f"the search did not end, after {len(blocks)} solutions")
     assert blocks or "=====UNSATISFIABLE=====" in stream, stream
-    if blocks:
-        assert "==========" in stream, stream  # the search is complete
     solutions = [
         tuple(sorted((name, int(value)) for name, value in re.findall(r"^(\w+) = (-?\d+);$", block, re.MULTILINE)))
         for block in blocks

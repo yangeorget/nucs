@@ -23,9 +23,12 @@ clause generation), and checks that the answers are equal. With 8 processes, 2,0
 The outcome of a seed:
 
 - passed: NuCS agrees with the references;
-- skipped: the references give no answer to trust (they disagree, or only Chuffed accepts the model);
+- skipped: the references give no answer to trust (they disagree, or only Chuffed accepts the model), or the model has
+  more than MAX_SOLUTION_NB solutions;
 - failed: NuCS does not agree; reproduce it with assert_agrees_with_the_references(seed, ...) or minizinc;
-- error: an exception; only ReferenceSolverError and a timeout come from outside NuCS.
+- error: an exception. ReferenceSolverError and a timeout of a subprocess come from outside NuCS. IncompleteSearchError
+  is a NuCS search that stopped at NUCS_TIME_LIMIT_MS: its answer is not complete, but not wrong. Run the seed alone:
+  a search that does not end alone is a bug.
 
 Set MZN_SOLVER_PATH when minizinc does not list Chuffed (for example to the MiniZinc IDE solvers). Do not change
 the sources of NuCS during a sweep: each process imports them when it starts.

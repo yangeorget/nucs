@@ -45,10 +45,11 @@ python scripts/differential_sweep.py --seeds 0:2000 --jobs 8
 python scripts/differential_sweep.py --seeds 0:2000 --offset-index-sets --jobs 8
 ```
 
-The script gives the outcome of each seed: `passed`, `skipped` (the references give no answer to trust), `failed`
-(NuCS does not agree; the report gives the model) or `error` (an exception: a reference solver stopped with an
-error or did not complete its search, a timeout, or an exception of NuCS such as `FznUnsupportedError`; read the
-message). It runs all the seeds, and at the end it exits with status 1 when a seed failed
+The script gives the outcome of each seed: `passed`, `skipped` (the references give no answer to trust, or the model
+has more than `MAX_SOLUTION_NB` solutions), `failed` (NuCS gives a wrong answer; the report gives the model) or
+`error` (an exception: a reference solver stopped with an error or did not complete its search, a timeout of a
+subprocess, a NuCS search that stopped at its time limit (`IncompleteSearchError`), or an exception of NuCS such as
+`FznUnsupportedError`; read the message). It runs all the seeds, and at the end it exits with status 1 when a seed failed
 or had an error. With 8 processes, 2,000 seeds take 4 to 6 minutes.
 
 - Do not change the sources of NuCS during a sweep: each process imports them when it starts. To check that a sweep
@@ -66,7 +67,8 @@ depends on the index sets of its arrays.
 - When the global needs values in a set of its own (`circuit`, `inverse`, the bins of `bin_packing`), declare new
   scalars, add them to `fresh`, link one of them to `xs` (`constraint y1 != x2;`), and add the maker to
   `FRESH_VARIABLE_MAKERS`. A model gets at most one of these makers: two permutations gave 1.27 million solutions.
-- Keep the domains and the arrays small: each model must have at most some thousands of solutions.
+- Keep the domains and the arrays small: each model must have at most some thousands of solutions. The test skips a
+  seed whose model has more than `MAX_SOLUTION_NB` (10,000): a new maker that makes many such models tests nothing.
 - Check that Gecode accepts each form: Gecode rejects `arg_max`, `arg_min` and `inverse` on a negative index set
   ("Number out of limits"). A seed that only Chuffed accepts is skipped, so a form that Gecode rejects tests nothing.
 - A new maker changes the models of all the seeds of its kind. Run the test and a sweep before you commit, and give
@@ -74,7 +76,8 @@ depends on the index sets of its arrays.
 
 ## 4. Sort a disagreement
 
-1. **Run the seed again.** A timeout or a busy computer can give an `error`. A `failed` seed must fail again.
+1. **Run the seed again.** A timeout or a busy computer can give an `error`. A `failed` seed must fail again. An
+   `IncompleteSearchError` that comes back when the seed runs alone is a NuCS search that does not end: a bug.
 2. **Check the references.** Solve the model with each reference and with a third solver
    (`minizinc --solver cp-sat -a model.mzn`). Known errors of the references:
    - Chuffed 0.13.2 is wrong on some models with `div` or `mod` on negative values, and it rejects `div` and `mod` on
