@@ -35,6 +35,24 @@ GLOBALS_LIB = os.path.join(SHARE_DIR, "minizinc", "nucs")
 
 MINIZINC = os.environ.get("MINIZINC") or shutil.which("minizinc")
 
+# redefinition file that gives a cheaper decomposition, and leaves no call in the FlatZinc -> (model snippet that uses
+# it, number of solutions); a wrong decomposition changes the number, because the snippet fixes the cardinality
+DECOMPOSED_GLOBALS = {
+    # the triples of 0..3 with exactly 2 different values
+    "fzn_array_int_union.mzn": (
+        "var 0..3: a; var 0..3: b; var 0..3: c; constraint card(array2set([a, b, c])) = 2;",
+        36,
+    ),
+    # an absent element adds no value, so a value of b or c that is absent is not in the set
+    "fzn_array_opt_int_union.mzn": (
+        (
+            "var 0..3: a; var 0..3: b; var 0..3: c; "
+            "constraint card(array2set([if a > 1 then b else <> endif, if b > 1 then c else <> endif])) = 1;"
+        ),
+        36,
+    ),
+}
+
 # global name as used in a model -> (model snippet, predicate that must survive in the FlatZinc,
 #                                    redefinition file that keeps it native)
 KEPT_GLOBALS = {
@@ -574,6 +592,24 @@ def test_lex_bool_counts_solutions(model, count, tmp_path) -> None:  # type: ign
     assert _count_solutions(model, tmp_path) == count
 
 
+@pytest.mark.parametrize(
+    "model, count",
+    list(DECOMPOSED_GLOBALS.values())
+    + [
+        # the triples of 0..3 that have a 2
+        ("var 0..3: a; var 0..3: b; var 0..3: c; constraint 2 in array2set([a, b, c]);", 37),
+        # both directions of the equivalence: {a, b} = {c, d}
+        ("var 0..3: a; var 0..3: b; var 0..3: c; var 0..3: d; constraint array2set([a, b]) = array2set([c, d]);", 28),
+    ],
+)
+def test_array2set_counts_solutions(model, count, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """
+    array2set goes through fzn_array_int_union or fzn_array_opt_int_union: each value is in the set if and only if an
+    element has it. The cardinality or the membership is fixed, so a wrong set changes the count.
+    """
+    assert _count_solutions(model, tmp_path) == count
+
+
 @pytest.mark.parametrize("name", sorted(KEPT_GLOBALS))
 def test_global_stays_native(name, tmp_path) -> None:  # type: ignore[no-untyped-def]
     """The NuCS globals library keeps each kept global native instead of decomposing it."""
@@ -641,13 +677,12 @@ def test_positive_context_is_half_reified(tmp_path) -> None:  # type: ignore[no-
 
 def test_every_redefinition_file_is_covered() -> None:
     """
-    Fails when a kept-global file of the library has no test.
+    Fails when an ``fzn_*.mzn`` file of the library has no test: a kept global, or a cheaper decomposition.
 
-    Only the ``fzn_*.mzn`` files are kept globals; ``redefinitions.mzn`` is an auto-included catch-all, so it is
-    excluded.
+    ``redefinitions.mzn`` is an auto-included catch-all, so it is excluded.
     """
     on_disk = {f for f in os.listdir(GLOBALS_LIB) if f.startswith("fzn_") and f.endswith(".mzn")}
-    covered = {entry[2] for entry in KEPT_GLOBALS.values()}
+    covered = {entry[2] for entry in KEPT_GLOBALS.values()} | set(DECOMPOSED_GLOBALS)
     assert on_disk == covered, f"uncovered: {sorted(on_disk - covered)}; stale: {sorted(covered - on_disk)}"
 
 
