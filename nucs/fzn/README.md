@@ -15,21 +15,27 @@ final output via `solns2out`/`.ozn`.
 
 The globals library in `share/minizinc/nucs/` keeps the globals below native — either as a body-less
 declaration or as a thin predicate delegating to a `nucs_`-prefixed one — so they reach NuCS's global
-propagators instead of being decomposed into reified primitives:
+propagators instead of being decomposed into reified primitives. Two files give a cheaper decomposition instead
+(see below):
 
 ```
-all_different_int, arg_max_bool, arg_max_int, arg_min_bool, arg_min_int, at_least_int, at_most_int,
-bin_packing, bin_packing_capa, bin_packing_load, circuit, count_eq, count_geq, count_leq, cumulative, diffn,
-disjunctive, disjunctive_strict, exactly_int, global_cardinality, global_cardinality_low_up,
-if_then_else_bool, if_then_else_int, if_then_else_var_bool, if_then_else_var_int, increasing_int, inverse,
-lex_less_bool, lex_less_int, lex_lesseq_bool, lex_lesseq_int, member_int, member_int_imp, member_int_reif, nvalue,
-regular, seq_precede_chain_int, strictly_increasing_int, subcircuit, table_bool, table_int,
-value_precede_chain_int, value_precede_int
+all_different_int, arg_max_bool, arg_max_int, arg_min_bool, arg_min_int, array_int_union, array_opt_int_union,
+at_least_int, at_most_int, bin_packing, bin_packing_capa, bin_packing_load, circuit, count_eq, count_geq,
+count_leq, cumulative, diffn, disjunctive, disjunctive_strict, exactly_int, global_cardinality,
+global_cardinality_low_up, if_then_else_bool, if_then_else_int, if_then_else_var_bool, if_then_else_var_int,
+increasing_int, inverse, lex_less_bool, lex_less_int, lex_lesseq_bool, lex_lesseq_int, member_int, member_int_imp,
+member_int_reif, nvalue, regular, seq_precede_chain_int, strictly_increasing_int, subcircuit, table_bool,
+table_int, value_precede_chain_int, value_precede_int
 ```
 
 `global_cardinality` keeps its native propagator only when its counts are fixed (then it is
 `global_cardinality_low_up` with equal bounds, which also serves `global_cardinality_closed`), and
 `seq_precede_chain_int` is redirected onto `value_precede_chain_int` over `1..ub(x)`.
+
+`array_int_union` and `array_opt_int_union` are not native: NuCS has no set variables, so the standard `nosets.mzn`
+makes each set an array of booleans. They make `array2set` and a set comprehension over variables with one reified
+equality for each value in the domain of each element. The standard definition is a union of one singleton set for
+each element, and it did not compile two of the five instances of 2025/gt-sort in 900 s.
 
 A global not listed there still works: MiniZinc decomposes it into builtins NuCS supports. Linear and
 `element` constraints are standard FlatZinc builtins and are emitted natively by MiniZinc.

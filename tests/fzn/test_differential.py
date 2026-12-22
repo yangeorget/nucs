@@ -670,6 +670,35 @@ def _offset_bin_packing(rng: random.Random, xs: list[str], lo: int, hi: int, fre
     return lines + [f"constraint {constraint}{_array1d(item_base, weights)});"]
 
 
+def _set_union(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # array2set, which NuCS compiles with nosets.mzn and its own fzn_array_int_union; Gecode has set variables
+    array = rng.sample(xs, 3)
+    a, b = rng.sample(xs, 2)
+    v = rng.randint(lo, hi)
+    lines = []
+    if rng.randrange(2) == 0:
+        # optional elements, as a set comprehension with a condition on variables makes: fzn_array_opt_int_union. The
+        # condition is on a variable of its own: when the compilation fixes it, the element is the constant <>, whose
+        # domain is infinite, and Gecode and Chuffed reject the model (another constraint can narrow a variable of xs)
+        y = f"y{len(fresh) + 1}"
+        fresh.append(y)
+        lines.append(f"var 0..1: {y};")
+        set_ = f"array2set([if {y} > 0 then {array[0]} else <> endif, {array[1]}, {array[2]}])"
+    else:
+        set_ = f"array2set([{', '.join(array)}])"
+    return lines + [
+        rng.choice(
+            [
+                f"constraint card({set_}) = {a};",
+                f"constraint {v} in {set_};",
+                f"constraint not ({a} in {set_});",
+                f"constraint {set_} = array2set([{a}, {b}]);",
+                f"constraint {set_} subset array2set([{a}, {b}, {v}]);",
+            ]
+        )
+    ]
+
+
 CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]], list[str]], ...] = (
     _linear,
     _logic,
@@ -681,6 +710,7 @@ CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]
     _order,
     _scheduling,
     _regular,
+    _set_union,
     _permutation,
 )
 # the globals whose meaning, or whose library file in NuCS, depends on the index sets of their arrays

@@ -81,6 +81,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`array2set` and set comprehensions over variables compile much faster.** NuCS has no set variables, so the standard
+  `nosets.mzn` makes each set an array of booleans. The standard `fzn_array_int_union` made a singleton set for each
+  element and the union of all of them, and each step of the union was a new array of booleans over the universe. The
+  library of NuCS now has `fzn_array_int_union.mzn` and `fzn_array_opt_int_union.mzn`: a value is in the set if and only
+  if an element has this value, with one reified equality for each value in the domain of each element. On the 5
+  instances of 2025/gt-sort (MiniZinc Challenge), the compilation took 19 s, 37 s and 115 s on three of them and did not
+  end in 900 s on the two others; it now takes 0.8 s to 14 s, with 45% fewer constraints. In 60 s of `-f`, n7 is proved
+  optimal in 0.38 s instead of 26.5 s, and with the search of the model, two instances that had no solution get one.
+  Gecode, whose sets are native, proves the same optimum of n7 (79).
 - **`scripts/differential_sweep.py` reports a NuCS search that stops at its time limit as an error, and skips a
   model with more than 10,000 solutions.** Before, a search that stopped at the limit of 60 s was a failure, the outcome
   of a wrong answer, and its report had the whole solution stream: seed 1380 with `--offset-index-sets` has 171,072
