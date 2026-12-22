@@ -81,6 +81,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`scripts/differential_sweep.py` reports a NuCS search that stops at its time limit as an error, and skips a
+  model with more than 10,000 solutions.** Before, a search that stopped at the limit of 60 s was a failure, the outcome
+  of a wrong answer, and its report had the whole solution stream: seed 1380 with `--offset-index-sets` has 171,072
+  solutions, passes alone in 54 s, and failed under the load of 8 processes with a report of 1.48 million lines. Now
+  `IncompleteSearchError` gives an error with a message of one line, and the test still fails under pytest. Of 2,000
+  seeds, 15 models have more than 10,000 solutions, and 63 with `--offset-index-sets`; the 60 seeds of the suite have
+  at most 3,600.
 - **Breaking: the propagator modules no longer define the contract functions whose body is shared.** 126 functions had
   one of seven bodies: `return EVENT_MASK_MIN_MAX` (50 `get_triggers_*`), `return n` (28 `get_complexity_*`), `return 1`
   (20), `return (0, 1)` (14 `get_state_*`), and three others. `nucs.propagators.propagators` now has seven shared
