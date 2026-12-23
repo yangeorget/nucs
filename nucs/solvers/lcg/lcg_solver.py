@@ -139,27 +139,19 @@ from nucs.statistics import (
 
 logger = logging.getLogger(__name__)
 
-# Why the search loop of LcgSolver returned, in addition to the SOLVER_* statuses. LcgSolver handles these itself.
+# Why the search loop of LcgSolver, or learn_and_backjump, returned, in addition to the SOLVER_* statuses. LcgSolver
+# handles these itself.
 SOLVER_ITRAIL_FULL = 5
 SOLVER_ITRAIL_INVALID = 6  # debug mode: the implication trail does not agree with the state
 SOLVER_EXPLANATION_INVALID = 7  # debug mode: an explanation is not proven correct
-SOLVER_CLAUSES_FULL = 8  # the clause store, or the clause log, is full
-SOLVER_NO_UIP = 9  # a nogood of the decisions has no UIP, see LEARN_NO_UIP
+SOLVER_CLAUSES_FULL = 8  # the clause store, or the clause log, is full: the conflict stays pending
+SOLVER_NO_UIP = 9  # a nogood of the decisions has no UIP: a level has two decisions, which the search never does
 SOLVER_REDUCE_CLAUSES = 10  # the conflicts reached the limit of the next reduction
-
-# What learn_and_backjump returns.
-LEARN_DONE = 0
-LEARN_NO_SOLUTION = 1  # the clause is empty or false at level 0: no solution is left
-LEARN_ROOM = 2  # the store or the log is full: the conflict stays pending
-LEARN_EXPLANATION_INVALID = 3  # debug mode: an explanation is wrong
-LEARN_NO_UIP = 4  # a level has two decisions, which the search never does
-LEARN_NEIGHBORHOOD_DONE = 5  # the conflict is at the level of the assumptions and has no UIP there
+SOLVER_NO_SOLUTION = 11  # only from learn_and_backjump: the clause is empty or false at level 0
 
 # The LBD of the clause of a conflict with no UIP at the level of the assumptions: its literals are on that level and
 # below
 NEIGHBORHOOD_CLAUSE_LBD = 2
-
-NO_UIP_MESSAGE = "A nogood of the decisions has no UIP: a level of the implication trail has two decisions"
 
 # the var_decay of MiniSat (design/proposals/lcg.md 7.0, step 19)
 ACTIVITY_DECAY_DEFAULT = 0.95
@@ -457,12 +449,12 @@ class LcgSolver(TreeSearchSolver):
 
     def _backtrack(self) -> bool:
         """
-        Moves the search on from a solution: the search analyzes the nogood of the solution and jumps back
-        (design/proposals/lcg.md, 4.7).
+        Moves the search on from a solution: its nogood is a conflict, which the search loop analyzes when it starts
+        again (design/proposals/lcg.md, 4.7).
 
         With an armed objective, the nogood is the literal that its bound forbids; else it is the decisions on the path.
 
-        :return: true iff the search can continue
+        :return: true: the search loop finds whether a solution is left
         :rtype: bool
         """
         if self.bb[BB_VARIABLE] >= 0:
@@ -470,69 +462,7 @@ class LcgSolver(TreeSearchSolver):
             set_conflict(self.pending_conflict, CONFLICT_LITERAL, var_side, value, self.itrail_top[0])
         else:
             set_conflict(self.pending_conflict, CONFLICT_DECISIONS, -1, 0, self.itrail_top[0])
-        while True:
-            status = learn_and_backjump(
-                self.statistics,
-                self.lcg_statistics,
-                self.state,
-                self.utrail_log,
-                self.utrail_top,
-                self.utrail_indices,
-                self.choicepoints,
-                self.choicepoint_top,
-                self.entailed,
-                self.triggered_propagators,
-                self.problem.triggers,
-                self.problem.triggers_offsets,
-                self.problem.propagator_infos,
-                self.problem.offsets,
-                self.problem.propagator_variables,
-                self.problem.propagator_parameters,
-                self.problem.initial_domains,
-                self.explain_addrs,
-                self.bb,
-                self.itrail,
-                self.itrail_top,
-                self.itrail_last,
-                self.pending_lit,
-                self.clause_lits,
-                self.clause_start,
-                self.clause_lbd,
-                self.clause_used,
-                self.bound_head,
-                self.nodes,
-                self.bound_start,
-                self.watches,
-                self.unit_lits,
-                self.store_top,
-                self.clause_head,
-                self.domain_buffer,
-                self.explanation,
-                self.explanation_lits,
-                self.marks,
-                self.marked,
-                self.learned,
-                self.level_stamps,
-                self.variable_activity,
-                self.saved_values,
-                self.debug,
-                self.clause_log,
-                self.clause_log_info,
-                self.clause_log_top,
-                self.explanation_report,
-                self.pending_conflict,
-                int(self.assumption_level[0]),
-            )
-            if status == LEARN_ROOM:
-                self._grow_clause_store()
-            elif status == LEARN_EXPLANATION_INVALID:
-                raise AssertionError(f"The explanation of row {self.explanation_report[0]} is not true")
-            elif status == LEARN_NO_UIP:
-                raise AssertionError(NO_UIP_MESSAGE)
-            elif status == LEARN_NEIGHBORHOOD_DONE:
-                return self._restart()
-            else:
-                return status == LEARN_DONE
+        return True
 
     def _run_search_loop(self) -> tuple[int, NDArray | None]:
         """
@@ -625,7 +555,9 @@ class LcgSolver(TreeSearchSolver):
             elif status == SOLVER_REDUCE_CLAUSES:
                 self._reduce_clause_store()
             elif status == SOLVER_NO_UIP:
-                raise AssertionError(NO_UIP_MESSAGE)
+                raise AssertionError(
+                    "A nogood of the decisions has no UIP: a level of the implication trail has two decisions"
+                )
             elif status == SOLVER_ITRAIL_INVALID:
                 row = itrail_check(
                     self.state,
@@ -911,7 +843,7 @@ def run_search_loop(
     if root_failed[0]:
         return SOLVER_RUNNING, None
     while True:
-        # the store had no room for the clause of this conflict, and it has grown since
+        # the nogood of a solution, or a conflict whose clause had no room in the store, which has grown since
         if pending_conflict[CONFLICT_KIND] != CONFLICT_NONE:
             status = learn_and_backjump(
                 statistics,
@@ -965,16 +897,12 @@ def run_search_loop(
                 pending_conflict,
                 assumption_level[0],
             )
-            if status == LEARN_ROOM:
-                return SOLVER_CLAUSES_FULL, None
-            if status == LEARN_NEIGHBORHOOD_DONE:
+            if status == SOLVER_RESTART:
                 return restart_status(state, itrail, itrail_top, choicepoints, choicepoint_top, saved_values)
-            if status == LEARN_NO_SOLUTION:
+            if status == SOLVER_NO_SOLUTION:
                 return SOLVER_RUNNING, None
-            if status == LEARN_EXPLANATION_INVALID:
-                return SOLVER_EXPLANATION_INVALID, None
-            if status == LEARN_NO_UIP:
-                return SOLVER_NO_UIP, None
+            if status != SOLVER_RUNNING:
+                return status, None
         # between two conflicts, no pending conflict names a clause, so the reduction can renumber them
         if lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] >= store_top[STORE_REDUCTION_CONFLICT_NB]:
             return SOLVER_REDUCE_CLAUSES, None
@@ -1506,9 +1434,9 @@ def learn_and_backjump(
     :param assumption_level: the level of the assumptions of a neighborhood, 0 when no level holds them
     :type assumption_level: int
 
-    :return: LEARN_DONE, LEARN_NO_SOLUTION when the clause is empty, LEARN_ROOM when the store or the log has no room,
-             LEARN_NEIGHBORHOOD_DONE when the conflict ends the neighborhood (its clause, if any, is in the store), or
-             LEARN_EXPLANATION_INVALID in debug mode
+    :return: SOLVER_RUNNING when the search continues, SOLVER_NO_SOLUTION when no solution is left, SOLVER_CLAUSES_FULL
+             when the store or the log has no room, SOLVER_RESTART when the conflict ends the neighborhood (its clause,
+             if any, is in the store), SOLVER_NO_UIP, or SOLVER_EXPLANATION_INVALID in debug mode
     :rtype: int
     """
     neighborhood_done = False
@@ -1520,7 +1448,7 @@ def learn_and_backjump(
                 or clause_log_top[CLAUSE_LOG_TOP_LIT_NB] + len(learned) > len(clause_log)
             )
         ):
-            return LEARN_ROOM
+            return SOLVER_CLAUSES_FULL
         lit_nb, level, assertion_level, lbd = analyze_conflict(
             lcg_statistics,
             explain_addrs,
@@ -1548,7 +1476,7 @@ def learn_and_backjump(
             # an explanation literal was not true; level is its row
             explanation_report[0] = level
             explanation_report[1] = EXPLANATION_NOT_TRUE
-            return LEARN_EXPLANATION_INVALID
+            return SOLVER_EXPLANATION_INVALID
         if lit_nb > 0 and assertion_level < 0 and level == assumption_level > 0:
             # The level of the assumptions has more than one decision, so a conflict there can have no UIP: the
             # assumptions and the clauses refute the neighborhood. The clause is the negation of the assumptions that
@@ -1560,9 +1488,9 @@ def learn_and_backjump(
             if 0 < assumption_level == choicepoint_top[0]:
                 # no clause, but the neighborhood is refuted all the same
                 pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
-                return LEARN_NEIGHBORHOOD_DONE
+                return SOLVER_RESTART
             if pending_conflict[CONFLICT_KIND] == CONFLICT_DECISIONS:
-                return LEARN_NO_UIP  # each level has one decision, so their nogood always has a UIP
+                return SOLVER_NO_UIP  # each level has one decision, so their nogood always has a UIP
             set_conflict(pending_conflict, CONFLICT_DECISIONS, -1, 0, itrail_top[0])
             continue
         if debug:
@@ -1588,7 +1516,7 @@ def learn_and_backjump(
             lbd = KEPT_CLAUSE_LBD
         pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
         if lit_nb == 0:
-            return LEARN_NO_SOLUTION  # no solution is left
+            return SOLVER_NO_SOLUTION
         new_clause = -1
         if lit_nb == 1:
             store_unit(unit_lits, store_top, learned[0, LIT_VAR_SIDE], learned[0, LIT_VALUE])
@@ -1638,7 +1566,7 @@ def learn_and_backjump(
             utrail_top[0] = utrail_sz
             itrail_top[0] = itrail_sz
             if not holds:
-                return LEARN_NO_SOLUTION
+                return SOLVER_NO_SOLUTION
         elif not attach_clause(
             new_clause,
             clause_lits,
@@ -1707,4 +1635,4 @@ def learn_and_backjump(
                     events,
                     -1,
                 )
-        return LEARN_NEIGHBORHOOD_DONE if neighborhood_done else LEARN_DONE
+        return SOLVER_RESTART if neighborhood_done else SOLVER_RUNNING

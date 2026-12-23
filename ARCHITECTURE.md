@@ -120,7 +120,8 @@ array must grow, so one descent can take many calls.
 - **Learn and backjump** (`learn_and_backjump`, in `lcg_solver.py`). The clause goes into the store, the search jumps
   back to the assertion level, and the clause sets its literal there. No alternative is parked on a choice point: the
   learned clause gives the next branch. After a solution, the nogood of the solution is a conflict too: the bound of
-  the objective, or the decisions of the path.
+  the objective, or the decisions of the path. `LcgSolver._backtrack` only writes it as the pending conflict, and the
+  search loop analyzes it when it starts again.
 - **The clause store** (`clause_store.py`). The literals of all the clauses are in flat arrays, CSR style, and each
   clause has two watched literals. The watches of a bound are in nodes, one for each value, in the order in which the
   values become false, so a bound change visits only the watches that it makes false. The implication trail is the

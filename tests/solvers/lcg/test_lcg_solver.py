@@ -53,6 +53,7 @@ from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
 from nucs.solvers.tree_search_solver import (
     SEARCH_CONTROL_RESTART_LIMIT,
+    SOLVER_INTERRUPTED,
     SOLVER_RESTART,
     SOLVER_RUNNING,
     TreeSearchSolver,
@@ -189,6 +190,8 @@ class TestLcgSolver:
         ]
         assert solver.choicepoints[0, CHOICEPOINT_ITRAIL_MARK] == 0
         assert solver._backtrack()
+        solver.interrupt()  # the loop stops after the analysis of the nogood of the solution, before it propagates
+        assert solver._run_search_loop() == (SOLVER_INTERRUPTED, None)
         # the nogood [x0 <= 0] gives the unit clause [x0 >= 1]: the search jumps back to level 0, where the clause sets
         # it for the rest of the search
         assert solver.choicepoint_top.tolist() == [0]
