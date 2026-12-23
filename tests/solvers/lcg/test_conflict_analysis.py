@@ -316,6 +316,20 @@ class TestConflictAnalysis:
             problem.add_propagator(ALG_GIVEN, range(4), [cell for literal in explanation for cell in literal])
         assert analyze(problem, rows, len(explanations)) == expected
 
+    def test_analyze_conflict_explains_the_marked_literal_and_not_the_row(self) -> None:
+        # x0 <= x1 made [x1 >= 5] true, but the nogood needs only [x1 >= 2]. Its explanation is [x0 >= 2], so the clause
+        # is [x0 <= 1]. The explanation of the row would be [x0 >= 5], which gives the weaker clause [x0 <= 4].
+        problem = Problem([(0, 9)] * 4)
+        problem.add_propagator(ALG_LEQ_C, [0, 1], [0])
+        problem.add_propagator(ALG_GIVEN, range(4), ge(0, 1))  # the explanation of [x2 >= 1]
+        problem.add_propagator(ALG_GIVEN, range(4), [*ge(1, 2), *ge(2, 1)])  # the nogood
+        rows = [
+            decision(0, DOMAIN_MIN, 5, 1),
+            propagation(1, DOMAIN_MIN, 5, 1, 0, 1),
+            propagation(2, DOMAIN_MIN, 1, 1, 1, 2),
+        ]
+        assert analyze(problem, rows, 2) == ([le_clause(0, 1)], 1, 0, 1)
+
     @pytest.mark.parametrize(
         "rows, clauses, nogood, failed_clause, expected",
         [

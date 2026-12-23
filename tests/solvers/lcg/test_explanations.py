@@ -20,9 +20,11 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.examples.magic_sequence.magic_sequence_problem import MagicSequenceProblem
+from nucs.heuristics.heuristics import DOM_HEURISTIC_MAX_VALUE
 from nucs.numba_helper import addresses_from_functions
 from nucs.problems.problem import Problem
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX, explain_naive
+from nucs.propagators.leq_c_propagator import compute_domains_leq_c, get_triggers_leq_c
 from nucs.propagators.neq_propagator import compute_domains_neq, get_triggers_neq
 from nucs.propagators.propagators import (
     ALG_COUNT_EQ,
@@ -64,6 +66,9 @@ from nucs.solvers.lcg.implication_trail import (
     itrail_push,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
+from nucs.solvers.searches import Search
+from nucs.solvers.solver import OPTIM_PRUNE
+from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_LCG_MAX
 from tests.solvers.lcg.test_implication_trail import random_trails
 
 
@@ -247,6 +252,27 @@ class TestExplanations:
     def test_debug_mode_finds_a_wrong_explanation(self, explain_fct: Callable, message: str) -> None:
         with pytest.raises(AssertionError, match=message):
             list(LcgSolver(neq_triangle(explain_fct), debug=True).solve())
+
+    def test_a_wrong_explanation_of_the_objective_keeps_the_optimum(self) -> None:
+        # Minimize x2 with x0 <= x2, the largest values first: the solutions are x2 = 3, 2, 1 and 0. The conflict of a
+        # solution is [x2 >= best]. Its explanation is wrong, so without the debug mode the nogood of the decisions
+        # x0 and x1 replaces it, and the search goes back to level 1 only. There, x0 still gives [x2 >= best]: the bound
+        # of the objective fails after the backjump. This is the only way to that conflict: a correct explanation goes
+        # below the level that makes [x2 >= best] true.
+        alg = register_propagator(
+            get_triggers_leq_c,
+            get_complexity_constant,
+            compute_domains_leq_c,
+            explain_fct=explain_with_a_later_literal,
+        )
+        problem = Problem([(0, 3), (0, 1), (0, 3)])
+        problem.add_propagator(alg, [0, 2], [0])
+        solver = LcgSolver(problem, searches=[Search(dom_heuristic=DOM_HEURISTIC_MAX_VALUE)])
+        solution = solver.find_best(2, DOMAIN_MIN, mode=OPTIM_PRUNE)  # OPTIM_RESET goes back to the root
+        assert solution is not None and solution[2] == 0
+        assert solver.statistics[STATS_IDX_SOLUTION_NB] == 4  # no solution comes after a better one
+        # two explanations for each of x2 = 3, 2 and 1: for the solution, then for the bound that fails at level 1
+        assert solver.lcg_statistics[STATS_LCG_MAX:].sum() == 6
 
     def test_a_row_records_the_copy_that_the_call_narrowed(self) -> None:
         solver = LcgSolver(count_with_its_count_in_the_list(), debug=True)
