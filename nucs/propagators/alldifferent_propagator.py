@@ -24,7 +24,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, write_literal
+from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, opposite_side, write_literal
 
 SORT_MAX_N = 64  # above this arity, np.argsort is faster than the insertion sort
 # Above SORT_MAX_N, the shifts per variable that a warm insertion sort can do before it gives the work to np.argsort. 4
@@ -410,7 +410,7 @@ def alldifferent_bound(domains: NDArray, parameters: NDArray, negated: bool, y: 
     """
     offset = int(parameters[y]) if len(parameters) != 0 else 0
     if negated:
-        return -(int(domains[y, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN]) + offset)
+        return -(int(domains[y, opposite_side(side)]) + offset)
     return int(domains[y, side]) + offset
 
 
@@ -441,7 +441,7 @@ def write_alldifferent_literal(
     """
     offset = int(parameters[y]) if len(parameters) != 0 else 0
     if negated:
-        return write_literal(out, row, y, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, -value - offset)
+        return write_literal(out, row, y, opposite_side(side), -value - offset)
     return write_literal(out, row, y, side, value - offset)
 
 

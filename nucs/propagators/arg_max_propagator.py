@@ -20,7 +20,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import INT32_MIN, explain_naive, write_literal
+from nucs.propagators.explanations import INT32_MIN, explain_naive, opposite_side, write_literal
 from nucs.propagators.max_eq_propagator import extremum_bound, write_extremum_literal
 
 
@@ -67,7 +67,7 @@ def narrow_extremum_bound(domains: NDArray, is_max: bool, i: int, side: int, val
     :type value: int
     """
     if not is_max:
-        side = DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN
+        side = opposite_side(side)
         value = -value
     if side == DOMAIN_MIN:
         domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], value)
@@ -348,7 +348,7 @@ def explain_arg_extremum(
             return write_index_reason(domains, is_max, offset, last + 1, last, first, INT32_MIN, out, 0)
         return explain_naive(domains, parameters, var_idx, side, value, out)
     # the literal, as seen by arg_max
-    max_side = side if is_max else (DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN)
+    max_side = side if is_max else opposite_side(side)
     max_value = value if is_max else -value
     if var_idx >= 0 and max_side == DOMAIN_MAX and (var_idx < lo or var_idx > hi):
         # x_j is at most the maximum, and is below it when it comes before the index

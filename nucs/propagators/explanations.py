@@ -22,10 +22,13 @@ call narrowed. A row is [EXPLAIN_VAR_IDX, EXPLAIN_SIDE, EXPLAIN_VALUE], at most 
 The solver removes the literals that are true at the root.
 """
 
+from collections.abc import Callable
+
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_INCONSISTENCY
 
 # The columns of a row of an explanation.
 EXPLAIN_VAR_IDX = 0  # the index of the variable in the variables of the propagator
@@ -73,6 +76,20 @@ def explain_naive(domains: NDArray, parameters: NDArray, var_idx: int, side: int
         out[row | 1, EXPLAIN_SIDE] = DOMAIN_MAX
         out[row | 1, EXPLAIN_VALUE] = domains[idx, DOMAIN_MAX]
     return len(domains) << 1
+
+
+@njit(cache=True, inline="always")
+def opposite_side(side: int) -> int:
+    """
+    Returns the other side of a domain: the side of a literal when its variable is negated.
+
+    :param side: DOMAIN_MIN or DOMAIN_MAX
+    :type side: int
+
+    :return: DOMAIN_MAX or DOMAIN_MIN
+    :rtype: int
+    """
+    return DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN
 
 
 @njit(cache=True, inline="always")
@@ -125,20 +142,59 @@ def write_clamped_literal(out: NDArray, row: int, var_idx: int, side: int, value
 
 
 @njit(cache=True, inline="always")
-def write_kept_bounds(box: NDArray, out: NDArray) -> int:
+def explain_by_deletion(
+    compute_domains_fct: Callable,
+    domains: NDArray,
+    parameters: NDArray,
+    prop_state: NDArray,
+    var_idx: int,
+    side: int,
+    value: int,
+    out: NDArray,
+) -> int:
     """
-    Writes the bounds that an explanation by deletion kept: each bound of the box that is not INT32_MIN or INT32_MAX.
+    Explains a literal or a failure by deletion: each bound in turn is widened to the int32 bound, and stays widened
+    when one call of the propagator on the box still fails or sets the literal.
 
-    The deletion loop stays in each propagator module, because a shared loop would call compute_domains indirectly.
+    The call is the test, so a literal that only a chain of rules gives needs no special case. It calls the propagator
+    2n times.
 
-    :param box: the bounds that the deletion kept, INT32_MIN or INT32_MAX for those that it removed
-    :type box: NDArray
+    It must stay inline: compute_domains_fct is then a constant of the caller, so the call is direct, and the cache of
+    the caller holds it.
+
+    :param compute_domains_fct: the compute_domains function of the propagator, a global of the caller
+    :type compute_domains_fct: Callable
+    :param domains: the bounds that the call read
+    :type domains: NDArray
+    :param parameters: the parameters of the propagator
+    :type parameters: NDArray
+    :param prop_state: a scratch state block of the propagator, which the calls write
+    :type prop_state: NDArray
+    :param var_idx: the variable of the literal, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
     :param out: the explanation
     :type out: NDArray
 
     :return: the number of rows written in out
     :rtype: int
     """
+    box = domains.copy()
+    work = np.empty_like(box)
+    for idx in range(len(box)):
+        for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
+            bound = box[idx, bound_side]
+            box[idx, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
+            work[:] = box
+            if compute_domains_fct(work, parameters, prop_state) == PROP_INCONSISTENCY:
+                continue
+            if var_idx < 0 or (
+                work[var_idx, DOMAIN_MIN] < value if side == DOMAIN_MIN else work[var_idx, DOMAIN_MAX] > value
+            ):
+                box[idx, bound_side] = bound
     row = 0
     for idx in range(len(box)):
         if box[idx, DOMAIN_MIN] != INT32_MIN:

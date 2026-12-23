@@ -23,7 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import INT32_MAX, INT32_MIN, explain_naive, write_kept_bounds, write_literal
+from nucs.propagators.explanations import explain_by_deletion, explain_naive, opposite_side, write_literal
 
 # The earliest completion of an empty set: a sum with durations stays below any real time and does not overflow.
 NEG = -(1 << 60)
@@ -616,41 +616,6 @@ def compute_domains_disjunctive(domains: NDArray, parameters: NDArray, prop_stat
 
 
 @njit(cache=True, inline="always")
-def disjunctive_forces(
-    box: NDArray, work: NDArray, parameters: NDArray, state: NDArray, var_idx: int, side: int, value: int
-) -> bool:
-    """
-    Tells whether one call of the propagator on a box fails, or sets a literal.
-
-    :param box: the bounds of the start times
-    :type box: NDArray
-    :param work: a scratch array of the shape of box, which the call writes
-    :type work: NDArray
-    :param parameters: the durations
-    :type parameters: NDArray
-    :param state: a state block of the propagator, which keeps its sort permutations
-    :type state: NDArray
-    :param var_idx: the variable of the literal, -1 for a failure
-    :type var_idx: int
-    :param side: DOMAIN_MIN for [s >= value], DOMAIN_MAX for [s <= value]
-    :type side: int
-    :param value: the value of the literal
-    :type value: int
-
-    :return: True when the call fails, or sets the literal
-    :rtype: bool
-    """
-    work[:] = box
-    if compute_domains_disjunctive(work, parameters, state) == PROP_INCONSISTENCY:
-        return True
-    if var_idx < 0:
-        return False
-    if side == DOMAIN_MIN:
-        return work[var_idx, DOMAIN_MIN] >= value
-    return work[var_idx, DOMAIN_MAX] <= value
-
-
-@njit(cache=True, inline="always")
 def write_task_literal(out: NDArray, row: int, k: int, side: int, value: int, mirrored: bool, p_k: int) -> int:
     """
     Writes [s_k >= value] or [s_k <= value] of the oriented box as a literal of the start times: in the mirrored box,
@@ -675,7 +640,7 @@ def write_task_literal(out: NDArray, row: int, k: int, side: int, value: int, mi
     :rtype: int
     """
     if mirrored:
-        return write_literal(out, row, k, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, -value - p_k)
+        return write_literal(out, row, k, opposite_side(side), -value - p_k)
     return write_literal(out, row, k, side, value)
 
 
@@ -923,44 +888,6 @@ def write_rule(
     return row
 
 
-@njit(cache=True, inline="always")
-def explain_disjunctive_by_deletion(
-    domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
-) -> int:
-    """
-    Explains a literal or a failure by deletion, as explain_mul_eq does: each bound in turn is widened to the int32
-    bound, and stays widened when one call of the propagator still fails or sets the literal. The call is the test, so
-    the chain of the rules needs no special case.
-
-    :param domains: the bounds that the call read
-    :type domains: NDArray
-    :param parameters: the durations
-    :type parameters: NDArray
-    :param var_idx: the variable of the literal, -1 for a failure
-    :type var_idx: int
-    :param side: DOMAIN_MIN for [s >= value], DOMAIN_MAX for [s <= value]
-    :type side: int
-    :param value: the value of the literal
-    :type value: int
-    :param out: the explanation
-    :type out: NDArray
-
-    :return: the number of rows written in out
-    :rtype: int
-    """
-    n = len(domains)
-    box = domains.copy()
-    work = np.empty_like(box)
-    state = np.zeros(1 + 2 * PERM_NB * n, dtype=np.int32)
-    for i in range(n):
-        for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
-            bound = box[i, bound_side]
-            box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
-            if not disjunctive_forces(box, work, parameters, state, var_idx, side, value):
-                box[i, bound_side] = bound
-    return write_kept_bounds(box, out)
-
-
 @njit(cache=True)
 def explain_disjunctive(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
@@ -974,8 +901,8 @@ def explain_disjunctive(
       [s_i <= v] on the mirrored box, where the start of k is -s_k - p_k.
 
     A literal or failure that only the chain of the rules in one call gives is explained by deletion
-    (explain_disjunctive_by_deletion, 2n propagator calls). The rules cost O(n^3): above EXPLAIN_TASK_CAP tasks, the
-    explanation is the naive one. The oriented bounds are allocated: an explain function has no state.
+    (explain_by_deletion, 2n propagator calls). The rules cost O(n^3): above EXPLAIN_TASK_CAP tasks, the explanation
+    is the naive one. The oriented bounds are allocated: an explain function has no state.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -1041,5 +968,6 @@ def explain_disjunctive(
             rule = RULE_NOT_FIRST
             b = found_b
     if rule == RULE_NONE:
-        return explain_disjunctive_by_deletion(domains, parameters, var_idx, side, value, out)
+        state = np.zeros(1 + 2 * PERM_NB * n, dtype=np.int32)
+        return explain_by_deletion(compute_domains_disjunctive, domains, parameters, state, var_idx, side, value, out)
     return write_rule(est, lst, p, rule, var_idx, v, a, b, a2, mirrored, out)
