@@ -375,15 +375,12 @@ class FznModel:
         :rtype: int
         """
         term = self._deref(term)
-        if isinstance(term, bool):
-            return self._const_var(int(term))
-        if isinstance(term, int):
-            return self._const_var(term)
+        if isinstance(term, Id) and term.name in self.vars:
+            return self.vars[term.name]
+        value = self.constant_of(term)
+        if value is not None:
+            return self._const_var(value)
         if isinstance(term, Id):
-            if term.name in self.vars:
-                return self.vars[term.name]
-            if term.name in self.consts and isinstance(self.consts[term.name], int):
-                return self._const_var(int(self.consts[term.name]))  # type: ignore[arg-type]
             raise FznParseError(f"'{term.name}' is not a scalar variable")
         raise FznParseError(f"cannot use {term!r} as a variable")
 
@@ -401,9 +398,24 @@ class FznModel:
             self.const_var_cache[value] = self.problem.add_variable((value, value))
         return self.const_var_cache[value]
 
+    def constant_of(self, term: Term) -> int | None:
+        """
+        Returns the value of a term that is a scalar constant: an integer, a boolean (0 or 1), the name of a parameter,
+        or an array access to one of these.
+
+        :param term: the term to resolve
+        :type term: Term
+
+        :return: the value, or None when the term is not a scalar constant
+        :rtype: Optional[int]
+        """
+        term = self._deref(term)
+        value = self.consts.get(term.name) if isinstance(term, Id) else term
+        return int(value) if isinstance(value, int) else None  # a bool is an int
+
     def const_of(self, term: Term) -> int:
         """
-        Resolves a term to a scalar integer constant.
+        Resolves a term that must be a scalar constant, see constant_of.
 
         :param term: the term to resolve
         :type term: Term
@@ -411,14 +423,10 @@ class FznModel:
         :return: the constant value
         :rtype: int
         """
-        term = self._deref(term)
-        if isinstance(term, bool):
-            return int(term)
-        if isinstance(term, int):
-            return term
-        if isinstance(term, Id) and term.name in self.consts and isinstance(self.consts[term.name], int):
-            return int(self.consts[term.name])  # type: ignore[arg-type]
-        raise FznUnsupportedError(f"expected an integer constant, got {term!r}")
+        value = self.constant_of(term)
+        if value is None:
+            raise FznUnsupportedError(f"expected an integer constant, got {self._deref(term)!r}")
+        return value
 
     def var_list_of(self, term: Term) -> list[int]:
         """
@@ -494,16 +502,12 @@ class FznModel:
         :rtype: tuple[int, int]
         """
         term = self._deref(term)
-        if isinstance(term, bool):
-            return -1, int(term)
-        if isinstance(term, int):
-            return -1, term
-        if isinstance(term, Id):
-            if term.name in self.vars:
-                return self.vars[term.name], 0
-            if term.name in self.consts and isinstance(self.consts[term.name], int):
-                return -1, int(self.consts[term.name])  # type: ignore[arg-type]
-        raise FznParseError(f"cannot resolve value of {term!r}")
+        if isinstance(term, Id) and term.name in self.vars:
+            return self.vars[term.name], 0
+        value = self.constant_of(term)
+        if value is None:
+            raise FznParseError(f"cannot resolve value of {term!r}")
+        return -1, value
 
     def _deref(self, term: Term) -> Term:
         """

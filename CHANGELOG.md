@@ -81,6 +81,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`fzn-nucs` uses the propagators for a constant in more cases.** `int_eq_reif(5, x, r)` and `bool_eq_reif(true, b, r)`,
+  with the constant first, posted the propagator for two variables, and added a variable for the constant. They now
+  post `ALG_EQ_C_REIF`, as `int_eq_reif(x, 5, r)` does. An element of an array of constants (`int_times(x, p[1], y)`) is
+  now also a constant for the reified equalities, `int_times`, `int_div`, `int_mod`, the `count` builtins and
+  `array_var_int_element`. The solutions are the same.
 - **`array2set` and set comprehensions over variables compile much faster.** NuCS has no set variables, so the standard
   `nosets.mzn` makes each set an array of booleans. The standard `fzn_array_int_union` made a singleton set for each
   element and the union of all of them, and each step of the union was a new array of booleans over the universe. The
