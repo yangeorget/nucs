@@ -647,6 +647,15 @@ Do not introduce a construct that only Numba can run without a non-JIT fallback.
 This section records the ideas that were measured and rejected, with the numbers. Each of them looks good on paper;
 the notes say why it does not pay in NuCS, so that nobody tries it a second time without a new reason.
 
+### Posting `neq` and `leq_c` for a linear constraint on a difference
+
+*(measured 2026-12-23, #344)* MiniZinc writes `x != y` as `int_lin_ne([1, -1], [x, y], 0)` and `x + d <= y` as
+`int_lin_le([1, -1], [x, y], -d)`, so the adapter posts `linear_neq_c` and `linear_leq_c`, not `neq` and `leq_c`.
+`neq` and `leq_c` do less work for each call, but the body of such a small propagator is only about 10% of the cost of
+the call. With `BacktrackSolver`, four models of `datasets/fzn` took 0.979 to 0.992 of the solve time, and two models
+made almost only of differences took 0.981 and 0.977, for the same choices: under the threshold of 5%. With
+`LcgSolver`, with an exact explanation for `neq`, the four models took 0.990 to 1.002.
+
 ### Two ways of making the walk of the learned clauses cheaper that were slower
 
 *(measured 2026-12-11, design/proposals/lcg.md, step 23)* In `LcgSolver`, the walk of the learned clauses is about one

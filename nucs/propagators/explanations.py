@@ -101,6 +101,30 @@ def write_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -
 
 
 @njit(cache=True, inline="always")
+def write_clamped_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -> int:
+    """
+    Writes a literal whose value is a sum, and can pass an int32 limit. Such a literal is always true, and so is the
+    literal of the limit.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the row to write
+    :type row: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: the row after the written one
+    :rtype: int
+    """
+    value = max(value, INT32_MIN) if side == DOMAIN_MIN else min(value, INT32_MAX)
+    return write_literal(out, row, var_idx, side, value)
+
+
+@njit(cache=True, inline="always")
 def write_kept_bounds(box: NDArray, out: NDArray) -> int:
     """
     Writes the bounds that an explanation by deletion kept: each bound of the box that is not INT32_MIN or INT32_MAX.

@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from nucs.constants import PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.propagators.add_c_eq_propagator import compute_domains_add_c_eq
 from nucs.propagators.eq_c_imp_propagator import compute_domains_eq_c_imp
 from nucs.propagators.eq_c_reif_propagator import compute_domains_eq_c_reif
 from nucs.propagators.eq_imp_propagator import compute_domains_eq_imp
@@ -43,6 +44,7 @@ LINKS: dict[str, Callable[[int, bool], bool]] = {
 EQ: Callable[[int, int, int], bool] = lambda x, y, c: x == y
 NEQ: Callable[[int, int, int], bool] = lambda x, y, c: x != y
 LEQ_C: Callable[[int, int, int], bool] = lambda x, y, c: x <= y + c
+ADD_C_EQ: Callable[[int, int, int], bool] = lambda x, y, c: x + c == y
 
 # (compute_domains, link, comparison, what the parameter is: nothing, the operand y, or c)
 COMPARISONS: list[tuple[Callable, str, Callable[[int, int, int], bool], str]] = [
@@ -59,6 +61,7 @@ COMPARISONS: list[tuple[Callable, str, Callable[[int, int, int], bool], str]] = 
     (compute_domains_leq_c, "plain", LEQ_C, "c"),
     (compute_domains_leq_c_reif, "reif", LEQ_C, "c"),
     (compute_domains_leq_c_imp, "imp", LEQ_C, "c"),
+    (compute_domains_add_c_eq, "plain", ADD_C_EQ, "c"),
 ]
 COMPARISON_IDS = [comparison[0].__name__.removeprefix("compute_domains_") for comparison in COMPARISONS]
 

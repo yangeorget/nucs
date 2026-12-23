@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_reified
-from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_literal
+from nucs.propagators.explanations import write_clamped_literal, write_literal
 
 
 @njit(cache=True)
@@ -42,30 +42,6 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
     if b[DOMAIN_MAX] == 0:
         return filter_leq_c(y, x, -1 - c)  # x > y + c; not -c - 1: Numba keeps -c in int32, and it can overflow
     return fix_reified(b, decide_leq_c(x, y, c))
-
-
-@njit(cache=True, inline="always")
-def write_operand_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -> int:
-    """
-    Writes a literal on x or y whose value is a sum, and can pass an int32 limit. Such a literal is always true, and so
-    is the literal of the limit.
-
-    :param out: the explanation
-    :type out: NDArray
-    :param row: the row to write
-    :type row: int
-    :param var_idx: the index of the variable in the variables of the propagator
-    :type var_idx: int
-    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
-    :type side: int
-    :param value: the value of the literal
-    :type value: int
-
-    :return: the row after the written one
-    :rtype: int
-    """
-    value = max(value, INT32_MIN) if side == DOMAIN_MIN else min(value, INT32_MAX)
-    return write_literal(out, row, var_idx, side, value)
 
 
 @njit(cache=True)
@@ -97,21 +73,21 @@ def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side
     if var_idx == 1:
         if side == DOMAIN_MAX:
             row = write_literal(out, 0, 0, DOMAIN_MIN, 1)
-            return write_operand_literal(out, row, 2, DOMAIN_MAX, value - c)
+            return write_clamped_literal(out, row, 2, DOMAIN_MAX, value - c)
         row = write_literal(out, 0, 0, DOMAIN_MAX, 0)
-        return write_operand_literal(out, row, 2, DOMAIN_MIN, value - c - 1)
+        return write_clamped_literal(out, row, 2, DOMAIN_MIN, value - c - 1)
     if var_idx == 2:
         if side == DOMAIN_MIN:
             row = write_literal(out, 0, 0, DOMAIN_MIN, 1)
-            return write_operand_literal(out, row, 1, DOMAIN_MIN, value + c)
+            return write_clamped_literal(out, row, 1, DOMAIN_MIN, value + c)
         row = write_literal(out, 0, 0, DOMAIN_MAX, 0)
-        return write_operand_literal(out, row, 1, DOMAIN_MAX, value + c + 1)
+        return write_clamped_literal(out, row, 1, DOMAIN_MAX, value + c + 1)
     if (var_idx < 0 and domains[0, DOMAIN_MIN] == 1) or (var_idx == 0 and side == DOMAIN_MAX):
         # x <= y + c is false
         row = write_literal(out, 0, 0, DOMAIN_MIN, 1) if var_idx < 0 else 0
         row = write_literal(out, row, 1, DOMAIN_MIN, domains[1, DOMAIN_MIN])
-        return write_operand_literal(out, row, 2, DOMAIN_MAX, int(domains[1, DOMAIN_MIN]) - c - 1)
+        return write_clamped_literal(out, row, 2, DOMAIN_MAX, int(domains[1, DOMAIN_MIN]) - c - 1)
     # x <= y + c is true
     row = write_literal(out, 0, 0, DOMAIN_MAX, 0) if var_idx < 0 else 0
     row = write_literal(out, row, 1, DOMAIN_MAX, domains[1, DOMAIN_MAX])
-    return write_operand_literal(out, row, 2, DOMAIN_MIN, int(domains[1, DOMAIN_MAX]) - c)
+    return write_clamped_literal(out, row, 2, DOMAIN_MIN, int(domains[1, DOMAIN_MAX]) - c)
