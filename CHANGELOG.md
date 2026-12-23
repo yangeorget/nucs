@@ -114,6 +114,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **A FlatZinc text that stops after `var` gave a `TypeError`.** The error was `cannot unpack non-iterable NoneType
+  object`. It is now a `FznParseError` with the message `unexpected end of input`, as at the other places where the text
+  can stop. A test now cuts a text after each token.
 - **`lex_less` and `lex_lesseq` on two arrays of different lengths gave wrong solutions.** With
   `array[1..3] of var 0..1: a; array[1..2] of var 0..1: b; constraint lex_less(a, b);`, `fzn-nucs` found 26
   solutions, and Gecode 12. The builtins joined the two arrays, and the `lexleq` propagator cut the joined vector in
