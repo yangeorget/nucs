@@ -454,11 +454,11 @@ There are four ways to answer, and the shape of the propagator picks one:
   loops, but it can narrow only `i` and `v`, and it already keeps a snapshot of `v` for its own purposes, so the
   report costs two extra loads. Its one write to `l` is tested where it happens.
 - **Clear on entry, set at each write**, for `lexleq` and `inverse`. The filtering of `lexleq` is spread over four
-  mutually recursive functions; that of `inverse` over two helpers called four times, each returning a bare "still
+  functions that call each other; that of `inverse` over two helpers called four times, each returning a bare "still
   consistent" bool. In both cases a flag would have to be threaded back through every return. Clearing the cell at
   the entry point (which overrides the `1` the engine set) and setting it at each write gives the same answer, leaves
-  the helper signatures alone, and survives any control flow. For `lexleq` the eight writes were all a `min` or a
-  `max` onto a bound, so two inline helpers (`tighten_max`/`tighten_min`) narrow and report in one place.
+  the helper signatures alone, and survives any control flow. For `lexleq` each write enforces `x_i <= y_i` or
+  `x_i < y_i`, so one inline helper (`enforce_leq`) narrows and reports in one place.
 
 **A cache keyed on the exact domains cannot hit, and the trigger mechanism is why.** `regular` was given one: it
 recorded the domains at the end of a call that changed nothing, and compared the domains against them at the start of

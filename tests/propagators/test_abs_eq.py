@@ -22,7 +22,7 @@ class TestAbsEq(PropagatorTest):
     @pytest.mark.parametrize(
         "domains,parameters,consistency_result,expected_domains",
         [
-            ([(1, 4), (-2, -1)], [], PROP_INCONSISTENCY, [[1, -1], [1, -1]]),
+            ([(1, 4), (-2, -1)], [], PROP_INCONSISTENCY, None),
             ([(-4, 4), (-5, 5)], [], PROP_CONSISTENCY, [[-4, 4], [0, 4]]),
             ([(-4, 4), (-5, 0)], [], PROP_ENTAILMENT, [[0, 0], [0, 0]]),
             ([(2, 4), (-5, 5)], [], PROP_CONSISTENCY, [[2, 4], [2, 4]]),

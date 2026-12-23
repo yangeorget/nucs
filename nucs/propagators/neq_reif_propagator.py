@@ -13,13 +13,8 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.propagators.comparisons import decide_eq, filter_eq, filter_neq, fix_reified, negate
 from nucs.propagators.eq_reif_propagator import explain_reified_eq
 
 
@@ -41,44 +36,11 @@ def compute_domains_neq_reif(domains: NDArray, parameters: NDArray, prop_state: 
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    # b is 1: x != y
     if b[DOMAIN_MIN] == 1:
-        if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
-            return PROP_ENTAILMENT
-        # x is fixed: remove its value from y
-        if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
-            if y[DOMAIN_MIN] == x[DOMAIN_MIN]:
-                if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: a step past an int32 limit overflows
-                    return PROP_INCONSISTENCY
-                y[DOMAIN_MIN] += 1
-            elif y[DOMAIN_MAX] == x[DOMAIN_MAX]:
-                y[DOMAIN_MAX] -= 1
-        # y is fixed: remove its value from x (when a bound of x is y, x is not fixed, so the step cannot empty x)
-        if y[DOMAIN_MIN] == y[DOMAIN_MAX]:
-            if x[DOMAIN_MIN] == y[DOMAIN_MIN]:
-                x[DOMAIN_MIN] += 1
-            elif x[DOMAIN_MAX] == y[DOMAIN_MAX]:
-                x[DOMAIN_MAX] -= 1
-        return PROP_CONSISTENCY
-    # b is 0: x = y
+        return filter_neq(x, y)
     if b[DOMAIN_MAX] == 0:
-        new_min = max(x[DOMAIN_MIN], y[DOMAIN_MIN])
-        new_max = min(x[DOMAIN_MAX], y[DOMAIN_MAX])
-        if new_min > new_max:
-            return PROP_INCONSISTENCY
-        x[DOMAIN_MIN] = y[DOMAIN_MIN] = new_min
-        x[DOMAIN_MAX] = y[DOMAIN_MAX] = new_max
-        if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
-            return PROP_ENTAILMENT
-        return PROP_CONSISTENCY
-    # x and y do not overlap: b = 1
-    if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
-        b[:] = 1
-        return PROP_ENTAILMENT
-    if x[DOMAIN_MIN] == x[DOMAIN_MAX] and y[DOMAIN_MIN] == y[DOMAIN_MAX]:
-        b[:] = 1 if x[DOMAIN_MIN] != y[DOMAIN_MIN] else 0
-        return PROP_ENTAILMENT
-    return PROP_CONSISTENCY
+        return filter_eq(x, y)
+    return fix_reified(b, negate(decide_eq(x, y)))
 
 
 @njit(cache=True)

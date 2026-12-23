@@ -81,6 +81,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`eq_reif`, `neq_reif` and `leq_c` report the entailment earlier.** They report it in the call that makes the
+  constraint always true, as the other comparison propagators do. Before, they made one more call when a variable
+  changed. The domains and the search are the same, with fewer propagator calls.
+- **`lexleq` is 7% faster on a model that it dominates.** Its four functions are now inlined. On a 6 x 9 matrix with
+  ordered rows and columns, the solve time goes from 1,809 ms to 1,686 ms (median of 5 runs), with the same tree.
 - **`fzn-nucs` uses the propagators for a constant in more cases.** `int_eq_reif(5, x, r)` and `bool_eq_reif(true, b, r)`,
   with the constant first, posted the propagator for two variables, and added a variable for the constant. They now
   post `ALG_EQ_C_REIF`, as `int_eq_reif(x, 5, r)` does. An element of an array of constants (`int_times(x, p[1], y)`) is
@@ -119,6 +124,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **The comparison propagators gave wrong results when a bound passed an int32 limit.** With `b = 0` and
+  `x = c = 2147483647`, `eq_c_reif` returned a consistent status and the domain `[-2147483648, 2147483646]`; without the
+  JIT it raised an `OverflowError`. `leq_c`, `leq_c_reif` and `leq_c_imp` stored `y + c` or `x - c` before they tested
+  it, so a sum outside int32 became a bound at the other limit, and the explanation of `leq_c_reif` for `LcgSolver` could
+  give a false literal. They now find the inconsistency first, and the results are the same with and without the JIT. A
+  FlatZinc model rarely gets there: its unbounded integers are in +-2^27. Found when the filters of the 13 comparison
+  propagators were put in one module, `nucs/propagators/comparisons.py`. A test now checks each of these propagators at
+  the two limits.
 - **A FlatZinc text that stops after `var` gave a `TypeError`.** The error was `cannot unpack non-iterable NoneType
   object`. It is now a `FznParseError` with the message `unexpected end of input`, as at the other places where the text
   can stop. A test now cuts a text after each token.
