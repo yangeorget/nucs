@@ -22,6 +22,28 @@ from nucs.constants import (
 )
 
 
+@njit(cache=True, inline="always")
+def allowed_window(x: NDArray, values: NDArray) -> tuple[int, int]:
+    """
+    Returns the window of the allowed values that are in the range of a variable.
+
+    :param x: the domain of the variable
+    :type x: NDArray
+    :param values: the allowed values, in ascending order
+    :type values: NDArray
+
+    :return: the first and the last index of the window; the window is empty when the first is after the last
+    :rtype: tuple[int, int]
+    """
+    lo = 0
+    while lo < len(values) and values[lo] < x[DOMAIN_MIN]:
+        lo += 1
+    hi = len(values) - 1
+    while hi >= 0 and values[hi] > x[DOMAIN_MAX]:
+        hi -= 1
+    return lo, hi
+
+
 @njit(cache=True)
 def compute_domains_member(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
@@ -38,15 +60,9 @@ def compute_domains_member(domains: NDArray, parameters: NDArray, prop_state: ND
     :rtype: int
     """
     x = domains[0]
-    n = len(parameters)
     # Bound consistency: raise the min to the smallest allowed value in range, lower the max to the largest. The holes
     # stay.
-    lo = 0
-    while lo < n and parameters[lo] < x[DOMAIN_MIN]:
-        lo += 1
-    hi = n - 1
-    while hi >= 0 and parameters[hi] > x[DOMAIN_MAX]:
-        hi -= 1
+    lo, hi = allowed_window(x, parameters)
     if lo > hi:
         return PROP_INCONSISTENCY
     new_min = parameters[lo]

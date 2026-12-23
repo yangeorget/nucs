@@ -13,14 +13,8 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    EVENT_MASK_GROUND,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
+from nucs.constants import EVENT_MASK_GROUND
+from nucs.propagators.comparisons import filter_neq
 
 
 @njit(cache=True)
@@ -56,28 +50,4 @@ def compute_domains_neq(domains: NDArray, parameters: NDArray, prop_state: NDArr
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
     :rtype: int
     """
-    x = domains[0]
-    y = domains[1]
-    # disjoint domains: the constraint always holds
-    if x[DOMAIN_MAX] < y[DOMAIN_MIN] or y[DOMAIN_MAX] < x[DOMAIN_MIN]:
-        return PROP_ENTAILMENT
-    # only a bound variable filters: its value goes from the other domain only when it is on a bound
-    if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
-        if y[DOMAIN_MIN] == x[DOMAIN_MIN]:
-            if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # x = y: a step past an int32 limit overflows
-                return PROP_INCONSISTENCY
-            y[DOMAIN_MIN] += 1
-        elif y[DOMAIN_MAX] == x[DOMAIN_MIN]:
-            y[DOMAIN_MAX] -= 1
-        else:
-            return PROP_CONSISTENCY
-        return PROP_ENTAILMENT
-    if y[DOMAIN_MIN] == y[DOMAIN_MAX]:  # when a bound of x is y, x is not fixed: the step cannot empty x
-        if x[DOMAIN_MIN] == y[DOMAIN_MIN]:
-            x[DOMAIN_MIN] += 1
-        elif x[DOMAIN_MAX] == y[DOMAIN_MIN]:
-            x[DOMAIN_MAX] -= 1
-        else:
-            return PROP_CONSISTENCY
-        return PROP_ENTAILMENT
-    return PROP_CONSISTENCY
+    return filter_neq(domains[0], domains[1])

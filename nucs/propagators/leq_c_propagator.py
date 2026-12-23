@@ -13,15 +13,8 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    EVENT_MASK_MAX,
-    EVENT_MASK_MIN,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
+from nucs.constants import EVENT_MASK_MAX, EVENT_MASK_MIN
+from nucs.propagators.comparisons import filter_leq_c
 
 
 @njit(cache=True)
@@ -57,15 +50,4 @@ def compute_domains_leq_c(domains: NDArray, parameters: NDArray, prop_state: NDA
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
     :rtype: int
     """
-    x = domains[0]
-    y = domains[1]
-    c = int(parameters[0])
-    if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
-        return PROP_ENTAILMENT
-    x[DOMAIN_MAX] = min(x[DOMAIN_MAX], y[DOMAIN_MAX] + c)
-    if x[DOMAIN_MIN] > x[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY
-    y[DOMAIN_MIN] = max(y[DOMAIN_MIN], x[DOMAIN_MIN] - c)
-    if y[DOMAIN_MIN] > y[DOMAIN_MAX]:
-        return PROP_INCONSISTENCY
-    return PROP_CONSISTENCY
+    return filter_leq_c(domains[0], domains[1], int(parameters[0]))

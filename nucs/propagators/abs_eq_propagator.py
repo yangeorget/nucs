@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.comparisons import filter_eq
 
 
 @njit(cache=True)
@@ -61,22 +62,11 @@ def compute_domains_abs_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     """
     y = domains[0]
     x = domains[1]
-    # Three cases on the sign of y. When y is positive (or negative), abs is monotone: after the writes below, x and y
-    # have the same bounds, so the tests on x are sufficient, and the propagator is entailed when x is bound.
+    # Three cases on the sign of y. When y is positive, x = y. When y is negative, x = -y: after the writes below, x and
+    # -y have the same bounds, so the tests on x are sufficient, and the propagator is entailed when x is bound.
     if y[DOMAIN_MIN] > 0:
-        if y[DOMAIN_MIN] > x[DOMAIN_MIN]:
-            x[DOMAIN_MIN] = y[DOMAIN_MIN]
-        elif x[DOMAIN_MIN] > y[DOMAIN_MIN]:
-            y[DOMAIN_MIN] = x[DOMAIN_MIN]
-        if y[DOMAIN_MAX] < x[DOMAIN_MAX]:
-            x[DOMAIN_MAX] = y[DOMAIN_MAX]
-        elif x[DOMAIN_MAX] < y[DOMAIN_MAX]:
-            y[DOMAIN_MAX] = x[DOMAIN_MAX]
-        if x[DOMAIN_MIN] > x[DOMAIN_MAX]:
-            return PROP_INCONSISTENCY
-        if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
-            return PROP_ENTAILMENT
-    elif y[DOMAIN_MAX] < 0:
+        return filter_eq(x, y)
+    if y[DOMAIN_MAX] < 0:
         if -y[DOMAIN_MAX] > x[DOMAIN_MIN]:
             x[DOMAIN_MIN] = -y[DOMAIN_MAX]
         elif -x[DOMAIN_MIN] < y[DOMAIN_MAX]:

@@ -13,14 +13,9 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
-from nucs.propagators.explanations import write_literal
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_reified
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_literal
 
 
 @njit(cache=True)
@@ -41,33 +36,36 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    c = parameters[0]
-    # b is 1: x <= y + c
+    c = int(parameters[0])
     if b[DOMAIN_MIN] == 1:
-        x[DOMAIN_MAX] = min(x[DOMAIN_MAX], y[DOMAIN_MAX] + c)
-        y[DOMAIN_MIN] = max(y[DOMAIN_MIN], x[DOMAIN_MIN] - c)
-        if x[DOMAIN_MIN] > x[DOMAIN_MAX] or y[DOMAIN_MIN] > y[DOMAIN_MAX]:
-            return PROP_INCONSISTENCY
-        if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
-            return PROP_ENTAILMENT
-        return PROP_CONSISTENCY
-    # b is 0: x >= y + c + 1
+        return filter_leq_c(x, y, c)
     if b[DOMAIN_MAX] == 0:
-        x[DOMAIN_MIN] = max(x[DOMAIN_MIN], y[DOMAIN_MIN] + c + 1)
-        y[DOMAIN_MAX] = min(y[DOMAIN_MAX], x[DOMAIN_MAX] - c - 1)
-        if x[DOMAIN_MIN] > x[DOMAIN_MAX] or y[DOMAIN_MIN] > y[DOMAIN_MAX]:
-            return PROP_INCONSISTENCY
-        if x[DOMAIN_MIN] >= y[DOMAIN_MAX] + c + 1:
-            return PROP_ENTAILMENT
-        return PROP_CONSISTENCY
-    # b is free: fix it when the bounds decide the relation
-    if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
-        b[:] = 1
-        return PROP_ENTAILMENT
-    if x[DOMAIN_MIN] > y[DOMAIN_MAX] + c:
-        b[:] = 0
-        return PROP_ENTAILMENT
-    return PROP_CONSISTENCY
+        return filter_leq_c(y, x, -1 - c)  # x > y + c; not -c - 1: Numba keeps -c in int32, and it can overflow
+    return fix_reified(b, decide_leq_c(x, y, c))
+
+
+@njit(cache=True, inline="always")
+def write_operand_literal(out: NDArray, row: int, var_idx: int, side: int, value: int) -> int:
+    """
+    Writes a literal on x or y whose value is a sum, and can pass an int32 limit. Such a literal is always true, and so
+    is the literal of the limit.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param row: the row to write
+    :type row: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [v >= value], DOMAIN_MAX for [v <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+
+    :return: the row after the written one
+    :rtype: int
+    """
+    value = max(value, INT32_MIN) if side == DOMAIN_MIN else min(value, INT32_MAX)
+    return write_literal(out, row, var_idx, side, value)
 
 
 @njit(cache=True)
@@ -98,21 +96,21 @@ def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side
     if var_idx == 1:
         if side == DOMAIN_MAX:
             row = write_literal(out, 0, 0, DOMAIN_MIN, 1)
-            return write_literal(out, row, 2, DOMAIN_MAX, value - c)
+            return write_operand_literal(out, row, 2, DOMAIN_MAX, value - c)
         row = write_literal(out, 0, 0, DOMAIN_MAX, 0)
-        return write_literal(out, row, 2, DOMAIN_MIN, value - c - 1)
+        return write_operand_literal(out, row, 2, DOMAIN_MIN, value - c - 1)
     if var_idx == 2:
         if side == DOMAIN_MIN:
             row = write_literal(out, 0, 0, DOMAIN_MIN, 1)
-            return write_literal(out, row, 1, DOMAIN_MIN, value + c)
+            return write_operand_literal(out, row, 1, DOMAIN_MIN, value + c)
         row = write_literal(out, 0, 0, DOMAIN_MAX, 0)
-        return write_literal(out, row, 1, DOMAIN_MAX, value + c + 1)
+        return write_operand_literal(out, row, 1, DOMAIN_MAX, value + c + 1)
     if (var_idx < 0 and domains[0, DOMAIN_MIN] == 1) or (var_idx == 0 and side == DOMAIN_MAX):
         # x <= y + c is false
         row = write_literal(out, 0, 0, DOMAIN_MIN, 1) if var_idx < 0 else 0
         row = write_literal(out, row, 1, DOMAIN_MIN, domains[1, DOMAIN_MIN])
-        return write_literal(out, row, 2, DOMAIN_MAX, domains[1, DOMAIN_MIN] - c - 1)
+        return write_operand_literal(out, row, 2, DOMAIN_MAX, int(domains[1, DOMAIN_MIN]) - c - 1)
     # x <= y + c is true
     row = write_literal(out, 0, 0, DOMAIN_MAX, 0) if var_idx < 0 else 0
     row = write_literal(out, row, 1, DOMAIN_MAX, domains[1, DOMAIN_MAX])
-    return write_literal(out, row, 2, DOMAIN_MIN, domains[1, DOMAIN_MAX] - c)
+    return write_operand_literal(out, row, 2, DOMAIN_MIN, int(domains[1, DOMAIN_MAX]) - c)

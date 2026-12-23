@@ -13,15 +13,8 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    EVENT_MASK_MAX,
-    EVENT_MASK_MIN,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MIN, PROP_ENTAILMENT
+from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_implying
 
 
 @njit(cache=True)
@@ -66,21 +59,9 @@ def compute_domains_leq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     b = domains[0]
     x = domains[1]
     y = domains[2]
-    c = parameters[0]
-    if b[DOMAIN_MAX] == 0:  # b is false: the implication is true
+    c = int(parameters[0])
+    if b[DOMAIN_MAX] == 0:  # the implication is true
         return PROP_ENTAILMENT
-    if b[DOMAIN_MIN] == 1:  # b is true: x <= y + c
-        x[DOMAIN_MAX] = min(x[DOMAIN_MAX], y[DOMAIN_MAX] + c)
-        y[DOMAIN_MIN] = max(y[DOMAIN_MIN], x[DOMAIN_MIN] - c)
-        if x[DOMAIN_MIN] > x[DOMAIN_MAX] or y[DOMAIN_MIN] > y[DOMAIN_MAX]:
-            return PROP_INCONSISTENCY
-        if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:
-            return PROP_ENTAILMENT
-        return PROP_CONSISTENCY
-    # b is free: only the contrapositive can fire
-    if x[DOMAIN_MIN] > y[DOMAIN_MAX] + c:  # x <= y + c is impossible: b is false
-        b[:] = 0
-        return PROP_ENTAILMENT
-    if x[DOMAIN_MAX] <= y[DOMAIN_MIN] + c:  # x <= y + c is entailed: the implication holds
-        return PROP_ENTAILMENT
-    return PROP_CONSISTENCY
+    if b[DOMAIN_MIN] == 1:
+        return filter_leq_c(x, y, c)
+    return fix_implying(b, decide_leq_c(x, y, c))

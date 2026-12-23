@@ -20,6 +20,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.member_propagator import allowed_window
 
 
 @njit(cache=True)
@@ -42,14 +43,7 @@ def compute_domains_member_reif(domains: NDArray, parameters: NDArray, prop_stat
     """
     b = domains[0]
     x = domains[1]
-    n = len(parameters)
-    # the allowed values in the range of x are parameters[lo..hi]; empty when lo > hi
-    lo = 0
-    while lo < n and parameters[lo] < x[DOMAIN_MIN]:
-        lo += 1
-    hi = n - 1
-    while hi >= 0 and parameters[hi] > x[DOMAIN_MAX]:
-        hi -= 1
+    lo, hi = allowed_window(x, parameters)
     if lo > hi:  # no allowed value is in range: x is never in the set
         if b[DOMAIN_MIN] == 1:
             return PROP_INCONSISTENCY
