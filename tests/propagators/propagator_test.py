@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_FLAG_REPORTS_CHANGES,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import NUMBA_DISABLE_JIT
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX, explain_naive
 from nucs.propagators.propagators import ALGORITHM_FLAGS, COMPUTE_DOMAINS_FCTS, EXPLAIN_FCTS, GET_STATE_FCTS
 
@@ -504,7 +505,10 @@ def _assert_explanations(
                 literals.append((i, DOMAIN_MAX, int(after[i, DOMAIN_MAX])))
                 literals.append((i, DOMAIN_MAX, int(before[i, DOMAIN_MAX]) - 1))
     for var_idx, side, value in literals:
-        row_nb = explain_fct(before.copy(), parameters, var_idx, side, value, out)
+        # without the JIT, the engine reads the value from an int32 array, and the sum of two int32 can overflow; with the
+        # JIT, another type of argument is only one more compilation
+        engine_value = np.int32(value) if NUMBA_DISABLE_JIT else value
+        row_nb = explain_fct(before.copy(), parameters, var_idx, side, engine_value, out)
         box = root.copy()
         for idx, lit_side, lit_value in out[:row_nb, [EXPLAIN_VAR_IDX, EXPLAIN_SIDE, EXPLAIN_VALUE]].tolist():
             if lit_side == DOMAIN_MIN:

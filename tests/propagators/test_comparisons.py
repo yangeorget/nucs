@@ -91,11 +91,12 @@ class TestComparisons(PropagatorTest):
         self, compute_domains_fct: Callable, link: str, comparison: Callable, parameter: str
     ) -> None:
         # a new bound that passes a limit becomes a bound at the other limit: a wrong status, and no error
-        limits = [(lo, hi) for a in (INT32_MIN, INT32_MAX - 1) for lo, hi in ((a, a), (a, a + 1), (a + 1, a + 1))]
+        # 4 values at each limit: the explanations of leq_c_reif can overflow only when a bound moves by 2 or more
+        limits = [(a + lo, a + hi) for a in (INT32_MIN, INT32_MAX - 3) for lo in range(4) for hi in range(lo, 4)]
         values: dict[str, list] = {
             "": [None],
             "y": [INT32_MIN, INT32_MIN + 1, INT32_MAX - 1, INT32_MAX],
-            "c": [INT32_MIN, -1, 0, 1, INT32_MAX],
+            "c": [INT32_MIN, -2, -1, 0, 1, 2, INT32_MAX],
         }
         for value in values[parameter]:
             is_solution = _is_solution(link, comparison, parameter, value)

@@ -93,6 +93,7 @@ def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side
     :rtype: int
     """
     c = int(parameters[0])
+    value = int(value)  # without the JIT, it is an int32, and the sums below can overflow
     if var_idx == 1:
         if side == DOMAIN_MAX:
             row = write_literal(out, 0, 0, DOMAIN_MIN, 1)
