@@ -51,7 +51,6 @@ from nucs.solvers.lcg.implication_trail import (
     ITRAIL_REASON_VAR_IDX,
     ITRAIL_VALUE,
     ITRAIL_VAR_SIDE,
-    REASON_CLAUSE,
     REASON_DECISION,
     REASON_PROPAGATOR,
     REASON_ROOT,
@@ -436,6 +435,123 @@ def explain_clause_and_mark(
 
 
 @njit(cache=True, inline="always")
+def explain_row_and_mark(
+    lcg_statistics: NDArray,
+    explain_addrs: NDArray,
+    propagator_infos: NDArray,
+    offsets: NDArray,
+    propagator_variables: NDArray,
+    propagator_parameters: NDArray,
+    initial_domains: NDArray,
+    itrail: NDArray,
+    itrail_last: NDArray,
+    clause_lits: NDArray,
+    clause_start: NDArray,
+    row: int,
+    value: int,
+    prop_domains: NDArray,
+    explanation: NDArray,
+    literals: NDArray,
+    marks: NDArray,
+    marked: NDArray,
+    marked_nb: int,
+    level: int,
+) -> tuple[int, int, bool]:
+    """
+    Explains a literal with the reason of the row that made it true, and marks the literals of the explanation.
+
+    The reason is a propagator or a clause: a decision has no explanation, and mark_literal drops the literals of the
+    root.
+
+    :param lcg_statistics: the statistics array of the learning, see STATS_LCG_*
+    :type lcg_statistics: NDArray
+    :param explain_addrs: the compiled explain address of each algorithm
+    :type explain_addrs: NDArray
+    :param propagator_infos: the algorithm, the queue bucket and the copies flag of each propagator, in the INFO_*
+                             columns
+    :type propagator_infos: NDArray
+    :param offsets: the CSR offsets of each propagator's slices
+    :type offsets: NDArray
+    :param propagator_variables: the variables by propagators
+    :type propagator_variables: NDArray
+    :param propagator_parameters: the parameters by propagators
+    :type propagator_parameters: NDArray
+    :param initial_domains: the domains of the problem before any propagation, the root values of the bounds
+    :type initial_domains: NDArray
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param itrail_last: the last row of each bound, -1 when the bound has its root value
+    :type itrail_last: NDArray
+    :param clause_lits: the literals of the clauses, one row [LIT_VAR_SIDE, LIT_VALUE] for each
+    :type clause_lits: NDArray
+    :param clause_start: the first literal of each clause, and the number of literals after the last clause
+    :type clause_start: NDArray
+    :param row: the row that made the literal true
+    :type row: int
+    :param value: the value of the literal, which can be weaker than the literal of the row
+    :type value: int
+    :param prop_domains: a scratch buffer with one row for each variable of the largest propagator
+    :type prop_domains: NDArray
+    :param explanation: a scratch buffer with two rows for each variable of the largest propagator
+    :type explanation: NDArray
+    :param literals: a scratch buffer with two rows for each variable of the largest propagator
+    :type literals: NDArray
+    :param marks: for each bound, the row and the value of its marked literal, in the MARK_* columns
+    :type marks: NDArray
+    :param marked: the stack of the marked bounds
+    :type marked: NDArray
+    :param marked_nb: the number of bounds on the stack
+    :type marked_nb: int
+    :param level: the level of the conflict, -1 when it is not known yet
+    :type level: int
+
+    :return: the new number of bounds on the stack; how much the number of marked literals of the level changes; false
+             iff a literal of the explanation was not true when the reason applied
+    :rtype: Tuple[int, int, bool]
+    """
+    var_side = itrail[row, ITRAIL_VAR_SIDE]
+    if itrail[row, ITRAIL_REASON_KIND] == REASON_PROPAGATOR:
+        return explain_and_mark(
+            lcg_statistics,
+            explain_addrs,
+            propagator_infos,
+            offsets,
+            propagator_variables,
+            propagator_parameters,
+            initial_domains,
+            itrail,
+            itrail_last,
+            itrail[row, ITRAIL_REASON_DATA],
+            itrail[row, ITRAIL_REASON_POS],
+            itrail[row, ITRAIL_REASON_VAR_IDX],
+            var_side & 1,
+            value,
+            prop_domains,
+            explanation,
+            literals,
+            marks,
+            marked,
+            marked_nb,
+            level,
+        )
+    return explain_clause_and_mark(
+        lcg_statistics,
+        clause_lits,
+        clause_start,
+        initial_domains,
+        itrail,
+        itrail_last,
+        itrail[row, ITRAIL_REASON_DATA],
+        var_side,
+        row,
+        marks,
+        marked,
+        marked_nb,
+        level,
+    )
+
+
+@njit(cache=True, inline="always")
 def mark_decisions(
     itrail: NDArray,
     itrail_last: NDArray,
@@ -633,8 +749,12 @@ def analyze_conflict(
                 is_true = False
             elif itrail[row, ITRAIL_CHOICEPOINT] == 0 or itrail[row, ITRAIL_REASON_KIND] == REASON_ROOT:
                 pass  # no better solution is left
-            elif itrail[row, ITRAIL_REASON_KIND] == REASON_PROPAGATOR:
-                marked_nb, _, is_true = explain_and_mark(
+            elif itrail[row, ITRAIL_REASON_KIND] == REASON_DECISION:  # it has no reason: it is the nogood
+                marked_nb, _, is_true = mark_literal(
+                    itrail, itrail_last, marks, marked, 0, var_side, value, conflict[CONFLICT_POS], -1
+                )
+            else:
+                marked_nb, _, is_true = explain_row_and_mark(
                     lcg_statistics,
                     explain_addrs,
                     propagator_infos,
@@ -644,10 +764,9 @@ def analyze_conflict(
                     initial_domains,
                     itrail,
                     itrail_last,
-                    itrail[row, ITRAIL_REASON_DATA],
-                    itrail[row, ITRAIL_REASON_POS],
-                    itrail[row, ITRAIL_REASON_VAR_IDX],
-                    var_side & 1,
+                    clause_lits,
+                    clause_start,
+                    row,
                     value,
                     prop_domains,
                     explanation,
@@ -656,26 +775,6 @@ def analyze_conflict(
                     marked,
                     0,
                     -1,
-                )
-            elif itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
-                marked_nb, _, is_true = explain_clause_and_mark(
-                    lcg_statistics,
-                    clause_lits,
-                    clause_start,
-                    initial_domains,
-                    itrail,
-                    itrail_last,
-                    itrail[row, ITRAIL_REASON_DATA],
-                    var_side,
-                    row,
-                    marks,
-                    marked,
-                    0,
-                    -1,
-                )
-            else:  # a decision has no reason: it is the nogood
-                marked_nb, _, is_true = mark_literal(
-                    itrail, itrail_last, marks, marked, 0, var_side, value, conflict[CONFLICT_POS], -1
                 )
     if not is_true:
         return clear_marks(marks, marked, marked_nb, itrail_top[0])
@@ -703,11 +802,12 @@ def analyze_conflict(
                 uip = var_side
                 break
             level_lit_nb -= 1
-            if itrail[row, ITRAIL_REASON_KIND] == REASON_PROPAGATOR:
-                value = marks[var_side, MARK_VALUE]
+            if itrail[row, ITRAIL_REASON_KIND] == REASON_DECISION:
+                kept_nb += 1
+            else:
                 marks[var_side, MARK_ROW] = MARK_DONE
                 # the marked literal can be weaker than the literal of the row
-                marked_nb, level_delta, is_true = explain_and_mark(
+                marked_nb, level_delta, is_true = explain_row_and_mark(
                     lcg_statistics,
                     explain_addrs,
                     propagator_infos,
@@ -717,11 +817,10 @@ def analyze_conflict(
                     initial_domains,
                     itrail,
                     itrail_last,
-                    itrail[row, ITRAIL_REASON_DATA],
-                    itrail[row, ITRAIL_REASON_POS],
-                    itrail[row, ITRAIL_REASON_VAR_IDX],
-                    var_side & 1,
-                    value,
+                    clause_lits,
+                    clause_start,
+                    row,
+                    marks[var_side, MARK_VALUE],
                     prop_domains,
                     explanation,
                     literals,
@@ -733,28 +832,6 @@ def analyze_conflict(
                 if not is_true:
                     return clear_marks(marks, marked, marked_nb, row)
                 level_lit_nb += level_delta
-            elif itrail[row, ITRAIL_REASON_KIND] == REASON_CLAUSE:
-                marks[var_side, MARK_ROW] = MARK_DONE
-                marked_nb, level_delta, is_true = explain_clause_and_mark(
-                    lcg_statistics,
-                    clause_lits,
-                    clause_start,
-                    initial_domains,
-                    itrail,
-                    itrail_last,
-                    itrail[row, ITRAIL_REASON_DATA],
-                    var_side,
-                    row,
-                    marks,
-                    marked,
-                    marked_nb,
-                    level,
-                )
-                if not is_true:
-                    return clear_marks(marks, marked, marked_nb, row)
-                level_lit_nb += level_delta
-            else:
-                kept_nb += 1
         row -= 1
     # a nogood of the decisions blocks a path and tells nothing about the variables: their activities stay
     if uip >= 0 and conflict_kind != CONFLICT_DECISIONS:

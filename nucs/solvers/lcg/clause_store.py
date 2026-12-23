@@ -288,7 +288,7 @@ def assert_literal(
     :type var_side: int
     :param value: the value of the literal
     :type value: int
-    :param reason_kind: the reason of the row, REASON_CLAUSE or REASON_ROOT
+    :param reason_kind: the reason of the row, REASON_CLAUSE, REASON_DECISION or REASON_ROOT
     :type reason_kind: int
     :param reason_data: the clause for REASON_CLAUSE, -1 otherwise
     :type reason_data: int

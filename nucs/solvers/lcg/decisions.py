@@ -36,7 +36,8 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DECISION_EQ, DECISION_LE, DOMAIN_MAX, DOMAIN_MIN
-from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK, CHOICEPOINT_UTRAIL_MARK, bounds_after_tightening
+from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK, CHOICEPOINT_UTRAIL_MARK
+from nucs.solvers.lcg.clause_store import assert_literal
 from nucs.solvers.lcg.implication_trail import ITRAIL_STEP_ROW_NB, REASON_DECISION, itrail_push_events
 from nucs.solvers.lcg.literals import lit_is_unassigned
 from nucs.solvers.propagation_steps import update_propagators
@@ -120,6 +121,35 @@ def take_pending_lit(state: NDArray, pending_lit: NDArray) -> tuple[int, int]:
     return var_side, value
 
 
+@njit(cache=True, inline="always")
+def open_choicepoint(utrail_top: NDArray, choicepoints: NDArray, choicepoint_top: NDArray, itrail_top: NDArray) -> int:
+    """
+    Opens a choice point above the current one: a new level.
+
+    The current choice point records the sizes of the two trails, and a backjump to it goes back to them. The new one
+    gets the same undo trail mark. Unlike branch, it parks no alternative: the learned clause gives the next branch.
+
+    :param utrail_top: the undo trail size as a Numpy array
+    :type utrail_top: NDArray
+    :param choicepoints: the per-choice-point metadata
+    :type choicepoints: NDArray
+    :param choicepoint_top: the index of the top of the choice points as a Numpy array
+    :type choicepoint_top: NDArray
+    :param itrail_top: the number of rows of the implication trail in use, as a one-cell array
+    :type itrail_top: NDArray
+
+    :return: the new choice point
+    :rtype: int
+    """
+    level = choicepoint_top[0]
+    choicepoint = level + 1
+    choicepoints[level, CHOICEPOINT_ITRAIL_MARK] = itrail_top[0]
+    choicepoints[level, CHOICEPOINT_UTRAIL_MARK] = utrail_top[0]
+    choicepoints[choicepoint, CHOICEPOINT_UTRAIL_MARK] = utrail_top[0]
+    choicepoint_top[0] = choicepoint
+    return choicepoint
+
+
 @njit(cache=True)
 def decide(
     state: NDArray,
@@ -128,14 +158,19 @@ def decide(
     utrail_indices: NDArray,
     choicepoints: NDArray,
     choicepoint_top: NDArray,
+    itrail: NDArray,
+    itrail_top: NDArray,
+    itrail_last: NDArray,
+    triggered_propagators: NDArray,
+    entailed: NDArray,
+    triggers: NDArray,
+    triggers_offsets: NDArray,
+    propagator_infos: NDArray,
     var_side: int,
     value: int,
-) -> int:
+) -> None:
     """
-    Applies a decision literal on a new choice point.
-
-    The choice point records the undo trail position for a backjump, and the choice point above gets the same mark.
-    Unlike branch, it parks no alternative: the learned clause gives the next branch.
+    Makes a decision literal true on a new choice point.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -149,26 +184,52 @@ def decide(
     :type choicepoints: NDArray
     :param choicepoint_top: the index of the top of the choice points as a Numpy array
     :type choicepoint_top: NDArray
+    :param itrail: the implication trail
+    :type itrail: NDArray
+    :param itrail_top: the number of rows in use, as a one-cell array
+    :type itrail_top: NDArray
+    :param itrail_last: the last row of each bound, -1 when the bound has its root value
+    :type itrail_last: NDArray
+    :param triggered_propagators: the Numpy array of triggered propagators
+    :type triggered_propagators: NDArray
+    :param entailed: whether each propagator is entailed, a view of state
+    :type entailed: NDArray
+    :param triggers: a Numpy array of event masks indexed by variables and propagators
+    :type triggers: NDArray
+    :param triggers_offsets: the CSR offsets delimiting each (variable, event) slice of triggers
+    :type triggers_offsets: NDArray
+    :param propagator_infos: the algorithm, the queue bucket and the copies flag of each propagator, in the INFO_*
+                             columns
+    :type propagator_infos: NDArray
     :param var_side: the bound of the decision literal, (variable << 1) | side
     :type var_side: int
     :param value: the value of the decision literal
     :type value: int
-
-    :return: the events that the decision triggers
-    :rtype: int
     """
-    choicepoint = choicepoint_top[0]
-    mark = utrail_top[0]
-    variable = var_side >> 1
-    choicepoints[choicepoint, CHOICEPOINT_UTRAIL_MARK] = mark
-    choicepoints[choicepoint + 1, CHOICEPOINT_UTRAIL_MARK] = mark
-    choicepoint_top[0] = choicepoint + 1
-    cell_idx = variable << 1
-    new_min, new_max = bounds_after_tightening(state[cell_idx], state[cell_idx | 1], var_side & 1, value)
-    # the choice point was pushed at the mark
-    events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, mark, variable, new_min, new_max)
+    mark = utrail_top[0]  # the choice point is pushed at the mark
+    choicepoint = open_choicepoint(utrail_top, choicepoints, choicepoint_top, itrail_top)
+    _, utrail_sz, itrail_sz = assert_literal(
+        state,
+        utrail_log,
+        utrail_indices,
+        mark,
+        mark,
+        itrail,
+        itrail_last,
+        itrail_top[0],
+        choicepoint,
+        var_side,
+        value,
+        REASON_DECISION,
+        -1,
+        triggered_propagators,
+        entailed,
+        triggers,
+        triggers_offsets,
+        propagator_infos,
+    )
     utrail_top[0] = utrail_sz
-    return events
+    itrail_top[0] = itrail_sz
 
 
 @njit(cache=True)
@@ -243,14 +304,8 @@ def decide_assumptions(
     # two rows for each fixing, and the rows of the next step
     if itrail_sz + 2 * open_nb + ITRAIL_STEP_ROW_NB > len(itrail):
         return ASSUMPTIONS_ROOM
-    level = choicepoint_top[0]
-    choicepoint = level + 1
     mark = utrail_top[0]
-    # a backjump to this level restores to these marks
-    choicepoints[level, CHOICEPOINT_ITRAIL_MARK] = itrail_sz
-    choicepoints[level, CHOICEPOINT_UTRAIL_MARK] = mark
-    choicepoints[choicepoint, CHOICEPOINT_UTRAIL_MARK] = mark
-    choicepoint_top[0] = choicepoint
+    choicepoint = open_choicepoint(utrail_top, choicepoints, choicepoint_top, itrail_top)
     utrail_sz = mark
     for idx in range(len(assumptions)):
         variable = assumptions[idx, ASSUMPTION_VARIABLE]
