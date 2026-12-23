@@ -15,13 +15,8 @@ from collections.abc import Sequence
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.propagators.comparisons import filter_leq_c
 
 # The state block: the two resumable positions of the automaton, then the change report.
 STATE_Q = 0  # trailed: alpha in the paper
@@ -52,146 +47,87 @@ def get_state_lexleq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 
 
 @njit(cache=True, inline="always")
-def tighten_max(row: NDArray, value: int, prop_state: NDArray) -> None:
+def enforce_leq(x: NDArray, y: NDArray, i: int, c: int, prop_state: NDArray) -> int:
     """
-    Narrows the max of a domain, and records that the propagator wrote.
+    Enforces x_i <= y_i + c, and records that the propagator wrote when a bound moves.
 
-    The filtering has four mutually recursive functions, so each write sets the report cell, which
-    compute_domains_lexleq clears first.
+    The filtering is spread over four functions, so each write sets the report cell, which compute_domains_lexleq clears
+    first.
 
-    :param row: the domain to narrow
-    :type row: NDArray
-    :param value: the candidate max
-    :type value: int
-    :param prop_state: this propagator's state block, whose first cell is the change report
+    :param x: the domains of the first vector
+    :type x: NDArray
+    :param y: the domains of the second vector
+    :type y: NDArray
+    :param i: the position
+    :type i: int
+    :param c: 0 for x_i <= y_i, -1 for x_i < y_i
+    :type c: int
+    :param prop_state: this propagator's state block
     :type prop_state: NDArray
+
+    :return: the status of the propagation of x_i <= y_i + c (consistency, inconsistency or entailment)
+    :rtype: int
     """
-    if value < row[DOMAIN_MAX]:
-        row[DOMAIN_MAX] = value
+    x_max = x[i, DOMAIN_MAX]
+    y_min = y[i, DOMAIN_MIN]
+    status = filter_leq_c(x[i], y[i], c)
+    if x[i, DOMAIN_MAX] != x_max or y[i, DOMAIN_MIN] != y_min:
         prop_state[STATE_REPORT] = 1
+    return status
 
 
+# The four states of the automaton, each inlined in the one that calls it: with calls, lexleq was 1.14 times slower on a
+# 6 x 9 matrix with ordered rows and columns.
 @njit(cache=True, inline="always")
-def tighten_min(row: NDArray, value: int, prop_state: NDArray) -> None:
-    """
-    Narrows a domain's min, and records with the engine that something was written.
-
-    :param row: the domain to narrow
-    :type row: NDArray
-    :param value: the candidate min
-    :type value: int
-    :param prop_state: this propagator's state block, whose first cell is the change report
-    :type prop_state: NDArray
-    """
-    if value > row[DOMAIN_MIN]:
-        row[DOMAIN_MIN] = value
-        prop_state[STATE_REPORT] = 1
-
-
-@njit(cache=True)
-def compute_domains_4(x: NDArray, y: NDArray, n: int, i: int, q: int, r: int, s: int, prop_state: NDArray) -> int:
+def compute_domains_4(x: NDArray, y: NDArray, n: int, i: int, q: int, prop_state: NDArray) -> int:
     while i < n and x[i, DOMAIN_MIN] == y[i, DOMAIN_MAX]:
         i += 1
-        # s = i
     if i < n and x[i, DOMAIN_MIN] > y[i, DOMAIN_MAX]:
-        # xq < yq
-        tighten_max(x[q], y[q, DOMAIN_MAX] - 1, prop_state)
-        if x[q, DOMAIN_MAX] < x[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        tighten_min(y[q], x[q, DOMAIN_MIN] + 1, prop_state)
-        if y[q, DOMAIN_MAX] < y[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        return PROP_ENTAILMENT if x[q, DOMAIN_MAX] < y[q, DOMAIN_MIN] else PROP_CONSISTENCY
+        return enforce_leq(x, y, q, -1, prop_state)
     # u = 4
     return PROP_CONSISTENCY
 
 
-@njit(cache=True)
-def compute_domains_3(x: NDArray, y: NDArray, n: int, i: int, q: int, r: int, s: int, prop_state: NDArray) -> int:
+@njit(cache=True, inline="always")
+def compute_domains_3(x: NDArray, y: NDArray, n: int, i: int, q: int, prop_state: NDArray) -> int:
     while i < n and x[i, DOMAIN_MAX] == y[i, DOMAIN_MIN]:
         i += 1
-        # s = i
     if i == n or x[i, DOMAIN_MAX] < y[i, DOMAIN_MIN]:
-        # xq <= yq
-        tighten_max(x[q], y[q, DOMAIN_MAX], prop_state)
-        if x[q, DOMAIN_MAX] < x[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        tighten_min(y[q], x[q, DOMAIN_MIN], prop_state)
-        if y[q, DOMAIN_MAX] < y[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        return PROP_ENTAILMENT if x[q, DOMAIN_MAX] <= y[q, DOMAIN_MIN] else PROP_CONSISTENCY
+        return enforce_leq(x, y, q, 0, prop_state)
     # u = 3
     return PROP_CONSISTENCY
 
 
-@njit(cache=True)
-def compute_domains_2(x: NDArray, y: NDArray, n: int, i: int, q: int, r: int, s: int, prop_state: NDArray) -> int:
+@njit(cache=True, inline="always")
+def compute_domains_2(x: NDArray, y: NDArray, n: int, i: int, q: int, prop_state: NDArray) -> int:
     while i < n and x[i, DOMAIN_MIN] == x[i, DOMAIN_MAX] == y[i, DOMAIN_MIN] == y[i, DOMAIN_MAX]:
         i += 1
-        r = prop_state[STATE_R] = i
+        prop_state[STATE_R] = i
     if i == n or x[i, DOMAIN_MAX] < y[i, DOMAIN_MIN]:
-        # xq <= yq
-        tighten_max(x[q], y[q, DOMAIN_MAX], prop_state)
-        if x[q, DOMAIN_MAX] < x[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        tighten_min(y[q], x[q, DOMAIN_MIN], prop_state)
-        if y[q, DOMAIN_MAX] < y[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        return PROP_ENTAILMENT if x[q, DOMAIN_MAX] <= y[q, DOMAIN_MIN] else PROP_CONSISTENCY
+        return enforce_leq(x, y, q, 0, prop_state)
     if x[i, DOMAIN_MIN] > y[i, DOMAIN_MAX]:
-        # xq < yq
-        tighten_max(x[q], y[q, DOMAIN_MAX] - 1, prop_state)
-        if x[q, DOMAIN_MAX] < x[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        tighten_min(y[q], x[q, DOMAIN_MIN] + 1, prop_state)
-        if y[q, DOMAIN_MAX] < y[q, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        return PROP_ENTAILMENT if x[q, DOMAIN_MAX] < y[q, DOMAIN_MIN] else PROP_CONSISTENCY
+        return enforce_leq(x, y, q, -1, prop_state)
     if x[i, DOMAIN_MAX] == y[i, DOMAIN_MIN] and x[i, DOMAIN_MIN] < y[i, DOMAIN_MAX]:
-        if s > i + 1:
-            i = s
-        else:
-            i += 1
-            s = i
-        return compute_domains_3(x, y, n, i, q, r, s, prop_state)
+        return compute_domains_3(x, y, n, i + 1, q, prop_state)
     if x[i, DOMAIN_MIN] == y[i, DOMAIN_MAX] and x[i, DOMAIN_MAX] > y[i, DOMAIN_MIN]:
-        if s > i + 1:
-            i = s
-        else:
-            i += 1
-            s = i
-        return compute_domains_4(x, y, n, i, q, r, s, prop_state)
+        return compute_domains_4(x, y, n, i + 1, q, prop_state)
     # u = 2
     return PROP_CONSISTENCY
 
 
-@njit(cache=True)
-def compute_domains_1(x: NDArray, y: NDArray, n: int, i: int, q: int, r: int, s: int, prop_state: NDArray) -> int:
-    while i < n and x[i, DOMAIN_MIN] == y[i, DOMAIN_MAX]:
-        # enforce xi = yi
-        tighten_max(x[i], y[i, DOMAIN_MAX], prop_state)
-        if x[i, DOMAIN_MAX] < x[i, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        tighten_min(y[i], x[i, DOMAIN_MIN], prop_state)
-        if y[i, DOMAIN_MAX] < y[i, DOMAIN_MIN]:
-            return PROP_INCONSISTENCY
-        i += 1
-        q = prop_state[STATE_Q] = i
-    if i == n or x[i, DOMAIN_MAX] < y[i, DOMAIN_MIN]:
+@njit(cache=True, inline="always")
+def compute_domains_1(x: NDArray, y: NDArray, n: int, q: int, r: int, prop_state: NDArray) -> int:
+    while q < n and x[q, DOMAIN_MIN] == y[q, DOMAIN_MAX]:
+        enforce_leq(x, y, q, 0, prop_state)  # it makes the two values equal, so it cannot fail
+        q += 1
+        prop_state[STATE_Q] = q
+    if q == n or x[q, DOMAIN_MAX] < y[q, DOMAIN_MIN]:
         return PROP_ENTAILMENT
-    # enforce xq <= yq
-    tighten_max(x[i], y[i, DOMAIN_MAX], prop_state)
-    if x[i, DOMAIN_MAX] < x[i, DOMAIN_MIN]:
+    if enforce_leq(x, y, q, 0, prop_state) == PROP_INCONSISTENCY:
         return PROP_INCONSISTENCY
-    tighten_min(y[i], x[i, DOMAIN_MIN], prop_state)
-    if y[i, DOMAIN_MAX] < y[i, DOMAIN_MIN]:
-        return PROP_INCONSISTENCY
-    if r > i + 1:
-        i = r
-    else:
-        i += 1
-        r = prop_state[STATE_R] = i
-    return compute_domains_2(x, y, n, i, q, r, s, prop_state)
+    if r <= q + 1:
+        r = prop_state[STATE_R] = q + 1
+    return compute_domains_2(x, y, n, r, q, prop_state)
 
 
 @njit(cache=True)
@@ -213,7 +149,6 @@ def compute_domains_lexleq(domains: NDArray, parameters: NDArray, prop_state: ND
     :rtype: int
     """
     n = len(domains) >> 1
-    prop_state[STATE_REPORT] = 0  # cleared here and raised again by any write, see tighten_max
+    prop_state[STATE_REPORT] = 0  # cleared here and raised again by any write, see enforce_leq
     # start the scan after the prefix that is already known equal (see get_state_lexleq)
-    q = prop_state[STATE_Q]
-    return compute_domains_1(domains[:n], domains[n:], n, q, q, prop_state[STATE_R], 0, prop_state)
+    return compute_domains_1(domains[:n], domains[n:], n, prop_state[STATE_Q], prop_state[STATE_R], prop_state)

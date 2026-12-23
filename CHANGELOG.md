@@ -84,6 +84,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **`eq_reif`, `neq_reif` and `leq_c` report the entailment earlier.** They report it in the call that makes the
   constraint always true, as the other comparison propagators do. Before, they made one more call when a variable
   changed. The domains and the search are the same, with fewer propagator calls.
+- **`lexleq` is 7% faster on a model that it dominates.** Its four functions are now inlined. On a 6 x 9 matrix with
+  ordered rows and columns, the solve time goes from 1,809 ms to 1,686 ms (median of 5 runs), with the same tree.
 - **`fzn-nucs` uses the propagators for a constant in more cases.** `int_eq_reif(5, x, r)` and `bool_eq_reif(true, b, r)`,
   with the constant first, posted the propagator for two variables, and added a variable for the constant. They now
   post `ALG_EQ_C_REIF`, as `int_eq_reif(x, 5, r)` does. An element of an array of constants (`int_times(x, p[1], y)`) is
