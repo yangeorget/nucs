@@ -19,9 +19,6 @@ from nucs.constants import (
     DECISION_LE,
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_GROUND,
-    EVENT_MASK_MAX,
-    EVENT_MASK_MIN,
 )
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_LEQ_C
@@ -32,7 +29,6 @@ from nucs.solvers.choicepoints import (
     CHOICEPOINT_UTRAIL_MARK,
     CHOICEPOINT_VALUE,
     CHOICEPOINT_VARIABLE,
-    CHOICEPOINT_WIDTH,
 )
 from nucs.solvers.lcg.decisions import (
     ASSUMPTIONS_DECIDED,
@@ -48,12 +44,14 @@ from nucs.solvers.lcg.decisions import (
 )
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_CHOICEPOINT,
+    ITRAIL_REASON_DATA,
     ITRAIL_REASON_KIND,
     ITRAIL_VALUE,
     ITRAIL_VAR_SIDE,
     REASON_DECISION,
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
+from nucs.solvers.state import unbound_index
 
 ASSUMPTION_DOMAINS = [(0, 5), (0, 5), (3, 3)]
 
@@ -97,43 +95,45 @@ class TestDecisions:
         assert pending_lit[PENDING_LIT_VALUE] == 4
 
     @pytest.mark.parametrize(
-        "side,value,expected_x1_domain,expected_unbound_nb,expected_events",
+        "side,value,expected_x1_domain,expected_unbound_nb,expected_triggered",
         [
-            (DOMAIN_MAX, 4, [0, 4], 2, EVENT_MASK_MAX),  # [x1 <= 4] moves the max
-            (DOMAIN_MIN, 4, [4, 9], 2, EVENT_MASK_MIN),  # [x1 >= 4] moves the min
-            (
-                DOMAIN_MAX,
-                0,
-                [0, 0],
-                1,
-                EVENT_MASK_MAX | EVENT_MASK_GROUND,
-            ),  # a literal that grounds x1
+            (DOMAIN_MAX, 4, [0, 4], 2, True),  # [x1 <= 4] moves the max, which x0 <= x1 watches
+            (DOMAIN_MIN, 4, [4, 9], 2, False),  # [x1 >= 4] moves the min, which it does not watch
+            (DOMAIN_MAX, 0, [0, 0], 1, True),  # a literal that grounds x1
         ],
     )
-    def test_decide_applies_the_literal_and_records_the_mark(
+    def test_decide_applies_the_literal_and_records_the_marks(
         self,
         side: int,
         value: int,
         expected_x1_domain: list[int],
         expected_unbound_nb: int,
-        expected_events: int,
+        expected_triggered: bool,
     ) -> None:
-        state = np.array([0, 9, 0, 9, 2], dtype=np.int32)  # x0 and x1 in [0, 9], then the count of unbound variables
-        utrail_log = np.zeros((8, 2), dtype=np.int32)
-        utrail_top = np.array([3], dtype=np.int32)  # the undo trail already holds 3 entries: the mark is 3
-        utrail_indices = np.full(len(state), -1, dtype=np.int32)
-        choicepoints = np.full((4, CHOICEPOINT_WIDTH), -1, dtype=np.int32)  # -1 shows the cells that decide leaves
-        choicepoint_top = np.array([1], dtype=np.int32)
-        events = decide(
-            state, utrail_log, utrail_top, utrail_indices, choicepoints, choicepoint_top, 1 << 1 | side, value
-        )
-        assert events == expected_events
-        assert state.tolist() == [0, 9, *expected_x1_domain, expected_unbound_nb]
-        assert choicepoint_top.tolist() == [2]
-        # the choice point gets the mark of the undo trail and parks no alternative
-        assert choicepoints[1, CHOICEPOINT_UTRAIL_MARK] == 3
-        assert choicepoints[1, [CHOICEPOINT_VARIABLE, CHOICEPOINT_BOUND, CHOICEPOINT_VALUE]].tolist() == [-1, -1, -1]
-        assert choicepoints[2, CHOICEPOINT_UTRAIL_MARK] == 3  # the choice point where the search works now
+        problem = Problem([(0, 9), (0, 9)])
+        problem.add_propagator(ALG_LEQ_C, [0, 1], [0])
+        solver = LcgSolver(problem, log_level="ERROR")
+        solver.choicepoints[:] = -1  # shows the cells that decide leaves
+        self.decide(solver, 0 << 1 | DOMAIN_MAX, 8)  # a first decision, so that the marks are not 0
+        buckets_empty(solver.triggered_propagators, problem.propagator_nb)
+        utrail_sz, itrail_sz = int(solver.utrail_top[0]), int(solver.itrail_top[0])
+        assert utrail_sz > 0 and itrail_sz > 0
+        self.decide(solver, 1 << 1 | side, value)
+        assert solver.domains.tolist() == [[0, 8], expected_x1_domain]
+        assert solver.state[unbound_index(solver.state)] == expected_unbound_nb
+        assert solver.triggered_propagators[STORAGE_OFFSET + problem.propagator_nb] == expected_triggered
+        assert solver.choicepoint_top.tolist() == [2]
+        # the row of the decision is on the new choice point
+        rows = solver.itrail[itrail_sz : solver.itrail_top[0]]
+        columns = [ITRAIL_VAR_SIDE, ITRAIL_VALUE, ITRAIL_CHOICEPOINT, ITRAIL_REASON_KIND, ITRAIL_REASON_DATA]
+        assert rows[:, columns].tolist() == [[1 << 1 | side, value, 2, REASON_DECISION, -1]]
+        # a backjump to choice point 1 restores to these marks; it parks no alternative
+        assert solver.choicepoints[1, CHOICEPOINT_UTRAIL_MARK] == utrail_sz
+        assert solver.choicepoints[1, CHOICEPOINT_ITRAIL_MARK] == itrail_sz
+        parked = [CHOICEPOINT_VARIABLE, CHOICEPOINT_BOUND, CHOICEPOINT_VALUE]
+        assert solver.choicepoints[1, parked].tolist() == [-1, -1, -1]
+        # the choice point where the search works now
+        assert solver.choicepoints[2, CHOICEPOINT_UTRAIL_MARK] == utrail_sz
 
     @pytest.mark.parametrize(
         "assumptions,expected_status,expected_domains,expected_rows",
@@ -188,6 +188,27 @@ class TestDecisions:
         assert solver.choicepoint_top.tolist() == [0]
         solver.itrail = np.zeros((6, solver.itrail.shape[1]), dtype=solver.itrail.dtype)
         assert self.decide_assumptions(solver, [[0, 2], [1, 4]]) == ASSUMPTIONS_DECIDED
+
+    @staticmethod
+    def decide(solver: LcgSolver, var_side: int, value: int) -> None:
+        decide(
+            solver.state,
+            solver.utrail_log,
+            solver.utrail_top,
+            solver.utrail_indices,
+            solver.choicepoints,
+            solver.choicepoint_top,
+            solver.itrail,
+            solver.itrail_top,
+            solver.itrail_last,
+            solver.triggered_propagators,
+            solver.entailed,
+            solver.problem.triggers,
+            solver.problem.triggers_offsets,
+            solver.problem.propagator_infos,
+            var_side,
+            value,
+        )
 
     @staticmethod
     def decide_assumptions(solver: LcgSolver, assumptions: list[list[int]]) -> int:

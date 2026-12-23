@@ -21,7 +21,7 @@ import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import BB_BOUND, BB_VALUE, BB_VARIABLE, DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_NONE, LOG_LEVEL_INFO
+from nucs.constants import BB_BOUND, BB_VALUE, BB_VARIABLE, DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_INFO
 from nucs.numba_helper import DomainHeuristicFunctions, VariableHeuristicFunctions, addresses_from_functions
 from nucs.problems.problem import INFO_ALGORITHM, PROBLEM_BOUND, PROBLEM_INCONSISTENT, PROBLEM_UNBOUND, Problem
 from nucs.propagators.propagators import (
@@ -35,7 +35,6 @@ from nucs.solvers.choicepoints import (
     CHOICEPOINT_ITRAIL_MARK,
     CHOICEPOINT_UTRAIL_MARK,
     strictly_better,
-    tighten_objective,
 )
 from nucs.solvers.lcg.clause_store import (
     KEPT_CLAUSE_LBD,
@@ -98,12 +97,10 @@ from nucs.solvers.lcg.explanations import (
 from nucs.solvers.lcg.implication_trail import (
     ITRAIL_VALID,
     ITRAIL_VAR_SIDE,
-    REASON_DECISION,
     REASON_ROOT,
     allocate_itrail,
     itrail_check,
     itrail_pop,
-    itrail_push_events,
     itrail_root,
 )
 from nucs.solvers.lcg.lcg_algorithm import (
@@ -112,7 +109,6 @@ from nucs.solvers.lcg.lcg_algorithm import (
 )
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, lit_negate
 from nucs.solvers.neighborhoods import RandomNeighborhood
-from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
@@ -458,7 +454,7 @@ class LcgSolver(TreeSearchSolver):
         :rtype: bool
         """
         if self.bb[BB_VARIABLE] >= 0:
-            var_side, value = objective_nogood(self.bb)
+            var_side, value = lit_negate(*objective_literal(self.bb))
             set_conflict(self.pending_conflict, CONFLICT_LITERAL, var_side, value, self.itrail_top[0])
         else:
             set_conflict(self.pending_conflict, CONFLICT_DECISIONS, -1, 0, self.itrail_top[0])
@@ -1064,19 +1060,25 @@ def run_search_loop(
             var_side, value = decision_literal(
                 domains[variable, DOMAIN_MIN], domains[variable, DOMAIN_MAX], variable, kind, split_value, pending_lit
             )
-        level = choicepoint_top[0]
-        events = decide(state, utrail_log, utrail_top, utrail_indices, choicepoints, choicepoint_top, var_side, value)
-        choicepoint = choicepoint_top[0]
-        # a backjump to this level restores to this row; the decision row is at the new choice point
-        itrail_sz = itrail_top[0]
-        choicepoints[level, CHOICEPOINT_ITRAIL_MARK] = itrail_sz
-        itrail_top[0] = itrail_push_events(
-            itrail, itrail_last, itrail_sz, state, variable, events, choicepoint, REASON_DECISION, -1, -1, -1
+        decide(
+            state,
+            utrail_log,
+            utrail_top,
+            utrail_indices,
+            choicepoints,
+            choicepoint_top,
+            itrail,
+            itrail_top,
+            itrail_last,
+            triggered_propagators,
+            entailed,
+            triggers,
+            triggers_offsets,
+            propagator_infos,
+            var_side,
+            value,
         )
-        update_propagators(
-            triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
-        )
-        record_decision(statistics, search_control, variable, choicepoint)
+        record_decision(statistics, search_control, variable, choicepoint_top[0])
 
 
 @njit(cache=True, inline="always")
@@ -1117,9 +1119,11 @@ def is_itrail_valid(
 
 
 @njit(cache=True, inline="always")
-def objective_nogood(bb: NDArray) -> tuple[int, int]:
+def objective_literal(bb: NDArray) -> tuple[int, int]:
     """
-    Returns the literal that the objective bound forbids: [obj >= best] when minimizing, [obj <= best] when maximizing.
+    Returns the literal of the objective bound: [obj <= best - 1] when minimizing, [obj >= best + 1] when maximizing.
+
+    Its negation is the nogood of a solution.
 
     :param bb: the branch-and-bound bound as a Numpy array of variable, bound and value
     :type bb: NDArray
@@ -1128,7 +1132,7 @@ def objective_nogood(bb: NDArray) -> tuple[int, int]:
     :rtype: Tuple[int, int]
     """
     bound = bb[BB_BOUND]
-    return lit_negate((bb[BB_VARIABLE] << 1) | bound, strictly_better(bb[BB_VALUE], bound))
+    return (bb[BB_VARIABLE] << 1) | bound, strictly_better(bb[BB_VALUE], bound)
 
 
 @njit(cache=True, inline="always")
@@ -1594,45 +1598,33 @@ def learn_and_backjump(
         ):
             set_conflict(pending_conflict, CONFLICT_CLAUSE, new_clause, 0, itrail_top[0])
             continue
-        optimized_variable = bb[BB_VARIABLE]
-        if optimized_variable >= 0:
-            events = tighten_objective(
+        if bb[BB_VARIABLE] >= 0:
+            var_side, value = objective_literal(bb)
+            holds, utrail_sz, itrail_sz = assert_literal(
                 state,
                 utrail_log,
-                utrail_top,
                 utrail_indices,
                 mark,
-                optimized_variable,
-                bb[BB_VALUE],
-                bb[BB_BOUND],
+                utrail_top[0],
+                itrail,
+                itrail_last,
+                itrail_top[0],
+                assertion_level,
+                var_side,
+                value,
+                REASON_ROOT,
+                -1,
+                triggered_propagators,
+                entailed,
+                triggers,
+                triggers_offsets,
+                propagator_infos,
             )
-            if events < 0:
+            utrail_top[0] = utrail_sz
+            itrail_top[0] = itrail_sz
+            if not holds:
                 # the bound fails at this level
-                var_side, value = objective_nogood(bb)
-                set_conflict(pending_conflict, CONFLICT_LITERAL, var_side, value, itrail_top[0])
+                nogood_var_side, nogood_value = lit_negate(var_side, value)
+                set_conflict(pending_conflict, CONFLICT_LITERAL, nogood_var_side, nogood_value, itrail_sz)
                 continue
-            if events != EVENT_MASK_NONE:
-                itrail_top[0] = itrail_push_events(
-                    itrail,
-                    itrail_last,
-                    itrail_top[0],
-                    state,
-                    optimized_variable,
-                    events,
-                    assertion_level,
-                    REASON_ROOT,
-                    -1,
-                    -1,
-                    -1,
-                )
-                update_propagators(
-                    triggered_propagators,
-                    entailed,
-                    triggers,
-                    triggers_offsets,
-                    propagator_infos,
-                    optimized_variable,
-                    events,
-                    -1,
-                )
         return SOLVER_RESTART if neighborhood_done else SOLVER_RUNNING
