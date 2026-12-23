@@ -172,6 +172,10 @@ Add `.. autofunction:: nucs.propagators.<name>_propagator.compute_domains_<name>
 - Add an entry to `BUILTINS` in `nucs/fzn/builtins.py`, with the name of the FlatZinc builtin as its key. Its handler
   takes `(model, args)`. It gets the arguments with `model.var_index_of`, `var_list_of`, `int_list_of` and
   `const_of`, and calls `model.problem.add_propagator(ALG_<NAME>, variables, parameters)`.
+- Do not write a handler that only changes the propagator of another one. The factories at the top of `builtins.py`
+  return a handler: `_variables(ALG_<NAME>)` when the arguments are the variables of the propagator, `_comparison`,
+  `_equality`, `_linear`, `_linear_equality` and `_linear_inequality`. To use another propagator when an operand is a
+  constant, test `model.constant_of(term)`: it is `None` for a variable.
 - For a global that MiniZinc must keep native, and not decompose, add a predicate with no body under
   `nucs/fzn/share/minizinc/nucs/` (see `fzn_all_different_int.mzn`). The key of the `BUILTINS` entry is then the name
   of the predicate that this file declares.

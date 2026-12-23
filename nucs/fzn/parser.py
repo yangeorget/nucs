@@ -396,12 +396,10 @@ class Parser:
         :return: the (lo, hi) bounds and, for a non-contiguous set, the list of allowed values
         :rtype: Tuple[int, int, Optional[List[int]]]
         """
-        tk, tv = self.peek()  # type: ignore[misc]
+        tk, tv = self.next()
         if tk == "IDENT" and tv == "bool":
-            self.next()
             return 0, 1, None
         if tk == "IDENT" and tv == "int":
-            self.next()
             return DEFAULT_INT_MIN, DEFAULT_INT_MAX, None
         if tk == "IDENT" and tv == "float":
             raise FznUnsupportedError("domain 'float' is not supported: NuCS handles integer variables only")
@@ -413,7 +411,6 @@ class Parser:
                 "'sum(i in S)(t[i] * bool2int(i <= x))'"
             )
         if tk == "PUNCT" and tv == "{":
-            self.next()
             values = [self.expect_int()]
             while self.accept("PUNCT", ","):
                 values.append(self.expect_int())
@@ -425,10 +422,9 @@ class Parser:
                 return lo, hi, None
             return lo, hi, values
         if tk == "INT":
-            lo = self.expect_int()
+            assert isinstance(tv, int)
             self.expect("PUNCT", "..")
-            hi = self.expect_int()
-            return lo, hi, None
+            return tv, self.expect_int(), None
         raise FznParseError(f"unexpected domain token {tk} {tv!r}")
 
     def parse_var_decl(self) -> VarDecl:

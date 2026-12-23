@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import itertools
+import operator
 from collections.abc import Callable
 
 import pytest
@@ -47,6 +48,7 @@ from nucs.propagators.propagators import (
     ALG_MEMBER_REIF,
     ALG_MOD_C_EQ,
     ALG_MOD_EQ,
+    ALG_MUL_C_EQ,
     ALG_MUL_EQ,
     ALG_NEQ_C_IMP,
     ALG_NEQ_C_REIF,
@@ -61,6 +63,16 @@ from nucs.propagators.propagators import (
     ALG_VALUE_PRECEDE_CHAIN,
 )
 from tests.fzn.fzn_test import solve_fzn
+
+# The comparisons that have a plain, a reified and a half-reified builtin.
+COMPARISONS: dict[str, Callable[[int, int], bool]] = {
+    "eq": operator.eq,
+    "ne": operator.ne,
+    "le": operator.le,
+    "lt": operator.lt,
+    "ge": operator.ge,
+    "gt": operator.gt,
+}
 
 # The half-reified builtins over x, y in 0..3 and booleans a, b, each with the constraint C it implies.
 HALF_REIFIED_BUILTINS = [
@@ -1436,6 +1448,84 @@ class TestBuiltins:
             if not r or implied({"x": x, "y": y, "a": a, "b": b})
         }
         assert found == expected
+
+    @pytest.mark.parametrize("operands", ["x, y", "x, 2", "2, x", "x, p[2]", "p[2], x"])
+    @pytest.mark.parametrize("name", COMPARISONS)
+    def test_solve_fzn_comparison(self, name: str, operands: str) -> None:
+        # the three forms share one factory: a wrong order of the operands, or a wrong constant, changes the solutions
+        x, y = (operand.replace("p[2]", "2") for operand in operands.split(", "))
+        for form, links in (
+            (f"int_{name}({operands})", lambda c, r: c),
+            (f"int_{name}_reif({operands}, r)", lambda c, r: c == bool(r)),
+            (f"int_{name}_imp({operands}, r)", lambda c, r: c or not r),
+        ):
+            expected = set()
+            for values in itertools.product(range(4), range(4), range(2)):
+                names = dict(zip("xyr", values))
+                if links(COMPARISONS[name](names.get(x, 2), names.get(y, 2)), names["r"]):
+                    expected.add(values)
+            assert self._solutions_over_x_y_r(form) == expected, form
+
+    @pytest.mark.parametrize("coeffs", [[1], [-1], [1, -1], [-1, 1], [1, 1], [2, -1]])
+    @pytest.mark.parametrize("name", ["eq_reif", "ne_reif", "le_reif", "ge_reif", "eq_imp", "ne_imp", "le_imp"])
+    def test_solve_fzn_reified_linear(self, name: str, coeffs: list[int]) -> None:
+        # each shape of the coefficients has its own operands and its own sign of the constant
+        comparison, form = name.split("_")
+        for c in (-1, 0, 2):
+            expected = set()
+            for x, y, r in itertools.product(range(4), range(4), range(2)):
+                holds = COMPARISONS[comparison](sum(a * v for a, v in zip(coeffs, (x, y))), c)
+                if holds == bool(r) or (form == "imp" and not r):
+                    expected.add((x, y, r))
+            variables = "[x]" if len(coeffs) == 1 else "[x, y]"
+            assert self._solutions_over_x_y_r(f"int_lin_{name}({coeffs}, {variables}, {c}, r)") == expected, c
+
+    @staticmethod
+    def _solutions_over_x_y_r(constraint: str) -> set[tuple[int, ...]]:
+        """
+        Returns the solutions (x, y, r) of a constraint over x, y in 0..3 and the boolean r, where p is [1, 2].
+        """
+        out = solve_fzn(
+            "array [1..2] of int: p = [1, 2];\n"
+            "var 0..3: x :: output_var;\nvar 0..3: y :: output_var;\nvar 0..1: r :: output_var;\n"
+            f"constraint {constraint};\nsolve satisfy;",
+            all_solutions=True,
+        )
+        solutions = set()
+        for block in out.split("----------")[:-1]:
+            values = dict(line.rstrip(";").split(" = ") for line in block.split("\n") if " = " in line)
+            solutions.add(tuple(int(values[name]) for name in "xyr"))
+        return solutions
+
+    @pytest.mark.parametrize(
+        "constraint,algorithm,parameters",
+        [
+            # the constant is the first operand
+            ("int_eq_reif(5, x, r)", ALG_EQ_C_REIF, [5]),
+            ("int_ne_reif(5, x, r)", ALG_NEQ_C_REIF, [5]),
+            ("int_eq_imp(5, x, r)", ALG_EQ_C_IMP, [5]),
+            ("int_ne_imp(5, x, r)", ALG_NEQ_C_IMP, [5]),
+            ("int_times(5, x, y)", ALG_MUL_C_EQ, [5]),
+            # the constant is an element of an array of constants
+            ("int_eq_reif(x, p[2], r)", ALG_EQ_C_REIF, [6]),
+            ("int_ne_reif(p[2], x, r)", ALG_NEQ_C_REIF, [6]),
+            ("int_times(x, p[1], y)", ALG_MUL_C_EQ, [5]),
+            ("int_div(x, p[1], y)", ALG_DIV_C_EQ, [5]),
+            ("int_mod(x, p[1], y)", ALG_MOD_C_EQ, [5]),
+            ("count_eq([x, y], p[1], p[2])", ALG_COUNT_EQ_C, [5, 6]),
+            ("array_var_int_element(y, [x, x], p[2])", ALG_ELEMENT_L_EQ_C, [6]),
+        ],
+    )
+    def test_build_model_constant_operand(self, constraint: str, algorithm: int, parameters: list[int]) -> None:
+        # a constant that the adapter does not see becomes a variable, and the general propagator
+        model = build_model(
+            parse(
+                "array [1..2] of int: p = [5, 6];\nvar 0..9: x;\nvar 1..9: y;\nvar bool: r;\n"
+                f"constraint {constraint};\nsolve satisfy;"
+            )
+        )
+        ((_, posted_algorithm, posted_parameters),) = model.problem.propagators
+        assert (posted_algorithm, posted_parameters) == (algorithm, parameters)
 
     def test_build_model_half_reified_constant_disequality_uses_neq_c_imp(self) -> None:
         model = build_model(parse("var 0..9: x;\nvar bool: r;\nconstraint int_ne_imp(x, 4, r);\nsolve satisfy;"))

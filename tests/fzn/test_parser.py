@@ -12,7 +12,7 @@
 ###############################################################################
 import pytest
 
-from nucs.fzn.errors import FznUnsupportedError
+from nucs.fzn.errors import FznParseError, FznUnsupportedError
 from nucs.fzn.parser import (
     Ann,
     ArrayAccess,
@@ -20,11 +20,13 @@ from nucs.fzn.parser import (
     Constraint,
     Id,
     ParDecl,
+    Parser,
     Range,
     SetLit,
     Solve,
     VarDecl,
     parse,
+    tokenize,
 )
 
 
@@ -149,3 +151,23 @@ class TestParser:
         assert isinstance(cons, Constraint)
         assert cons.name == "set_in"
         assert cons.args == [Id("x"), SetLit([1, 3, 5])]
+
+    def test_parse_truncated_input_raises_a_parse_error(self) -> None:
+        # the text cut after each token gives statements or a parse error: "var" alone raised a TypeError
+        text = (
+            "predicate q(var int: a); int: n = 3; array [1..2] of int: p = [1, -2];"
+            "var bool: b; var 0..9: x :: output_var = 4; var {1, 3}: y; array [1..2] of var int: z = [x, y];"
+            "constraint int_le(z[1], 2..3) :: domain; solve :: int_search(z, first_fail) minimize x;"
+        )
+        tokens = tokenize(text)
+        complete = []
+        for end in range(len(tokens) + 1):
+            try:
+                Parser(tokens[:end]).parse()
+                complete.append(end)
+            except FznParseError:
+                pass
+        # the parser accepts only a text that ends after a statement
+        assert complete == [0] + [end for end, token in enumerate(tokens, 1) if token == ("PUNCT", ";")]
+        with pytest.raises(FznParseError, match="unexpected end of input"):
+            parse("var")

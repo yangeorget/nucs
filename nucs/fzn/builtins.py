@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from nucs.fzn.errors import FznUnsupportedError
-from nucs.fzn.parser import Id, Term
+from nucs.fzn.parser import Term
 from nucs.propagators.propagators import (
     ALG_ABS_EQ,
     ALG_ADD_C_EQ,
@@ -97,21 +97,90 @@ Handler = Callable[["FznModel", list[Term]], None]
 GCC_MAX_VALUE_NB = 1 << 20
 
 
-def _is_const(model: "FznModel", term: Term) -> bool:
+def _variables(algorithm: int) -> Handler:
     """
-    Returns whether a term resolves to a scalar integer constant.
+    Returns the handler of a builtin whose arguments are the variables of a propagator, in the same order.
+
+    :param algorithm: the propagator id
+    :type algorithm: int
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        model.problem.add_propagator(algorithm, model.var_list_of(args))
+
+    return handler
+
+
+def _comparison(algorithm: int, c: int, swapped: bool = False) -> Handler:
+    """
+    Returns the handler of a comparison of x and y: ``(x, y)``, or ``(x, y, r)`` when r reifies or implies it.
+
+    :param algorithm: the id of the propagator of x <= y + c, or of its reification or implication
+    :type algorithm: int
+    :param c: 0 for a wide comparison, -1 for a strict one
+    :type c: int
+    :param swapped: whether the comparison is y <= x + c (>= and >), defaults to False
+    :type swapped: bool
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        x, y, *reif = args
+        model.problem.add_propagator(algorithm, model.var_list_of([*reif, y, x] if swapped else [*reif, x, y]), [c])
+
+    return handler
+
+
+def _equality(algorithm: int, algorithm_c: int) -> Handler:
+    """
+    Returns the handler of ``(x, y, r)`` where r reifies or implies x = y, or x != y.
+
+    :param algorithm: the propagator id for two variables
+    :type algorithm: int
+    :param algorithm_c: the propagator id for a variable and a constant
+    :type algorithm_c: int
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        x, y, reif = args
+        r = model.var_index_of(reif)
+        operands = _operand_and_constant(model, x, y)
+        if operands is None:
+            model.problem.add_propagator(algorithm, [r, model.var_index_of(x), model.var_index_of(y)])
+        else:
+            operand, c = operands
+            model.problem.add_propagator(algorithm_c, [r, model.var_index_of(operand)], [c])
+
+    return handler
+
+
+def _operand_and_constant(model: "FznModel", x: Term, y: Term) -> tuple[Term, int] | None:
+    """
+    Splits the operands of a symmetric builtin when one of them is a constant.
 
     :param model: the model
     :type model: FznModel
-    :param term: the term
-    :type term: Term
+    :param x: the first operand
+    :type x: Term
+    :param y: the second operand, the constant when the two operands are constants
+    :type y: Term
 
-    :return: True if the term is a constant
-    :rtype: bool
+    :return: the other operand and the value of the constant, or None when the two operands are variables
+    :rtype: Optional[Tuple[Term, int]]
     """
-    if isinstance(term, (bool, int)):
-        return True
-    return isinstance(term, Id) and term.name in model.consts and isinstance(model.consts[term.name], int)
+    for operand, other in ((x, y), (y, x)):
+        c = model.constant_of(other)
+        if c is not None:
+            return operand, c
+    return None
 
 
 def _post_linear(
@@ -150,19 +219,86 @@ def _post_linear(
         model.problem.add_propagator(alg_general, variables, coeffs + [c])
 
 
-def _int_lin_eq(model: "FznModel", args: list[Term]) -> None:
+def _linear(alg_general: int, sum_pos: int, sum_neg: int) -> Handler:
     """
-    Handles ``int_lin_eq(a, x, c)`` as the linear equality sum(a_i * x_i) = c.
+    Returns the handler of ``(a, x, c)`` for sum(a_i * x_i) {=, <=, >=} c, see _post_linear.
+
+    :param alg_general: the general coefficient propagator id
+    :type alg_general: int
+    :param sum_pos: the unit-coefficient propagator id for all coefficients equal to 1
+    :type sum_pos: int
+    :param sum_neg: the unit-coefficient propagator id for all coefficients equal to -1
+    :type sum_neg: int
+
+    :return: the handler
+    :rtype: Handler
     """
-    _post_linear(
-        model,
-        model.int_list_of(args[0]),
-        model.var_list_of(args[1]),
-        model.const_of(args[2]),
-        ALG_LINEAR_EQ_C,
-        ALG_SUM_EQ_C,
-        ALG_SUM_EQ_C,
-    )
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        coeffs, variables, c = model.int_list_of(args[0]), model.var_list_of(args[1]), model.const_of(args[2])
+        _post_linear(model, coeffs, variables, c, alg_general, sum_pos, sum_neg)
+
+    return handler
+
+
+def _linear_equality(algorithm_c: int) -> Handler:
+    """
+    Returns the handler of ``(a, x, c, r)`` where r reifies or implies sum(a_i * x_i) = c, or != c.
+
+    A one-term unit linear compares its variable with c or -c; the other shapes use a sum variable.
+
+    :param algorithm_c: the propagator id for a variable and a constant
+    :type algorithm_c: int
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        coeffs, variables, c = model.int_list_of(args[0]), model.var_list_of(args[1]), model.const_of(args[2])
+        r = model.var_index_of(args[3])
+        if coeffs in ([1], [-1]):
+            model.problem.add_propagator(algorithm_c, [r, variables[0]], [coeffs[0] * c])
+        else:
+            model.problem.add_propagator(algorithm_c, [r, _aux_lin_sum(model, coeffs, variables)], [c])
+
+    return handler
+
+
+def _linear_inequality(algorithm: int, geq: bool = False) -> Handler:
+    """
+    Returns the handler of ``(a, x, c, r)`` where r reifies or implies sum(a_i * x_i) <= c, or >= c.
+
+    A one-term unit linear and the difference pattern ([1, -1] or [-1, 1]), both frequent, are posted directly; the
+    other shapes use a sum variable.
+
+    :param algorithm: the propagator id of r <=> x <= y + c, or of r -> x <= y + c
+    :type algorithm: int
+    :param geq: whether the inequality is >= c, defaults to False
+    :type geq: bool
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        coeffs, variables, c = model.int_list_of(args[0]), model.var_list_of(args[1]), model.const_of(args[2])
+        r = model.var_index_of(args[3])
+        # the sum as x - y
+        if coeffs == [1]:
+            x, y = variables[0], model.var_index_of(0)
+        elif coeffs == [-1]:
+            x, y = model.var_index_of(0), variables[0]
+        elif coeffs == [1, -1]:
+            x, y = variables[0], variables[1]
+        elif coeffs == [-1, 1]:
+            x, y = variables[1], variables[0]
+        else:  # the sum variable and c as a variable: the constant is then 0
+            x, y, c = _aux_lin_sum(model, coeffs, variables), model.var_index_of(args[2]), 0
+        # x - y >= c is y <= x - c
+        model.problem.add_propagator(algorithm, [r, y, x] if geq else [r, x, y], [-c if geq else c])
+
+    return handler
 
 
 def _bool_lin_eq(model: "FznModel", args: list[Term]) -> None:
@@ -182,21 +318,6 @@ def _bool_lin_eq(model: "FznModel", args: list[Term]) -> None:
         model.problem.add_propagator(ALG_SUM_EQ_C, variables + [c], [0])
     else:
         model.problem.add_propagator(ALG_LINEAR_EQ_C, variables + [c], coeffs + [-1, 0])
-
-
-def _int_lin_le(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_le(a, x, c)`` as the linear inequality sum(a_i * x_i) <= c.
-    """
-    _post_linear(
-        model,
-        model.int_list_of(args[0]),
-        model.var_list_of(args[1]),
-        model.const_of(args[2]),
-        ALG_LINEAR_LEQ_C,
-        ALG_SUM_LEQ_C,
-        ALG_SUM_GEQ_C,
-    )
 
 
 def _int_lin_ne(model: "FznModel", args: list[Term]) -> None:
@@ -230,145 +351,6 @@ def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> 
     return s
 
 
-def _unit_rhs(coeffs: list[int], c: int) -> int | None:
-    """
-    Returns the right-hand side of x {=, !=} rhs when a one-term unit linear over ``c`` reduces to it, or None.
-
-    With a = [1] the term is x, with a = [-1] it is -x, so the constraint compares x with c or -c, with a
-    constant-operand propagator and no sum variable.
-
-    :param coeffs: the coefficients
-    :type coeffs: List[int]
-    :param c: the right-hand side constant
-    :type c: int
-
-    :return: the right-hand side for x, or None if the shape is not a unit-coefficient singleton
-    :rtype: Optional[int]
-    """
-    if coeffs == [1]:
-        return c
-    if coeffs == [-1]:
-        return -c
-    return None
-
-
-def _int_lin_eq_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_eq_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) = c.
-
-    A one-term unit linear is posted as r <=> x = c; the other shapes use a sum variable.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    rhs = _unit_rhs(coeffs, c)
-    if rhs is not None:
-        model.problem.add_propagator(ALG_EQ_C_REIF, [r, variables[0]], [rhs])
-    else:
-        model.problem.add_propagator(ALG_EQ_C_REIF, [r, _aux_lin_sum(model, coeffs, variables)], [c])
-
-
-def _int_lin_le_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_le_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) <= c.
-
-    A one-term unit linear and the difference pattern ([1, -1] or [-1, 1]), both frequent, are posted directly with
-    ALG_LEQ_C_REIF; the other shapes use a sum variable.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    if coeffs == [1]:  # r <=> x <= c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[0], model.var_index_of(0)], [c])
-    elif coeffs == [-1]:  # r <=> -x <= c  ==  r <=> 0 <= x + c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(0), variables[0]], [c])
-    elif coeffs == [1, -1]:  # r <=> x - y <= c  ==  r <=> x <= y + c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[0], variables[1]], [c])
-    elif coeffs == [-1, 1]:  # r <=> y - x <= c  ==  r <=> y <= x + c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[1], variables[0]], [c])
-    else:
-        s = _aux_lin_sum(model, coeffs, variables)
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, s, model.var_index_of(args[2])], [0])
-
-
-def _int_lin_ne_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_ne_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) != c.
-
-    A one-term unit linear is posted as r <=> x != c; the other shapes use a sum variable.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    rhs = _unit_rhs(coeffs, c)
-    if rhs is not None:
-        model.problem.add_propagator(ALG_NEQ_C_REIF, [r, variables[0]], [rhs])
-    else:
-        model.problem.add_propagator(ALG_NEQ_C_REIF, [r, _aux_lin_sum(model, coeffs, variables)], [c])
-
-
-def _int_lin_ge(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_ge(a, x, c)`` as the linear inequality sum(a_i * x_i) >= c.
-    """
-    _post_linear(
-        model,
-        model.int_list_of(args[0]),
-        model.var_list_of(args[1]),
-        model.const_of(args[2]),
-        ALG_LINEAR_GEQ_C,
-        ALG_SUM_GEQ_C,
-        ALG_SUM_LEQ_C,
-    )
-
-
-def _int_lin_ge_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_ge_reif(a, x, c, r)`` as r <=> sum(a_i * x_i) >= c.
-
-    A one-term unit linear and the difference pattern ([1, -1] or [-1, 1]) are posted directly with ALG_LEQ_C_REIF; the
-    other shapes use a sum variable.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    if coeffs == [1]:  # r <=> x >= c  ==  r <=> 0 <= x - c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(0), variables[0]], [-c])
-    elif coeffs == [-1]:  # r <=> -x >= c  ==  r <=> x <= -c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[0], model.var_index_of(0)], [-c])
-    elif coeffs == [1, -1]:  # r <=> x - y >= c  ==  r <=> y <= x - c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[1], variables[0]], [-c])
-    elif coeffs == [-1, 1]:  # r <=> y - x >= c  ==  r <=> x <= y - c
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, variables[0], variables[1]], [-c])
-    else:
-        s = _aux_lin_sum(model, coeffs, variables)
-        model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(args[2]), s], [0])
-
-
-def _int_eq(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_eq(x, y)`` as x = y with ALG_EQ, a bound intersection of complexity 1, and not with the linear
-    propagator of complexity n.
-    """
-    model.problem.add_propagator(ALG_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_eq_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_eq_reif(a, b, r)`` as r <=> (a = b): b <=> x = c when an operand is a constant, else b <=> x = y.
-    """
-    reif = model.var_index_of(args[2])
-    x = model.var_index_of(args[0])
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(ALG_EQ_C_REIF, [reif, x], [model.const_of(args[1])])
-    else:
-        model.problem.add_propagator(ALG_EQ_REIF, [reif, x, model.var_index_of(args[1])])
-
-
 def _bool2int(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``bool2int(b, x)`` as x = b; booleans are modelled as 0..1 integer variables.
@@ -392,29 +374,11 @@ def _array_bool_or(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_MAX_EQ, variables)
 
 
-def _bool_or(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``bool_or(a, b, r)`` as r <=> (a or b), i.e. r = max(a, b) over 0..1.
-    """
-    model.problem.add_propagator(
-        ALG_MAX_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-    )
-
-
 def _bool_clause(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``bool_clause(pos, neg)`` as the clause (or of pos) or (or of not neg).
     """
     _post_clause(model, model.var_list_of(args[0]), model.var_list_of(args[1]))
-
-
-def _bool_and(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``bool_and(a, b, r)`` as the reification r <=> (a and b).
-    """
-    model.problem.add_propagator(
-        ALG_AND_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-    )
 
 
 def _bool_not(model: "FznModel", args: list[Term]) -> None:
@@ -425,168 +389,6 @@ def _bool_not(model: "FznModel", args: list[Term]) -> None:
     both.
     """
     model.problem.add_propagator(ALG_SUM_EQ_C, [model.var_index_of(args[0]), model.var_index_of(args[1])], [1])
-
-
-def _bool_eq(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``bool_eq(a, b)`` as a = b.
-    """
-    model.problem.add_propagator(ALG_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_le(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_le(x, y)`` as x <= y.
-    """
-    model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[0]), model.var_index_of(args[1])], [0])
-
-
-def _int_lt(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lt(x, y)`` as x <= y - 1.
-    """
-    model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[0]), model.var_index_of(args[1])], [-1])
-
-
-def _le_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_le_reif(x, y, r)`` / ``bool_le_reif(x, y, r)`` as r <=> x <= y.
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(args[0]), model.var_index_of(args[1])], [0])
-
-
-def _lt_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lt_reif(x, y, r)`` / ``bool_lt_reif(x, y, r)`` as r <=> x <= y - 1.
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(args[0]), model.var_index_of(args[1])], [-1])
-
-
-def _ne_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ne_reif(x, y, r)`` and ``bool_xor(x, y, r)`` as r <=> x != y: r <=> x != c when an operand is a
-    constant, else the var != var propagator.
-    """
-    r = model.var_index_of(args[2])
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(ALG_NEQ_C_REIF, [r, model.var_index_of(args[0])], [model.const_of(args[1])])
-    elif _is_const(model, args[0]):
-        model.problem.add_propagator(ALG_NEQ_C_REIF, [r, model.var_index_of(args[1])], [model.const_of(args[0])])
-    else:
-        model.problem.add_propagator(ALG_NEQ_REIF, [r, model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_eq_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_eq_imp(a, b, r)`` and ``bool_eq_imp(a, b, r)`` as r -> (a = b): r -> x = c when an operand is a
-    constant, else r -> x = y.
-    """
-    reif = model.var_index_of(args[2])
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(ALG_EQ_C_IMP, [reif, model.var_index_of(args[0])], [model.const_of(args[1])])
-    elif _is_const(model, args[0]):
-        model.problem.add_propagator(ALG_EQ_C_IMP, [reif, model.var_index_of(args[1])], [model.const_of(args[0])])
-    else:
-        model.problem.add_propagator(ALG_EQ_IMP, [reif, model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_lin_eq_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_eq_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) = c), as ``int_lin_eq_reif`` with ALG_EQ_C_IMP.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    rhs = _unit_rhs(coeffs, c)
-    if rhs is not None:
-        model.problem.add_propagator(ALG_EQ_C_IMP, [r, variables[0]], [rhs])
-    else:
-        model.problem.add_propagator(ALG_EQ_C_IMP, [r, _aux_lin_sum(model, coeffs, variables)], [c])
-
-
-def _int_lin_le_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_le_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) <= c), as ``int_lin_le_reif`` with ALG_LEQ_C_IMP.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    if coeffs == [1]:  # r -> x <= c
-        model.problem.add_propagator(ALG_LEQ_C_IMP, [r, variables[0], model.var_index_of(0)], [c])
-    elif coeffs == [-1]:  # r -> -x <= c  ==  r -> 0 <= x + c
-        model.problem.add_propagator(ALG_LEQ_C_IMP, [r, model.var_index_of(0), variables[0]], [c])
-    elif coeffs == [1, -1]:  # r -> x - y <= c  ==  r -> x <= y + c
-        model.problem.add_propagator(ALG_LEQ_C_IMP, [r, variables[0], variables[1]], [c])
-    elif coeffs == [-1, 1]:  # r -> y - x <= c  ==  r -> y <= x + c
-        model.problem.add_propagator(ALG_LEQ_C_IMP, [r, variables[1], variables[0]], [c])
-    else:
-        s = _aux_lin_sum(model, coeffs, variables)
-        model.problem.add_propagator(ALG_LEQ_C_IMP, [r, s, model.var_index_of(args[2])], [0])
-
-
-def _le_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_le_imp(x, y, r)`` / ``bool_le_imp(x, y, r)`` as r -> (x <= y).
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_IMP, [r, model.var_index_of(args[0]), model.var_index_of(args[1])], [0])
-
-
-def _ne_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ne_imp(x, y, r)`` and ``bool_xor_imp(x, y, r)`` as r -> (x != y): r -> x != c when an operand is a
-    constant, else the var != var propagator.
-    """
-    r = model.var_index_of(args[2])
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(ALG_NEQ_C_IMP, [r, model.var_index_of(args[0])], [model.const_of(args[1])])
-    elif _is_const(model, args[0]):
-        model.problem.add_propagator(ALG_NEQ_C_IMP, [r, model.var_index_of(args[1])], [model.const_of(args[0])])
-    else:
-        model.problem.add_propagator(ALG_NEQ_IMP, [r, model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _lt_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lt_imp(x, y, r)`` / ``bool_lt_imp(x, y, r)`` as r -> (x <= y - 1).
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_IMP, [r, model.var_index_of(args[0]), model.var_index_of(args[1])], [-1])
-
-
-def _ge_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ge_imp(x, y, r)`` / ``bool_ge_imp(x, y, r)`` as r -> (y <= x).
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_IMP, [r, model.var_index_of(args[1]), model.var_index_of(args[0])], [0])
-
-
-def _gt_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_gt_imp(x, y, r)`` / ``bool_gt_imp(x, y, r)`` as r -> (y <= x - 1).
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_IMP, [r, model.var_index_of(args[1]), model.var_index_of(args[0])], [-1])
-
-
-def _int_lin_ne_imp(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_lin_ne_imp(a, x, c, r)`` as r -> (sum(a_i * x_i) != c), as ``int_lin_ne_reif`` with ALG_NEQ_C_IMP.
-    """
-    coeffs = model.int_list_of(args[0])
-    variables = model.var_list_of(args[1])
-    c = model.const_of(args[2])
-    r = model.var_index_of(args[3])
-    rhs = _unit_rhs(coeffs, c)
-    if rhs is not None:
-        model.problem.add_propagator(ALG_NEQ_C_IMP, [r, variables[0]], [rhs])
-    else:
-        model.problem.add_propagator(ALG_NEQ_C_IMP, [r, _aux_lin_sum(model, coeffs, variables)], [c])
 
 
 def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
@@ -657,66 +459,12 @@ def _bool_and_imp(model: "FznModel", args: list[Term]) -> None:
     _post_and_imp(model, [model.var_index_of(args[0]), model.var_index_of(args[1])], model.var_index_of(args[2]))
 
 
-def _int_ge(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ge(x, y)`` as y <= x.
-    """
-    model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[1]), model.var_index_of(args[0])], [0])
-
-
-def _int_gt(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_gt(x, y)`` as y <= x - 1.
-    """
-    model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[1]), model.var_index_of(args[0])], [-1])
-
-
-def _ge_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ge_reif(x, y, r)`` / ``bool_ge_reif(x, y, r)`` as r <=> y <= x.
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(args[1]), model.var_index_of(args[0])], [0])
-
-
-def _gt_reif(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_gt_reif(x, y, r)`` / ``bool_gt_reif(x, y, r)`` as r <=> y <= x - 1.
-    """
-    r = model.var_index_of(args[2])
-    model.problem.add_propagator(ALG_LEQ_C_REIF, [r, model.var_index_of(args[1]), model.var_index_of(args[0])], [-1])
-
-
 def _bool_xor(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``bool_xor(a, b)`` as a != b and ``bool_xor(a, b, r)`` as the reification r <=> (a != b).
     """
-    if len(args) == 3:
-        _ne_reif(model, args)
-    else:
-        model.problem.add_propagator(ALG_NEQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_ne(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_ne(x, y)`` as x != y.
-    """
-    model.problem.add_propagator(ALG_NEQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
-
-
-def _int_plus(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_plus(x, y, z)`` as x + y = z.
-    """
-    variables = [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-    model.problem.add_propagator(ALG_SUM_EQ, variables)
-
-
-def _int_abs(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_abs(a, b)`` as abs(a) = b.
-    """
-    model.problem.add_propagator(ALG_ABS_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1])])
+    handler = _equality(ALG_NEQ_REIF, ALG_NEQ_C_REIF) if len(args) == 3 else _variables(ALG_NEQ)
+    handler(model, args)
 
 
 def _int_times(model: "FznModel", args: list[Term]) -> None:
@@ -724,18 +472,13 @@ def _int_times(model: "FznModel", args: list[Term]) -> None:
     Handles ``int_times(x, y, z)`` as x * y = z: the constant-factor propagator when x or y is a constant, else the
     general propagator.
     """
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(
-            ALG_MUL_C_EQ, [model.var_index_of(args[0]), model.var_index_of(args[2])], [model.const_of(args[1])]
-        )
-    elif _is_const(model, args[0]):
-        model.problem.add_propagator(
-            ALG_MUL_C_EQ, [model.var_index_of(args[1]), model.var_index_of(args[2])], [model.const_of(args[0])]
-        )
+    x, y, z = args
+    operands = _operand_and_constant(model, x, y)
+    if operands is None:
+        model.problem.add_propagator(ALG_MUL_EQ, model.var_list_of(args))
     else:
-        model.problem.add_propagator(
-            ALG_MUL_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-        )
+        operand, c = operands
+        model.problem.add_propagator(ALG_MUL_C_EQ, model.var_list_of([operand, z]), [c])
 
 
 def _int_mod(model: "FznModel", args: list[Term]) -> None:
@@ -743,14 +486,12 @@ def _int_mod(model: "FznModel", args: list[Term]) -> None:
     Handles ``int_mod(x, y, z)`` as x mod y = z (truncated division: the remainder has the sign of x), with the
     constant-modulus propagator when y is a constant.
     """
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(
-            ALG_MOD_C_EQ, [model.var_index_of(args[0]), model.var_index_of(args[2])], [model.const_of(args[1])]
-        )
+    x, y, z = args
+    c = model.constant_of(y)
+    if c is None:
+        model.problem.add_propagator(ALG_MOD_EQ, model.var_list_of(args))
     else:
-        model.problem.add_propagator(
-            ALG_MOD_EQ, [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-        )
+        model.problem.add_propagator(ALG_MOD_C_EQ, model.var_list_of([x, z]), [c])
 
 
 def _int_div(model: "FznModel", args: list[Term]) -> None:
@@ -758,12 +499,12 @@ def _int_div(model: "FznModel", args: list[Term]) -> None:
     Handles ``int_div(x, y, q)`` as x div y = q (truncated division: rounded toward zero), with the constant-divisor
     propagator when y is a constant, else a decomposition (see _int_div_variable).
     """
-    if _is_const(model, args[1]):
-        model.problem.add_propagator(
-            ALG_DIV_C_EQ, [model.var_index_of(args[0]), model.var_index_of(args[2])], [model.const_of(args[1])]
-        )
+    x, y, q = args
+    c = model.constant_of(y)
+    if c is None:
+        _int_div_variable(model, *model.var_list_of(args))
     else:
-        _int_div_variable(model, model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2]))
+        model.problem.add_propagator(ALG_DIV_C_EQ, model.var_list_of([x, q]), [c])
 
 
 def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
@@ -805,22 +546,6 @@ def _int_div_variable(model: "FznModel", x: int, y: int, q: int) -> None:
     model.problem.add_propagator(ALG_MUL_EQ, [abs_q, abs_y, abs_p])
 
 
-def _int_max(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_max(x, y, z)`` as max(x, y) = z.
-    """
-    variables = [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-    model.problem.add_propagator(ALG_MAX_EQ, variables)
-
-
-def _int_min(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``int_min(x, y, z)`` as min(x, y) = z.
-    """
-    variables = [model.var_index_of(args[0]), model.var_index_of(args[1]), model.var_index_of(args[2])]
-    model.problem.add_propagator(ALG_MIN_EQ, variables)
-
-
 def _array_int_maximum(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``array_int_maximum(m, x)`` as m = max(x).
@@ -857,10 +582,9 @@ def _count_eq(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``count_eq(x, y, c)`` as the number of x_i equal to y is c.
     """
-    if _is_const(model, args[1]) and _is_const(model, args[2]):
-        model.problem.add_propagator(
-            ALG_COUNT_EQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
-        )
+    a, c = model.constant_of(args[1]), model.constant_of(args[2])
+    if a is not None and c is not None:
+        model.problem.add_propagator(ALG_COUNT_EQ_C, model.var_list_of(args[0]), [a, c])
     else:
         _post_count(model, model.var_list_of(args[0]), args[1], model.var_index_of(args[2]))
 
@@ -870,10 +594,9 @@ def _count_geq(model: "FznModel", args: list[Term]) -> None:
     Handles ``count_geq(x, y, c)``: c is at least the number of x_i equal to y, as MiniZinc defines it (``count(x, y) <=
     c``).
     """
-    if _is_const(model, args[1]) and _is_const(model, args[2]):
-        model.problem.add_propagator(
-            ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
-        )
+    a, c = model.constant_of(args[1]), model.constant_of(args[2])
+    if a is not None and c is not None:
+        model.problem.add_propagator(ALG_COUNT_LEQ_C, model.var_list_of(args[0]), [a, c])
     else:
         count = _new_count(model, args[0], args[1])
         model.problem.add_propagator(ALG_LEQ_C, [count, model.var_index_of(args[2])], [0])
@@ -884,10 +607,9 @@ def _count_leq(model: "FznModel", args: list[Term]) -> None:
     Handles ``count_leq(x, y, c)``: c is at most the number of x_i equal to y, as MiniZinc defines it (``count(x, y) >=
     c``).
     """
-    if _is_const(model, args[1]) and _is_const(model, args[2]):
-        model.problem.add_propagator(
-            ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [model.const_of(args[1]), model.const_of(args[2])]
-        )
+    a, c = model.constant_of(args[1]), model.constant_of(args[2])
+    if a is not None and c is not None:
+        model.problem.add_propagator(ALG_COUNT_GEQ_C, model.var_list_of(args[0]), [a, c])
     else:
         count = _new_count(model, args[0], args[1])
         model.problem.add_propagator(ALG_LEQ_C, [model.var_index_of(args[2]), count], [0])
@@ -927,8 +649,9 @@ def _post_count(model: "FznModel", variables: list[int], y: Term, count: int) ->
     :param count: the index of the variable
     :type count: int
     """
-    if _is_const(model, y):
-        model.problem.add_propagator(ALG_COUNT_EQ, variables + [count], [model.const_of(y)])
+    a = model.constant_of(y)
+    if a is not None:
+        model.problem.add_propagator(ALG_COUNT_EQ, variables + [count], [a])
         return
     value = model.var_index_of(y)
     equalities = []
@@ -1350,18 +1073,16 @@ def _array_var_int_element(model: "FznModel", args: list[Term]) -> None:
     index = model.var_index_of(args[0])
     array = model.var_list_of(args[1])
     if array and _is_one_based(model, index):
-        padded = [model.var_index_of(0), *array]
-        if _is_const(model, args[2]):
-            model.problem.add_propagator(ALG_ELEMENT_L_EQ_C, padded + [index], [model.const_of(args[2])])
-        else:
-            model.problem.add_propagator(ALG_ELEMENT_L_EQ, padded + [index, model.var_index_of(args[2])])
-        return
-    index0 = model.problem.add_variable((0, len(array) - 1))
-    model.problem.add_propagator(ALG_ADD_C_EQ, [index, index0], [-1])
-    if _is_const(model, args[2]):
-        model.problem.add_propagator(ALG_ELEMENT_L_EQ_C, array + [index0], [model.const_of(args[2])])
+        array = [model.var_index_of(0), *array]
     else:
-        model.problem.add_propagator(ALG_ELEMENT_L_EQ, array + [index0, model.var_index_of(args[2])])
+        index0 = model.problem.add_variable((0, len(array) - 1))
+        model.problem.add_propagator(ALG_ADD_C_EQ, [index, index0], [-1])
+        index = index0
+    c = model.constant_of(args[2])
+    if c is None:
+        model.problem.add_propagator(ALG_ELEMENT_L_EQ, array + [index, model.var_index_of(args[2])])
+    else:
+        model.problem.add_propagator(ALG_ELEMENT_L_EQ_C, array + [index], [c])
 
 
 def _global_cardinality_low_up(model: "FznModel", args: list[Term]) -> None:
@@ -1412,30 +1133,30 @@ BUILTINS: dict[str, Handler] = {
     "array_var_bool_element": _array_var_int_element,
     "array_var_int_element": _array_var_int_element,
     "bool2int": _bool2int,
-    "bool_and": _bool_and,
+    "bool_and": _variables(ALG_AND_EQ),
     "bool_and_imp": _bool_and_imp,
     "bool_clause": _bool_clause,
     "bool_clause_imp": _bool_clause_imp,
-    "bool_eq": _bool_eq,
-    "bool_eq_imp": _int_eq_imp,
-    "bool_eq_reif": _int_eq_reif,
-    "bool_ge_imp": _ge_imp,
-    "bool_ge_reif": _ge_reif,
-    "bool_gt_imp": _gt_imp,
-    "bool_gt_reif": _gt_reif,
-    "bool_le": _int_le,
-    "bool_le_imp": _le_imp,
-    "bool_le_reif": _le_reif,
+    "bool_eq": _variables(ALG_EQ),
+    "bool_eq_imp": _equality(ALG_EQ_IMP, ALG_EQ_C_IMP),
+    "bool_eq_reif": _equality(ALG_EQ_REIF, ALG_EQ_C_REIF),
+    "bool_ge_imp": _comparison(ALG_LEQ_C_IMP, 0, swapped=True),
+    "bool_ge_reif": _comparison(ALG_LEQ_C_REIF, 0, swapped=True),
+    "bool_gt_imp": _comparison(ALG_LEQ_C_IMP, -1, swapped=True),
+    "bool_gt_reif": _comparison(ALG_LEQ_C_REIF, -1, swapped=True),
+    "bool_le": _comparison(ALG_LEQ_C, 0),
+    "bool_le_imp": _comparison(ALG_LEQ_C_IMP, 0),
+    "bool_le_reif": _comparison(ALG_LEQ_C_REIF, 0),
     "bool_lin_eq": _bool_lin_eq,
-    "bool_lin_le": _int_lin_le,
-    "bool_lt": _int_lt,
-    "bool_lt_imp": _lt_imp,
-    "bool_lt_reif": _lt_reif,
+    "bool_lin_le": _linear(ALG_LINEAR_LEQ_C, ALG_SUM_LEQ_C, ALG_SUM_GEQ_C),
+    "bool_lt": _comparison(ALG_LEQ_C, -1),
+    "bool_lt_imp": _comparison(ALG_LEQ_C_IMP, -1),
+    "bool_lt_reif": _comparison(ALG_LEQ_C_REIF, -1),
     "bool_not": _bool_not,
-    "bool_or": _bool_or,
+    "bool_or": _variables(ALG_MAX_EQ),
     "bool_or_imp": _bool_or_imp,
     "bool_xor": _bool_xor,
-    "bool_xor_imp": _ne_imp,
+    "bool_xor_imp": _equality(ALG_NEQ_IMP, ALG_NEQ_C_IMP),
     "count_eq": _count_eq,
     "count_geq": _count_geq,
     "count_leq": _count_leq,
@@ -1471,41 +1192,41 @@ BUILTINS: dict[str, Handler] = {
     "fzn_value_precede_int": _value_precede,
     "global_cardinality_low_up": _global_cardinality_low_up,
     "increasing_int": _increasing,
-    "int_abs": _int_abs,
+    "int_abs": _variables(ALG_ABS_EQ),
     "int_div": _int_div,
-    "int_eq": _int_eq,
-    "int_eq_imp": _int_eq_imp,
-    "int_eq_reif": _int_eq_reif,
-    "int_ge": _int_ge,
-    "int_ge_imp": _ge_imp,
-    "int_ge_reif": _ge_reif,
-    "int_gt": _int_gt,
-    "int_gt_imp": _gt_imp,
-    "int_gt_reif": _gt_reif,
-    "int_le": _int_le,
-    "int_le_imp": _le_imp,
-    "int_le_reif": _le_reif,
-    "int_lin_eq": _int_lin_eq,
-    "int_lin_eq_imp": _int_lin_eq_imp,
-    "int_lin_eq_reif": _int_lin_eq_reif,
-    "int_lin_ge": _int_lin_ge,
-    "int_lin_ge_reif": _int_lin_ge_reif,
-    "int_lin_le": _int_lin_le,
-    "int_lin_le_imp": _int_lin_le_imp,
-    "int_lin_le_reif": _int_lin_le_reif,
+    "int_eq": _variables(ALG_EQ),
+    "int_eq_imp": _equality(ALG_EQ_IMP, ALG_EQ_C_IMP),
+    "int_eq_reif": _equality(ALG_EQ_REIF, ALG_EQ_C_REIF),
+    "int_ge": _comparison(ALG_LEQ_C, 0, swapped=True),
+    "int_ge_imp": _comparison(ALG_LEQ_C_IMP, 0, swapped=True),
+    "int_ge_reif": _comparison(ALG_LEQ_C_REIF, 0, swapped=True),
+    "int_gt": _comparison(ALG_LEQ_C, -1, swapped=True),
+    "int_gt_imp": _comparison(ALG_LEQ_C_IMP, -1, swapped=True),
+    "int_gt_reif": _comparison(ALG_LEQ_C_REIF, -1, swapped=True),
+    "int_le": _comparison(ALG_LEQ_C, 0),
+    "int_le_imp": _comparison(ALG_LEQ_C_IMP, 0),
+    "int_le_reif": _comparison(ALG_LEQ_C_REIF, 0),
+    "int_lin_eq": _linear(ALG_LINEAR_EQ_C, ALG_SUM_EQ_C, ALG_SUM_EQ_C),
+    "int_lin_eq_imp": _linear_equality(ALG_EQ_C_IMP),
+    "int_lin_eq_reif": _linear_equality(ALG_EQ_C_REIF),
+    "int_lin_ge": _linear(ALG_LINEAR_GEQ_C, ALG_SUM_GEQ_C, ALG_SUM_LEQ_C),
+    "int_lin_ge_reif": _linear_inequality(ALG_LEQ_C_REIF, geq=True),
+    "int_lin_le": _linear(ALG_LINEAR_LEQ_C, ALG_SUM_LEQ_C, ALG_SUM_GEQ_C),
+    "int_lin_le_imp": _linear_inequality(ALG_LEQ_C_IMP),
+    "int_lin_le_reif": _linear_inequality(ALG_LEQ_C_REIF),
     "int_lin_ne": _int_lin_ne,
-    "int_lin_ne_imp": _int_lin_ne_imp,
-    "int_lin_ne_reif": _int_lin_ne_reif,
-    "int_lt": _int_lt,
-    "int_lt_imp": _lt_imp,
-    "int_lt_reif": _lt_reif,
-    "int_max": _int_max,
-    "int_min": _int_min,
+    "int_lin_ne_imp": _linear_equality(ALG_NEQ_C_IMP),
+    "int_lin_ne_reif": _linear_equality(ALG_NEQ_C_REIF),
+    "int_lt": _comparison(ALG_LEQ_C, -1),
+    "int_lt_imp": _comparison(ALG_LEQ_C_IMP, -1),
+    "int_lt_reif": _comparison(ALG_LEQ_C_REIF, -1),
+    "int_max": _variables(ALG_MAX_EQ),
+    "int_min": _variables(ALG_MIN_EQ),
     "int_mod": _int_mod,
-    "int_ne": _int_ne,
-    "int_ne_imp": _ne_imp,
-    "int_ne_reif": _ne_reif,
-    "int_plus": _int_plus,
+    "int_ne": _variables(ALG_NEQ),
+    "int_ne_imp": _equality(ALG_NEQ_IMP, ALG_NEQ_C_IMP),
+    "int_ne_reif": _equality(ALG_NEQ_REIF, ALG_NEQ_C_REIF),
+    "int_plus": _variables(ALG_SUM_EQ),
     "int_times": _int_times,
     "lex_less_int": _lex_less,
     "lex_lesseq_int": _lex_lesseq,

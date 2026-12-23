@@ -16,7 +16,7 @@ restarts and the last-conflict setting of the solver.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 from nucs.fzn.model import FznModel
 from nucs.fzn.parser import Ann, Id
@@ -75,6 +75,10 @@ _DOM_HEURISTICS = {
     "indomain_reverse_split": DOM_HEURISTIC_SPLIT_HIGH,
 }
 
+# The annotations that give a search over an array of variables, with its selectors.
+SEARCH_ANNOTATIONS = ("int_search", "bool_search")
+# A search over some variables: the variables, the variable heuristic, the domain heuristic.
+SearchPhase = tuple[list[int], int, int]
 
 # the restart annotations whose only argument is the scale
 _SCALED_RESTARTS = {
@@ -233,13 +237,13 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     :return: the ordered searches, or SEARCHES_DEFAULT when there is no supported search annotation
     :rtype: Sequence[Search]
     """
-    warm_phases: list[tuple[list[int], int, int]] = []
-    search: list[tuple[list[int], int, int]] = []
+    warm_phases: list[SearchPhase] = []
+    search: list[SearchPhase] = []
     for annotation in model.solve.annotations:
         if annotation.name in WARM_START_ANNOTATIONS:
-            warm_phases.extend(_flatten_searches(model, annotation))
+            warm_phases.extend(_search_phases(model, annotation))
         elif not search:
-            search = _flatten_searches(model, annotation)
+            search = _search_phases(model, annotation)
     # a warm start is a hint: the search annotation keeps its variables, and the warm phase takes only the other
     # variables, before the catch-all
     nested = search + warm_phases
@@ -277,13 +281,12 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     :return: the ordered list of searches
     :rtype: List[Search]
     """
-    annotated: list[int] = []
-    seen: set = set()
-    for annotation in model.solve.annotations:
-        for variable in _annotated_variables(model, annotation):
-            if variable not in seen:
-                seen.add(variable)
-                annotated.append(variable)
+    # each variable once, in the order of the annotations; the selectors are not read, so they give no warning
+    seen: dict[int, None] = {}
+    for annotation in _leaf_annotations(model.solve.annotations):
+        if annotation.name in SEARCH_ANNOTATIONS and annotation.args:
+            seen.update(dict.fromkeys(model.var_list_of(annotation.args[0])))
+    annotated = list(seen)
     remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
     if not lcg:
         # dom/wdeg takes the smallest value: the warm start needs its own search that tries the saved values
@@ -317,138 +320,80 @@ def warm_start_values(model: FznModel) -> dict[int, int]:
     :rtype: Dict[int, int]
     """
     values: dict[int, int] = {}
-    for annotation in model.solve.annotations:
-        for variables, warm in _warm_starts(model, annotation):
-            for variable, value in zip(variables, warm):
+    for annotation in _leaf_annotations(model.solve.annotations):
+        if annotation.name == "warm_start" and len(annotation.args) == 2:
+            for variable, value in zip(model.var_list_of(annotation.args[0]), model.int_list_of(annotation.args[1])):
                 values.setdefault(variable, value)
     return values
 
 
-def _warm_starts(model: FznModel, annotation: Ann) -> list[tuple[list[int], list[int]]]:
+def _leaf_annotations(annotations: Iterable[Ann]) -> Iterator[Ann]:
     """
-    Returns the (variables, values) pairs of the ``warm_start`` annotations in an annotation, recursing into
-    ``seq_search`` and ``warm_start_array``.
+    Iterates over annotations, with the content of each ``seq_search`` and ``warm_start_array`` in its place, at any
+    depth.
 
-    :param model: the built model
-    :type model: FznModel
-    :param annotation: the annotation
-    :type annotation: Ann
+    :param annotations: the annotations
+    :type annotations: Iterable[Ann]
 
-    :return: the pairs, in order
-    :rtype: List[Tuple[List[int], List[int]]]
+    :return: an iterator over the annotations that contain no other one
+    :rtype: Iterator[Ann]
     """
-    if (
-        annotation.name in ("seq_search", "warm_start_array")
-        and annotation.args
-        and isinstance(annotation.args[0], list)
-    ):
-        return [pair for item in annotation.args[0] if isinstance(item, Ann) for pair in _warm_starts(model, item)]
-    if annotation.name == "warm_start" and len(annotation.args) == 2:
-        return [(model.var_list_of(annotation.args[0]), model.int_list_of(annotation.args[1]))]
-    return []
+    for annotation in annotations:
+        args = annotation.args
+        if annotation.name in ("seq_search", "warm_start_array") and args and isinstance(args[0], list):
+            yield from _leaf_annotations(item for item in args[0] if isinstance(item, Ann))
+        else:
+            yield annotation
 
 
-def _annotated_variables(model: FznModel, annotation: Ann) -> list[int]:
+def _search_phases(model: FznModel, annotation: Ann) -> list[SearchPhase]:
     """
-    Returns the variables of a search annotation, in order, also in ``seq_search``. It reads no selector, so the
-    selectors that a free search ignores give no warning.
+    Translates a search annotation of the solve item, and drops what is not supported.
 
     :param model: the built model
     :type model: FznModel
     :param annotation: the search annotation
     :type annotation: Ann
 
-    :return: the variables, possibly with repetitions
-    :rtype: List[int]
+    :return: one phase for each nested ``int_search``, ``bool_search`` and ``warm_start``, in order
+    :rtype: List[SearchPhase]
     """
-    if annotation.name == "seq_search" and annotation.args and isinstance(annotation.args[0], list):
-        return [v for item in annotation.args[0] if isinstance(item, Ann) for v in _annotated_variables(model, item)]
-    if annotation.name in ("int_search", "bool_search") and annotation.args:
-        return model.var_list_of(annotation.args[0])
-    return []
+    phases: list[SearchPhase] = []
+    for leaf in _leaf_annotations([annotation]):
+        if leaf.name == "warm_start" and len(leaf.args) == 2:
+            phases.append(
+                (model.var_list_of(leaf.args[0]), VAR_HEURISTIC_FIRST_NOT_INSTANTIATED, DOM_HEURISTIC_SAVED_VALUE)
+            )
+        elif leaf.name in SEARCH_ANNOTATIONS and leaf.args:
+            variables = model.var_list_of(leaf.args[0])
+            var_heuristic = _heuristic_of(leaf, 1, _VAR_HEURISTICS, "input_order", "variable")
+            dom_heuristic = _heuristic_of(leaf, 2, _DOM_HEURISTICS, "indomain_min", "value")
+            phases.append((variables, var_heuristic, dom_heuristic))
+    return phases
 
 
-def _flatten_searches(model: FznModel, annotation: Ann) -> list[tuple[list[int], int, int]]:
+def _heuristic_of(annotation: Ann, position: int, heuristics: dict[str, int], default: str, kind: str) -> int:
     """
-    Flattens a search annotation into (variables, variable heuristic, domain heuristic) triples, also in nested
-    ``seq_search``, and drops the unsupported ones.
+    Returns the NuCS heuristic for a selector of a search annotation. An unknown selector gives the default and a
+    warning.
 
-    :param model: the built model
-    :type model: FznModel
     :param annotation: the search annotation
     :type annotation: Ann
+    :param position: the position of the selector in the arguments, which can lack it
+    :type position: int
+    :param heuristics: the heuristic id for each selector
+    :type heuristics: Dict[str, int]
+    :param default: the selector to use when there is none, or an unknown one
+    :type default: str
+    :param kind: what the selector selects, for the warning
+    :type kind: str
 
-    :return: the flattened list of search triples (empty when nothing is supported)
-    :rtype: List[Tuple[List[int], int, int]]
-    """
-    if (
-        annotation.name in ("seq_search", "warm_start_array")
-        and annotation.args
-        and isinstance(annotation.args[0], list)
-    ):
-        flattened: list[tuple[list[int], int, int]] = []
-        for item in annotation.args[0]:
-            if isinstance(item, Ann):
-                flattened.extend(_flatten_searches(model, item))
-        return flattened
-    if annotation.name == "warm_start" and len(annotation.args) == 2:
-        return [
-            (model.var_list_of(annotation.args[0]), VAR_HEURISTIC_FIRST_NOT_INSTANTIATED, DOM_HEURISTIC_SAVED_VALUE)
-        ]
-    single = _single_search(model, annotation)
-    return [single] if single is not None else []
-
-
-def _single_search(model: FznModel, annotation: Ann) -> tuple[list[int], int, int] | None:
-    """
-    Translates a single ``int_search``/``bool_search`` annotation into a NuCS search configuration.
-
-    :param model: the built model
-    :type model: FznModel
-    :param annotation: the search annotation
-    :type annotation: Ann
-
-    :return: a triple (search variables, variable heuristic, domain heuristic), or None when the annotation
-             is not a supported search
-    :rtype: Optional[Tuple[List[int], int, int]]
-    """
-    if annotation.name in ("int_search", "bool_search") and annotation.args:
-        search_variables = model.var_list_of(annotation.args[0])
-        var_heuristic = _var_heuristic_of(annotation.args[1] if len(annotation.args) > 1 else None)
-        dom_heuristic = _dom_heuristic_of(annotation.args[2] if len(annotation.args) > 2 else None)
-        return search_variables, var_heuristic, dom_heuristic
-    return None
-
-
-def _var_heuristic_of(term: object) -> int:
-    """
-    Returns the NuCS variable heuristic for a FlatZinc selector term, defaulting to first-not-instantiated.
-
-    :param term: the selector term (an Id) or None
-    :type term: object
-
-    :return: the variable heuristic id
+    :return: the heuristic id
     :rtype: int
     """
-    if isinstance(term, Id):
-        if term.name not in _VAR_HEURISTICS:
-            logger.warning(f"Unsupported variable selector {term.name}, branching as input_order instead")
-        return _VAR_HEURISTICS.get(term.name, VAR_HEURISTIC_FIRST_NOT_INSTANTIATED)
-    return VAR_HEURISTIC_FIRST_NOT_INSTANTIATED
-
-
-def _dom_heuristic_of(term: object) -> int:
-    """
-    Returns the NuCS domain heuristic for a FlatZinc selector term, defaulting to min-value.
-
-    :param term: the selector term (an Id) or None
-    :type term: object
-
-    :return: the domain heuristic id
-    :rtype: int
-    """
-    if isinstance(term, Id):
-        if term.name not in _DOM_HEURISTICS:
-            logger.warning(f"Unsupported value selector {term.name}, branching as indomain_min instead")
-        return _DOM_HEURISTICS.get(term.name, DOM_HEURISTIC_MIN_VALUE)
-    return DOM_HEURISTIC_MIN_VALUE
+    selector = annotation.args[position] if len(annotation.args) > position else None
+    name = selector.name if isinstance(selector, Id) else default
+    if name not in heuristics:
+        logger.warning(f"Unsupported {kind} selector {name}, branching as {default} instead")
+        name = default
+    return heuristics[name]
