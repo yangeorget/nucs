@@ -20,7 +20,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import write_clamped_literal, write_literal
+from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
 @njit(cache=True)
@@ -88,5 +88,8 @@ def explain_add_c_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: 
         row = write_literal(out, 0, 0, DOMAIN_MIN, x_min)
         return write_clamped_literal(out, row, 1, DOMAIN_MAX, x_min + c - 1)
     x_max = int(domains[0, DOMAIN_MAX])
-    row = write_literal(out, 0, 0, DOMAIN_MAX, x_max)
-    return write_clamped_literal(out, row, 1, DOMAIN_MIN, x_max + c + 1)
+    if x_max + c < domains[1, DOMAIN_MIN]:  # x + c is below y
+        row = write_literal(out, 0, 0, DOMAIN_MAX, x_max)
+        return write_clamped_literal(out, row, 1, DOMAIN_MIN, x_max + c + 1)
+    # x and y are one variable, and the write-back of the copies failed
+    return explain_naive(domains, parameters, var_idx, side, value, out)

@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MIN
 from nucs.propagators.comparisons import filter_leq_c
-from nucs.propagators.explanations import write_clamped_literal, write_literal
+from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
 @njit(cache=True)
@@ -82,5 +82,7 @@ def explain_leq_c(domains: NDArray, parameters: NDArray, var_idx: int, side: int
     if var_idx == 1:
         return write_clamped_literal(out, 0, 0, DOMAIN_MIN, value + c)
     x_min = int(domains[0, DOMAIN_MIN])
+    if x_min - c <= domains[1, DOMAIN_MAX]:  # x and y are one variable, and the write-back of the copies failed
+        return explain_naive(domains, parameters, var_idx, side, value, out)
     row = write_literal(out, 0, 0, DOMAIN_MIN, x_min)
     return write_clamped_literal(out, row, 1, DOMAIN_MAX, x_min - c - 1)

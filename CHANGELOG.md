@@ -136,6 +136,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   and without the JIT. A FlatZinc model rarely gets there: its unbounded integers are in +-2^27. Found when the filters
   of the 13 comparison propagators were put in one module, `nucs/propagators/comparisons.py`. A test now checks each of
   these propagators at the two limits.
+- **`LcgSolver(debug=True)` stopped on a correct model with a variable two times in `leq_c_reif` or `leq_c_imp`.**
+  With `b = 1` and `x` in `0..3`, `add_propagator(ALG_LEQ_C_REIF, [b, x, x], [-1])` gave an `AssertionError` in place of
+  no solution. The propagator narrowed the two copies of `x` to different values, and the explanation of this failure
+  had a literal that was not true. It is now the naive one: the bounds of all the variables. No wrong answer was found
+  without the debug mode. The code review of the explanations of `leq_c` and `add_c_eq` found it (see "Changed").
 - **A FlatZinc text that stops after `var` gave a `TypeError`.** The error was `cannot unpack non-iterable NoneType
   object`. It is now a `FznParseError` with the message `unexpected end of input`, as at the other places where the text
   can stop. A test now cuts a text after each token.

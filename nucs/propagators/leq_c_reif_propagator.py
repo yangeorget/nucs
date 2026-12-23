@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_reified
-from nucs.propagators.explanations import write_clamped_literal, write_literal
+from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
 @njit(cache=True)
@@ -83,11 +83,16 @@ def explain_leq_c_reif(domains: NDArray, parameters: NDArray, var_idx: int, side
         row = write_literal(out, 0, 0, DOMAIN_MAX, 0)
         return write_clamped_literal(out, row, 1, DOMAIN_MAX, value + c + 1)
     if (var_idx < 0 and domains[0, DOMAIN_MIN] == 1) or (var_idx == 0 and side == DOMAIN_MAX):
-        # x <= y + c is false
-        row = write_literal(out, 0, 0, DOMAIN_MIN, 1) if var_idx < 0 else 0
-        row = write_literal(out, row, 1, DOMAIN_MIN, domains[1, DOMAIN_MIN])
-        return write_clamped_literal(out, row, 2, DOMAIN_MAX, int(domains[1, DOMAIN_MIN]) - c - 1)
-    # x <= y + c is true
-    row = write_literal(out, 0, 0, DOMAIN_MAX, 0) if var_idx < 0 else 0
-    row = write_literal(out, row, 1, DOMAIN_MAX, domains[1, DOMAIN_MAX])
-    return write_clamped_literal(out, row, 2, DOMAIN_MIN, int(domains[1, DOMAIN_MAX]) - c)
+        x_min = int(domains[1, DOMAIN_MIN])
+        if x_min - c > domains[2, DOMAIN_MAX]:  # x <= y + c is false
+            row = write_literal(out, 0, 0, DOMAIN_MIN, 1) if var_idx < 0 else 0
+            row = write_literal(out, row, 1, DOMAIN_MIN, x_min)
+            return write_clamped_literal(out, row, 2, DOMAIN_MAX, x_min - c - 1)
+    else:
+        x_max = int(domains[1, DOMAIN_MAX])
+        if x_max - c <= domains[2, DOMAIN_MIN]:  # x <= y + c is true
+            row = write_literal(out, 0, 0, DOMAIN_MAX, 0) if var_idx < 0 else 0
+            row = write_literal(out, row, 1, DOMAIN_MAX, x_max)
+            return write_clamped_literal(out, row, 2, DOMAIN_MIN, x_max - c)
+    # two of b, x and y are one variable, and the write-back of the copies failed
+    return explain_naive(domains, parameters, var_idx, side, value, out)
