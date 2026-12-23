@@ -84,6 +84,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **`eq_reif`, `neq_reif` and `leq_c` report the entailment earlier.** They report it in the call that makes the
   constraint always true, as the other comparison propagators do. Before, they made one more call when a variable
   changed. The domains and the search are the same, with fewer propagator calls.
+- **`leq_c` and `add_c_eq` have exact explanations for `LcgSolver`.** They had the naive explanation: the four bounds of
+  the two variables. One literal is sufficient for a new bound, and two for a failure. With `LcgSolver`, all the
+  solutions of `LangfordProblem(3, 10)` take 381 ms instead of 496 ms, with 40% fewer learned literals, and the proof
+  that `LangfordProblem(2, 9)` has no solution takes 159 ms instead of 196 ms.
 - **`lexleq` is 7% faster on a model that it dominates.** Its four functions are now inlined. On a 6 x 9 matrix with
   ordered rows and columns, the solve time goes from 1,809 ms to 1,686 ms (median of 5 runs), with the same tree.
 - **`fzn-nucs` uses the propagators for a constant in more cases.** `int_eq_reif(5, x, r)` and `bool_eq_reif(true, b, r)`,
@@ -127,11 +131,16 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **The comparison propagators gave wrong results when a bound passed an int32 limit.** With `b = 0` and
   `x = c = 2147483647`, `eq_c_reif` returned a consistent status and the domain `[-2147483648, 2147483646]`; without the
   JIT it raised an `OverflowError`. `leq_c`, `leq_c_reif` and `leq_c_imp` stored `y + c` or `x - c` before they tested
-  it, so a sum outside int32 became a bound at the other limit, and the explanation of `leq_c_reif` for `LcgSolver` could
-  give a false literal. They now find the inconsistency first, and the results are the same with and without the JIT. A
-  FlatZinc model rarely gets there: its unbounded integers are in +-2^27. Found when the filters of the 13 comparison
-  propagators were put in one module, `nucs/propagators/comparisons.py`. A test now checks each of these propagators at
-  the two limits.
+  it, so a sum outside int32 became a bound at the other limit, and so did `add_c_eq`. The explanation of `leq_c_reif`
+  for `LcgSolver` could give a false literal. They now find the inconsistency first, and the results are the same with
+  and without the JIT. A FlatZinc model rarely gets there: its unbounded integers are in +-2^27. Found when the filters
+  of the 13 comparison propagators were put in one module, `nucs/propagators/comparisons.py`. A test now checks each of
+  these propagators at the two limits.
+- **`LcgSolver(debug=True)` stopped on a correct model with a variable two times in `leq_c_reif` or `leq_c_imp`.**
+  With `b = 1` and `x` in `0..3`, `add_propagator(ALG_LEQ_C_REIF, [b, x, x], [-1])` gave an `AssertionError` in place of
+  no solution. The propagator narrowed the two copies of `x` to different values, and the explanation of this failure
+  had a literal that was not true. It is now the naive one: the bounds of all the variables. No wrong answer was found
+  without the debug mode. The code review of the explanations of `leq_c` and `add_c_eq` found it (see "Changed").
 - **A FlatZinc text that stops after `var` gave a `TypeError`.** The error was `cannot unpack non-iterable NoneType
   object`. It is now a `FznParseError` with the message `unexpected end of input`, as at the other places where the text
   can stop. A test now cuts a text after each token.

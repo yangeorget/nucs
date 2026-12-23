@@ -13,7 +13,7 @@
 
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.leq_c_propagator import compute_domains_leq_c
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -36,3 +36,23 @@ class TestLeqC(PropagatorTest):
         expected_domains: list[list[int]] | None,
     ) -> None:
         self.assert_compute_domains(compute_domains_leq_c, domains, parameters, consistency_result, expected_domains)
+
+    @pytest.mark.parametrize(
+        "domains,parameters,literal,expected_rows",
+        [
+            # x <= y + 1
+            ([(0, 9), (0, 4)], [1], (0, DOMAIN_MAX, 5), [(1, DOMAIN_MAX, 4)]),
+            # y >= x - 1, a weaker literal than the bound of the call
+            ([(6, 9), (0, 9)], [1], (1, DOMAIN_MIN, 3), [(0, DOMAIN_MIN, 4)]),
+            # x is above y + 1: failure
+            ([(8, 9), (0, 4)], [1], (-1, DOMAIN_MIN, 0), [(0, DOMAIN_MIN, 8), (1, DOMAIN_MAX, 6)]),
+        ],
+    )
+    def test_explain(
+        self,
+        domains: list[tuple[int, int]],
+        parameters: list[int],
+        literal: tuple[int, int, int],
+        expected_rows: list[tuple[int, int, int]],
+    ) -> None:
+        self.assert_explain(compute_domains_leq_c, domains, parameters, literal, expected_rows)

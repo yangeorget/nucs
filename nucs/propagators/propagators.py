@@ -25,7 +25,7 @@ from nucs.constants import (
 )
 from nucs.numba_helper import NUMBA_DISABLE_JIT, function_ptr_from_address
 from nucs.propagators.abs_eq_propagator import compute_domains_abs_eq, get_triggers_abs_eq
-from nucs.propagators.add_c_eq_propagator import compute_domains_add_c_eq
+from nucs.propagators.add_c_eq_propagator import compute_domains_add_c_eq, explain_add_c_eq
 from nucs.propagators.alldifferent_propagator import (
     compute_domains_alldifferent,
     explain_alldifferent,
@@ -89,7 +89,7 @@ from nucs.propagators.if_then_else_propagator import compute_domains_if_then_els
 from nucs.propagators.increasing_propagator import compute_domains_increasing
 from nucs.propagators.inverse_propagator import compute_domains_inverse
 from nucs.propagators.leq_c_imp_propagator import compute_domains_leq_c_imp, get_triggers_leq_c_imp
-from nucs.propagators.leq_c_propagator import compute_domains_leq_c, get_triggers_leq_c
+from nucs.propagators.leq_c_propagator import compute_domains_leq_c, explain_leq_c, get_triggers_leq_c
 from nucs.propagators.leq_c_reif_propagator import compute_domains_leq_c_reif, explain_leq_c_reif
 from nucs.propagators.lexleq_propagator import compute_domains_lexleq, get_state_lexleq
 from nucs.propagators.linear_eq_c_propagator import (
@@ -515,7 +515,9 @@ def register_propagator(
 
 
 ALG_ABS_EQ = register_propagator(get_triggers_abs_eq, get_complexity_constant, compute_domains_abs_eq)
-ALG_ADD_C_EQ = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_add_c_eq)
+ALG_ADD_C_EQ = register_propagator(
+    get_triggers_min_max, get_complexity_constant, compute_domains_add_c_eq, explain_fct=explain_add_c_eq
+)
 ALG_AND_EQ = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_and_eq)
 ALG_ARG_MAX = register_propagator(
     get_triggers_min_max, get_complexity_linear, compute_domains_arg_max, explain_fct=explain_arg_max
@@ -700,7 +702,9 @@ ALG_INVERSE = register_propagator(
     get_state_fct=get_state_change_report,
     reports_changes=True,
 )
-ALG_LEQ_C = register_propagator(get_triggers_leq_c, get_complexity_constant, compute_domains_leq_c)
+ALG_LEQ_C = register_propagator(
+    get_triggers_leq_c, get_complexity_constant, compute_domains_leq_c, explain_fct=explain_leq_c
+)
 ALG_LEQ_C_IMP = register_propagator(
     get_triggers_leq_c_imp, get_complexity_constant, compute_domains_leq_c_imp, explain_fct=explain_leq_c_reif
 )

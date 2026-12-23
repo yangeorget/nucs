@@ -32,7 +32,15 @@ from nucs.heuristics.heuristics import (
     VAR_HEURISTIC_SMALLEST_DOMAIN,
 )
 from nucs.problems.problem import Problem
-from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LEQ_C, ALG_LINEAR_LEQ_C, ALG_NEQ
+from nucs.propagators.propagators import (
+    ALG_ADD_C_EQ,
+    ALG_ALLDIFFERENT,
+    ALG_LEQ_C,
+    ALG_LEQ_C_IMP,
+    ALG_LEQ_C_REIF,
+    ALG_LINEAR_LEQ_C,
+    ALG_NEQ,
+)
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.choicepoints import (
     CHOICEPOINT_ITRAIL_MARK,
@@ -337,6 +345,29 @@ class TestLcgSolver:
             )
             found = sorted(tuple(solution.tolist()) for solution in LcgSolver(problem, debug=True).find_all())
             assert found == expected, f"{bounds} {problem.propagators}"
+
+    @pytest.mark.parametrize(
+        "algorithm,variable_lists,holds",
+        [
+            (ALG_LEQ_C, [[1, 1]], lambda x, y, c: x <= y + c),
+            (ALG_ADD_C_EQ, [[1, 1]], lambda x, y, c: x + c == y),
+            (ALG_LEQ_C_REIF, [[0, 1, 1], [0, 0, 1], [0, 1, 0], [0, 0, 0]], lambda b, x, y, c: b == (x <= y + c)),
+            (ALG_LEQ_C_IMP, [[0, 1, 1], [0, 0, 1], [0, 1, 0], [0, 0, 0]], lambda b, x, y, c: b == 0 or x <= y + c),
+        ],
+        ids=["leq_c", "add_c_eq", "leq_c_reif", "leq_c_imp"],
+    )
+    def test_find_all_with_copies_in_a_comparison_against_brute_force(
+        self, algorithm: int, variable_lists: list[list[int]], holds: Callable[..., bool]
+    ) -> None:
+        # the call succeeds and the write-back of the copies fails: the explanation cannot say that x and y are too far
+        # from each other, because their domains are the same
+        for variables, c, bounds in itertools.product(variable_lists, range(-2, 3), [(0, 0), (1, 1), (0, 1)]):
+            problem = Problem([bounds, (0, 3)])
+            problem.add_propagator(algorithm, variables, [c])
+            points = itertools.product(range(bounds[0], bounds[1] + 1), range(4))
+            expected = [point for point in points if holds(*[point[v] for v in variables], c)]
+            solver = LcgSolver(problem, debug=True, log_level=LOG_LEVEL_ERROR)
+            assert sorted(tuple(solution.tolist()) for solution in solver.find_all()) == expected, f"{variables} {c}"
 
     @pytest.mark.parametrize("mode", [None, OPTIM_PRUNE, OPTIM_RESET])
     def test_random_problems_against_brute_force(self, mode: str | None) -> None:
