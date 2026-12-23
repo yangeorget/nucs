@@ -458,9 +458,9 @@ class TreeSearchSolver(Solver):
     @abstractmethod
     def _backtrack(self) -> bool:
         """
-        Backtracks by forwarding the solver state to the compiled backtrack of the solver.
+        Moves the search on from a solution, so that the next search loop does not find it again.
 
-        :return: true iff it was possible to backtrack
+        :return: false when no solution is left; when true, the next search loop can also find that none is left
         :rtype: bool
         """
         ...
