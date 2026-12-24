@@ -60,16 +60,16 @@ def compute_domains_sum_leq_c(domains: NDArray, parameters: NDArray, prop_state:
     :rtype: int
     """
     n = len(domains)
-    domain_sum_min = domain_sum_max = -int(parameters[0])
+    sum_min = sum_max = -int(parameters[0])
     unbound_count = 0
     for i in range(n):
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
-        domain_sum_min += x_max
-        domain_sum_max += x_min
+        sum_max += x_max
+        sum_min += x_min
         if x_min < x_max:
             unbound_count += 1
-    if domain_sum_min <= 0:
+    if sum_max <= 0:
         return PROP_ENTAILMENT
     if unbound_count == 0:
         return PROP_INCONSISTENCY
@@ -79,7 +79,7 @@ def compute_domains_sum_leq_c(domains: NDArray, parameters: NDArray, prop_state:
         x_max = domains[i, DOMAIN_MAX]
         if x_min == x_max:
             continue
-        new_max = x_min - domain_sum_max
+        new_max = x_min - sum_min
         if new_max < x_max:
             domains[i, DOMAIN_MAX] = new_max
             changed = True

@@ -180,7 +180,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   went into the state of the next propagator. With such a propagator for `x0 <= x1`, before a `count_eq_c` on 17
   variables, the search found 120 solutions in place of 121; without the JIT it raised an `IndexError`. The default
   block now has the report cell when `reports_changes` is true, so `get_state_fct=get_state_change_report` is no
-  longer necessary. The index of the cell is the new constant `STATE_REPORT` of `nucs.constants`, for a block with no
+  longer necessary. When the `get_state_fct` that is given reserves no hint cell, the init of the problem now raises a
+  `ValueError`. The index of the cell is the new constant `STATE_REPORT` of `nucs.constants`, for a block with no
   trailed cell. No propagator of NuCS was affected: each one gave its `get_state_fct`. Found when the registrations
   were simplified.
 

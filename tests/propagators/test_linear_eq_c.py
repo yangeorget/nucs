@@ -141,20 +141,20 @@ def _one_pass_fixpoint(bounds: list[tuple[int, int]], factors: list[int], c: int
     while True:
         sum_min = sum_max = -c
         for (lo, hi), a in zip(domains, factors):
-            sum_min += a * hi if a > 0 else a * lo
-            sum_max += a * lo if a > 0 else a * hi
-        if sum_max > 0 or sum_min < 0:
+            sum_max += a * hi if a > 0 else a * lo
+            sum_min += a * lo if a > 0 else a * hi
+        if sum_min > 0 or sum_max < 0:
             return PROP_INCONSISTENCY, domains
-        if sum_min == sum_max:
+        if sum_max == sum_min:
             return PROP_ENTAILMENT, domains
         changed = False
         for d, a in zip(domains, factors):
             if a == 0 or d[0] == d[1]:
                 continue
             if a > 0:
-                new_min, new_max = d[1] - (sum_min // a), d[0] + (-sum_max // a)
-            else:
                 new_min, new_max = d[1] - (sum_max // a), d[0] + (-sum_min // a)
+            else:
+                new_min, new_max = d[1] - (sum_min // a), d[0] + (-sum_max // a)
             if new_min > d[0]:
                 d[0], changed = new_min, True
             if new_max < d[1]:

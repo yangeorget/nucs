@@ -12,6 +12,7 @@
 ###############################################################################
 from collections.abc import Sequence
 
+import pytest
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -130,6 +131,20 @@ class TestReportsChanges:
         assert problem.offsets[1, OFFSETS_STATE] - problem.offsets[0, OFFSETS_STATE] == 1
         # the pairs of variables equal to 1, but not the n - 2 pairs of x0 and an x_i after x1: x0 <= x1
         assert len(solver.find_all()) == n * (n - 1) // 2 - (n - 2)
+
+    def test_a_state_with_no_cell_for_the_report_is_an_error(self) -> None:
+        # get_state_count_calls reserves one trailed cell and no hint cell: the report would go into the next block
+        reporting = register_propagator(
+            get_triggers_leq_reporting,
+            get_complexity_leq_reporting,
+            compute_domains_leq_reporting,
+            get_state_fct=get_state_count_calls,
+            reports_changes=True,
+        )
+        problem = Problem([(0, 2), (0, 2)])
+        problem.add_propagator(reporting, [0, 1])
+        with pytest.raises(ValueError, match="LEQ_REPORTING reports its changes"):
+            BacktrackSolver(problem, log_level="ERROR")
 
 
 def get_complexity_leq(n: int, parameters: NDArray) -> int:

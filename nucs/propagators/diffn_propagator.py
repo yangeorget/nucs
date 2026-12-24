@@ -69,42 +69,24 @@ def compute_domains_diffn(domains: NDArray, parameters: NDArray, prop_state: NDA
             y_sep = c or d
             if not x_sep and not y_sep:
                 return PROP_INCONSISTENCY
+            # When one direction only is left, it is possible, so the bounds that it writes do not cross. The four cases are
+            # copies on purpose: one shared step, which indexes domains by its arguments, was 1.4x slower for each call.
             if not x_sep:
                 # the rectangles overlap along x: separate them along y
                 if not c:  # only D is left: y_j + dy_j <= y_i
-                    domains[n + i, DOMAIN_MIN] = max(domains[n + i, DOMAIN_MIN], yj_min + dyj)
-                    domains[n + j, DOMAIN_MAX] = min(domains[n + j, DOMAIN_MAX], yi_max - dyj)
-                    if (
-                        domains[n + i, DOMAIN_MIN] > domains[n + i, DOMAIN_MAX]
-                        or domains[n + j, DOMAIN_MIN] > domains[n + j, DOMAIN_MAX]
-                    ):
-                        return PROP_INCONSISTENCY
+                    domains[n + i, DOMAIN_MIN] = max(yi_min, yj_min + dyj)
+                    domains[n + j, DOMAIN_MAX] = min(yj_max, yi_max - dyj)
                 elif not d:  # only C is left: y_i + dy_i <= y_j
-                    domains[n + j, DOMAIN_MIN] = max(domains[n + j, DOMAIN_MIN], yi_min + dyi)
-                    domains[n + i, DOMAIN_MAX] = min(domains[n + i, DOMAIN_MAX], yj_max - dyi)
-                    if (
-                        domains[n + i, DOMAIN_MIN] > domains[n + i, DOMAIN_MAX]
-                        or domains[n + j, DOMAIN_MIN] > domains[n + j, DOMAIN_MAX]
-                    ):
-                        return PROP_INCONSISTENCY
+                    domains[n + j, DOMAIN_MIN] = max(yj_min, yi_min + dyi)
+                    domains[n + i, DOMAIN_MAX] = min(yi_max, yj_max - dyi)
             elif not y_sep:
                 # the rectangles overlap along y: separate them along x
                 if not a:  # only B is left: x_j + dx_j <= x_i
-                    domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], xj_min + dxj)
-                    domains[j, DOMAIN_MAX] = min(domains[j, DOMAIN_MAX], xi_max - dxj)
-                    if (
-                        domains[i, DOMAIN_MIN] > domains[i, DOMAIN_MAX]
-                        or domains[j, DOMAIN_MIN] > domains[j, DOMAIN_MAX]
-                    ):
-                        return PROP_INCONSISTENCY
+                    domains[i, DOMAIN_MIN] = max(xi_min, xj_min + dxj)
+                    domains[j, DOMAIN_MAX] = min(xj_max, xi_max - dxj)
                 elif not b:  # only A is left: x_i + dx_i <= x_j
-                    domains[j, DOMAIN_MIN] = max(domains[j, DOMAIN_MIN], xi_min + dxi)
-                    domains[i, DOMAIN_MAX] = min(domains[i, DOMAIN_MAX], xj_max - dxi)
-                    if (
-                        domains[i, DOMAIN_MIN] > domains[i, DOMAIN_MAX]
-                        or domains[j, DOMAIN_MIN] > domains[j, DOMAIN_MAX]
-                    ):
-                        return PROP_INCONSISTENCY
+                    domains[j, DOMAIN_MIN] = max(xj_min, xi_min + dxi)
+                    domains[i, DOMAIN_MAX] = min(xi_max, xj_max - dxi)
     # all the coordinates are fixed and there is no overlap
     bound_nb = 0
     for v in range(2 * n):

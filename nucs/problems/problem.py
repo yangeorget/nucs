@@ -20,7 +20,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 from rich import print
 
-from nucs.constants import EVENT_MASK_NB, EVENT_NB
+from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_REPORTS_CHANGES
 from nucs.numba_helper import NUMBA_DISABLE_JIT, addresses_from_functions, function_ptr_from_address
 from nucs.propagators.propagators import (
     ALG_DUMMY,
@@ -207,6 +207,12 @@ class Problem:
                 propagator[2]
             )
             trailed_nb, hint_nb = GET_STATE_FCTS[propagator[1]](len(propagator[0]), propagator[2])
+            if hint_nb == 0 and ALGORITHM_FLAGS[propagator[1]] & PROP_FLAG_REPORTS_CHANGES:
+                # the engine would write the report in the state of the next propagator
+                raise ValueError(
+                    f"The propagator {get_algorithm_names()[propagator[1]]} reports its changes, so its get_state "
+                    f"function must reserve one hint cell or more"
+                )
             self.state_trailed_width += trailed_nb
             state_start = self.offsets[propagator_idx, OFFSETS_STATE]
             self.offsets[propagator_idx, OFFSETS_STATE_HINT] = state_start + trailed_nb
