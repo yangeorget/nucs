@@ -20,6 +20,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 
 
@@ -68,5 +69,5 @@ def compute_domains_element_l_eq_c_alldifferent(domains: NDArray, parameters: ND
         l[i[DOMAIN_MIN]] = c
         return PROP_ENTAILMENT
     if i[DOMAIN_MIN] == old_i_min and i[DOMAIN_MAX] == old_i_max:
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

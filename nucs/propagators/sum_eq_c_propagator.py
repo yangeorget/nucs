@@ -20,6 +20,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.linear_leq_c_propagator import LINEAR_RELATION_EQ, LINEAR_TERMS_ONES, explain_linear
 
@@ -70,7 +71,7 @@ def compute_domains_sum_eq_c(domains: NDArray, parameters: NDArray, prop_state: 
     if unbound_count == 1:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

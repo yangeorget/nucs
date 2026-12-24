@@ -13,12 +13,12 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY, STATE_REPORT
 from nucs.propagators.counts import (
     SCAN_COUNT_MAX_BELOW,
     SCAN_COUNT_MIN_ABOVE,
     STATE_LIVE,
-    STATE_REPORT,
+    STATE_LIVE_SET_REPORT,
     force_value,
     force_value_live_set,
     scan_count,
@@ -54,7 +54,7 @@ def _compute_domains_count_geq_c_plain(domains: NDArray, parameters: NDArray, pr
     if count_max == c:
         force_value(domains, a)
         return PROP_ENTAILMENT
-    prop_state[0] = 0  # all the writes are in the branch above, which returns
+    prop_state[STATE_REPORT] = 0  # all the writes are in the branch above, which returns
     return PROP_CONSISTENCY
 
 
@@ -85,5 +85,5 @@ def compute_domains_count_geq_c(domains: NDArray, parameters: NDArray, prop_stat
     if count_max == c:
         force_value_live_set(domains, prop_state, live_nb, a)
         return PROP_ENTAILMENT
-    prop_state[STATE_REPORT] = 0  # all the writes are in the branch above, which returns
+    prop_state[STATE_LIVE_SET_REPORT] = 0  # all the writes are in the branch above, which returns
     return PROP_CONSISTENCY

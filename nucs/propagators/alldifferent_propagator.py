@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, opposite_side, write_literal
 
@@ -385,7 +386,7 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
         # all the variables are ground and different
         return PROP_ENTAILMENT
     if not (lower_changed or upper_changed):
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

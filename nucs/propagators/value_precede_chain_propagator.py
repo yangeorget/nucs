@@ -21,9 +21,8 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
-
-STATE_REPORT = 0  # the change report
 
 
 def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:

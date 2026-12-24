@@ -13,11 +13,11 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY, STATE_REPORT
 from nucs.propagators.counts import (
     SCAN_DONE,
     STATE_LIVE,
-    STATE_REPORT,
+    STATE_LIVE_SET_REPORT,
     exclude_value,
     exclude_value_live_set,
     force_value,
@@ -61,7 +61,7 @@ def _compute_domains_count_eq_c_plain(domains: NDArray, parameters: NDArray, pro
         force_value(domains, a)
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
@@ -98,5 +98,5 @@ def compute_domains_count_eq_c(domains: NDArray, parameters: NDArray, prop_state
         force_value_live_set(domains, prop_state, live_nb, a)
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
+        prop_state[STATE_LIVE_SET_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY

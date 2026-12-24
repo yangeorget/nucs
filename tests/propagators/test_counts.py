@@ -16,12 +16,12 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
-from nucs.constants import LIVE_SET_MIN_ARITY, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.constants import LIVE_SET_MIN_ARITY, PROP_CONSISTENCY, PROP_INCONSISTENCY, STATE_REPORT
 from nucs.propagators.count_eq_c_propagator import compute_domains_count_eq_c
 from nucs.propagators.count_eq_propagator import compute_domains_count_eq
 from nucs.propagators.count_geq_c_propagator import compute_domains_count_geq_c
 from nucs.propagators.count_leq_c_propagator import compute_domains_count_leq_c
-from nucs.propagators.counts import STATE_REPORT, get_state_count
+from nucs.propagators.counts import STATE_LIVE_SET_REPORT, get_state_count
 
 
 class TestCounts:
@@ -55,10 +55,10 @@ class TestCounts:
             live_domains = plain_domains.copy()
             plain_state = np.ones(1, dtype=np.int32)  # the report cell only: no place for a live set
             live_state = np.zeros(sum(get_state_count(n, parameters.tolist())), dtype=np.int32)
-            live_state[STATE_REPORT] = 1
+            live_state[STATE_LIVE_SET_REPORT] = 1
             status = compute_domains_fct(plain_domains, parameters, plain_state)
             assert compute_domains_fct(live_domains, parameters, live_state) == status, label
             if status != PROP_INCONSISTENCY:
                 assert live_domains.tolist() == plain_domains.tolist(), label
             if status == PROP_CONSISTENCY:
-                assert live_state[STATE_REPORT] == plain_state[0], label
+                assert live_state[STATE_LIVE_SET_REPORT] == plain_state[STATE_REPORT], label

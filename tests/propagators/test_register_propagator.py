@@ -19,11 +19,13 @@ from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
     EVENT_MASK_MIN_MAX,
+    LIVE_SET_MIN_ARITY,
     PROP_CONSISTENCY,
     PROP_FLAG_REPORTS_CHANGES,
+    STATE_REPORT,
 )
 from nucs.problems.problem import OFFSETS_STATE, Problem
-from nucs.propagators.propagators import ALGORITHM_FLAGS, get_algorithm_nb, register_propagator
+from nucs.propagators.propagators import ALG_COUNT_EQ_C, ALGORITHM_FLAGS, get_algorithm_nb, register_propagator
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
 
@@ -85,7 +87,6 @@ class TestReportsChanges:
             get_triggers_leq_reporting,
             get_complexity_leq_reporting,
             compute_domains_leq_reporting,
-            get_state_fct=get_state_leq_reporting,
             reports_changes=True,
         )
         assert ALGORITHM_FLAGS[reporting] & PROP_FLAG_REPORTS_CHANGES
@@ -111,6 +112,24 @@ class TestReportsChanges:
         assert results[0][0] == results[1][0]
         # every counter, not just the solutions: the reported skip must cost no propagation either
         assert results[0][1] == results[1][1]
+
+    def test_the_report_cell_is_reserved_by_default(self) -> None:
+        # without its own cell, the report went into the first cell of the next block: the size of the live set of
+        # count_eq_c, and the search lost a solution
+        reporting = register_propagator(
+            get_triggers_leq_reporting,
+            get_complexity_leq_reporting,
+            compute_domains_leq_reporting,
+            reports_changes=True,
+        )
+        n = LIVE_SET_MIN_ARITY + 1
+        problem = Problem([(0, 1)] * n)
+        problem.add_propagator(reporting, [0, 1])
+        problem.add_propagator(ALG_COUNT_EQ_C, range(n), [1, 2])
+        solver = BacktrackSolver(problem, log_level="ERROR")
+        assert problem.offsets[1, OFFSETS_STATE] - problem.offsets[0, OFFSETS_STATE] == 1
+        # the pairs of variables equal to 1, but not the n - 2 pairs of x0 and an x_i after x1: x0 <= x1
+        assert len(solver.find_all()) == n * (n - 1) // 2 - (n - 2)
 
 
 def get_complexity_leq(n: int, parameters: NDArray) -> int:
@@ -161,17 +180,13 @@ def get_triggers_leq_reporting(n: int, variable: int, parameters: NDArray) -> in
     return EVENT_MASK_MIN_MAX
 
 
-def get_state_leq_reporting(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    return 0, 1  # the one cell the engine pre-sets and reads back
-
-
 @njit(cache=True)
 def compute_domains_leq_reporting(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """x <= y, reporting to the engine whether it narrowed anything."""
     new_x_max = min(domains[0][DOMAIN_MAX], domains[1][DOMAIN_MAX])
     new_y_min = max(domains[1][DOMAIN_MIN], domains[0][DOMAIN_MIN])
     if new_x_max == domains[0][DOMAIN_MAX] and new_y_min == domains[1][DOMAIN_MIN]:
-        prop_state[0] = 0
+        prop_state[STATE_REPORT] = 0
         return PROP_CONSISTENCY
     domains[0][DOMAIN_MAX] = new_x_max
     domains[1][DOMAIN_MIN] = new_y_min

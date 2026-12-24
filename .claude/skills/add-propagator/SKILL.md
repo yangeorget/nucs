@@ -57,7 +57,6 @@ register a shared function of `nucs/propagators/propagators.py`:
 | `return len(parameters)`                                   | `get_complexity_parameter_nb` |
 | `return EVENT_MASK_MIN_MAX`                                | `get_triggers_min_max`        |
 | `return EVENT_MASK_MIN if variable == 0 else EVENT_MASK_MIN_MAX` | `get_triggers_condition_min` |
-| `return 0, 1` (the change report cell only)               | `get_state_change_report`     |
 
 Rules for `compute_domains_<name>`:
 
@@ -123,7 +122,7 @@ ALG_<NAME> = register_propagator(
     compute_domains_<name>,
     is_vacuous_<name>,               # default is_never_vacuous: always post
     idempotent=False,                # default True: make sure that it is correct, see above
-    get_state_fct=get_state_<name>,  # default get_state_default: no state block; get_state_change_report: the report only
+    get_state_fct=get_state_<name>,  # default: no state block, or the change report cell with reports_changes=True
     reports_changes=True,            # default False
     explain_fct=explain_<name>,      # default explain_naive: the bounds of all the variables, correct but long
 )

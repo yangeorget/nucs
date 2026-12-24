@@ -30,7 +30,7 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, LIVE_SET_MIN_ARITY
 
 STATE_LIVE_NB = 0  # trailed: the undetermined x_i, plus 1, so that 0 means "cold"
 STATE_COUNT_MIN = 1  # trailed: the x_i fixed to a
-STATE_REPORT = 2  # the change report: it must be the first hint cell
+STATE_LIVE_SET_REPORT = 2  # the change report: it must be the first hint cell
 STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
 
 # How a scan stopped: at the end of the x_i, or at a threshold.
