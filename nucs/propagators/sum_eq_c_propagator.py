@@ -41,25 +41,25 @@ def compute_domains_sum_eq_c(domains: NDArray, parameters: NDArray, prop_state: 
     :rtype: int
     """
     n = len(domains)
-    domain_sum_min = domain_sum_max = -int(parameters[0])
+    sum_min = sum_max = -int(parameters[0])
     unbound_count = 0
     for i in range(n):
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
-        domain_sum_min += x_max
-        domain_sum_max += x_min
+        sum_max += x_max
+        sum_min += x_min
         if x_min < x_max:
             unbound_count += 1
     if unbound_count == 0:
-        return PROP_ENTAILMENT if domain_sum_min == 0 else PROP_INCONSISTENCY
+        return PROP_ENTAILMENT if sum_max == 0 else PROP_INCONSISTENCY
     changed = False
     for i in range(n):
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
         if x_min == x_max:
             continue
-        new_min = x_max - domain_sum_min
-        new_max = x_min - domain_sum_max
+        new_min = x_max - sum_max
+        new_max = x_min - sum_min
         if new_min > x_min:
             domains[i, DOMAIN_MIN] = new_min
             changed = True

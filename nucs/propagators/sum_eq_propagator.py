@@ -43,26 +43,26 @@ def compute_domains_sum_eq(domains: NDArray, parameters: NDArray, prop_state: ND
     n = len(domains) - 1
     y_min = domains[-1, DOMAIN_MIN]
     y_max = domains[-1, DOMAIN_MAX]
-    domain_sum_min = -y_min
-    domain_sum_max = -y_max
+    sum_max = -y_min
+    sum_min = -y_max
     unbound_count = 0 if y_min == y_max else 1
     for i in range(n):
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
-        domain_sum_min += x_max
-        domain_sum_max += x_min
+        sum_max += x_max
+        sum_min += x_min
         if x_min < x_max:
             unbound_count += 1
     if unbound_count == 0:
-        return PROP_ENTAILMENT if domain_sum_min == 0 else PROP_INCONSISTENCY
+        return PROP_ENTAILMENT if sum_max == 0 else PROP_INCONSISTENCY
     changed = False
     for i in range(n):
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
         if x_min == x_max:
             continue
-        new_min = x_max - domain_sum_min
-        new_max = x_min - domain_sum_max
+        new_min = x_max - sum_max
+        new_max = x_min - sum_min
         if new_min > x_min:
             domains[i, DOMAIN_MIN] = new_min
             changed = True
@@ -72,8 +72,8 @@ def compute_domains_sum_eq(domains: NDArray, parameters: NDArray, prop_state: ND
         if domains[i, DOMAIN_MIN] > domains[i, DOMAIN_MAX]:
             return PROP_INCONSISTENCY
     if y_min < y_max:
-        new_min = y_max + domain_sum_max
-        new_max = y_min + domain_sum_min
+        new_min = y_max + sum_min
+        new_max = y_min + sum_max
         if new_min > y_min:
             domains[-1, DOMAIN_MIN] = new_min
             changed = True

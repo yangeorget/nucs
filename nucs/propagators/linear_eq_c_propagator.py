@@ -62,61 +62,32 @@ def compute_domains_linear_eq_c(domains: NDArray, parameters: NDArray, prop_stat
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest (the geq and leq
-    # propagators share these reversed names).
-    domain_sum_min = domain_sum_max = -parameters[-1]
+    # the bounds of sum a_i * x_i - a_n
+    sum_min = sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
         if factor > 0:
-            domain_sum_min += factor * x_max
-            domain_sum_max += factor * x_min
+            sum_max += factor * x_max
+            sum_min += factor * x_min
         else:
-            domain_sum_min += factor * x_min
-            domain_sum_max += factor * x_max
+            sum_max += factor * x_min
+            sum_min += factor * x_max
     # the sum is above or below a_n: this one test finds each inconsistency
-    if domain_sum_max > 0 or domain_sum_min < 0:
+    if sum_min > 0 or sum_max < 0:
         return PROP_INCONSISTENCY
     # The two bounds are equal only when each variable is bound or has a zero factor. This test removes a compare, an
     # add and a branch from the scan.
-    if domain_sum_min == domain_sum_max:
+    if sum_max == sum_min:
         return PROP_ENTAILMENT
     # Narrow to the fixpoint in the call, as Gecode does: a narrowed bound changes an accumulator at once, so the next
     # variables of the phase use it, and the phases repeat only while the other accumulator moves. The phase that reads
-    # domain_sum_max lowers domain_sum_min; the phase that reads domain_sum_min raises domain_sum_max.
+    # sum_min lowers sum_max; the phase that reads sum_max raises sum_min.
     changed = False
-    by_sum_max = True  # the phase that reads domain_sum_max has work to do
-    by_sum_min = True
-    while by_sum_max or by_sum_min:
-        if by_sum_max:
-            by_sum_max = False
-            for i in range(n):
-                factor = factors[i]
-                if factor == 0:
-                    continue
-                x_min = domains[i, DOMAIN_MIN]
-                x_max = domains[i, DOMAIN_MAX]
-                if x_min == x_max:
-                    continue
-                if factor > 0:
-                    new_max = x_min + (-domain_sum_max // factor)
-                    if new_max < x_max:
-                        if new_max < x_min:
-                            return PROP_INCONSISTENCY
-                        domains[i, DOMAIN_MAX] = new_max
-                        domain_sum_min -= factor * (x_max - new_max)
-                        changed = True
-                        by_sum_min = True
-                else:
-                    new_min = x_max - (domain_sum_max // factor)
-                    if new_min > x_min:
-                        if new_min > x_max:
-                            return PROP_INCONSISTENCY
-                        domains[i, DOMAIN_MIN] = new_min
-                        domain_sum_min += factor * (new_min - x_min)
-                        changed = True
-                        by_sum_min = True
+    by_sum_min = True  # the phase that reads sum_min has work to do
+    by_sum_max = True
+    while by_sum_min or by_sum_max:
         if by_sum_min:
             by_sum_min = False
             for i in range(n):
@@ -128,26 +99,54 @@ def compute_domains_linear_eq_c(domains: NDArray, parameters: NDArray, prop_stat
                 if x_min == x_max:
                     continue
                 if factor > 0:
-                    new_min = x_max - (domain_sum_min // factor)
-                    if new_min > x_min:
-                        if new_min > x_max:
-                            return PROP_INCONSISTENCY
-                        domains[i, DOMAIN_MIN] = new_min
-                        domain_sum_max += factor * (new_min - x_min)
-                        changed = True
-                        by_sum_max = True
-                else:
-                    new_max = x_min + (-domain_sum_min // factor)
+                    new_max = x_min + (-sum_min // factor)
                     if new_max < x_max:
                         if new_max < x_min:
                             return PROP_INCONSISTENCY
                         domains[i, DOMAIN_MAX] = new_max
-                        domain_sum_max += factor * (new_max - x_max)
+                        sum_max -= factor * (x_max - new_max)
                         changed = True
                         by_sum_max = True
-        if domain_sum_max > 0 or domain_sum_min < 0:
+                else:
+                    new_min = x_max - (sum_min // factor)
+                    if new_min > x_min:
+                        if new_min > x_max:
+                            return PROP_INCONSISTENCY
+                        domains[i, DOMAIN_MIN] = new_min
+                        sum_max += factor * (new_min - x_min)
+                        changed = True
+                        by_sum_max = True
+        if by_sum_max:
+            by_sum_max = False
+            for i in range(n):
+                factor = factors[i]
+                if factor == 0:
+                    continue
+                x_min = domains[i, DOMAIN_MIN]
+                x_max = domains[i, DOMAIN_MAX]
+                if x_min == x_max:
+                    continue
+                if factor > 0:
+                    new_min = x_max - (sum_max // factor)
+                    if new_min > x_min:
+                        if new_min > x_max:
+                            return PROP_INCONSISTENCY
+                        domains[i, DOMAIN_MIN] = new_min
+                        sum_min += factor * (new_min - x_min)
+                        changed = True
+                        by_sum_min = True
+                else:
+                    new_max = x_min + (-sum_max // factor)
+                    if new_max < x_max:
+                        if new_max < x_min:
+                            return PROP_INCONSISTENCY
+                        domains[i, DOMAIN_MAX] = new_max
+                        sum_min += factor * (new_max - x_max)
+                        changed = True
+                        by_sum_min = True
+        if sum_min > 0 or sum_max < 0:
             return PROP_INCONSISTENCY
-    if domain_sum_min == domain_sum_max:
+    if sum_max == sum_min:
         return PROP_ENTAILMENT
     if not changed:
         prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan

@@ -75,25 +75,24 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     """
     factors = parameters[:-1]
     n = len(factors)
-    # domain_sum_min is the largest value of (sum a_i * x_i - a_n), domain_sum_max its smallest. The constraint can hold
-    # when domain_sum_max <= 0; it is entailed when domain_sum_min <= 0.
-    domain_sum_min = domain_sum_max = -parameters[-1]
+    # The bounds of sum a_i * x_i - a_n. The constraint can hold when sum_min <= 0; it is entailed when sum_max <= 0.
+    sum_min = sum_max = -parameters[-1]
     for i in range(n):
         factor = factors[i]
         x_min = domains[i, DOMAIN_MIN]
         x_max = domains[i, DOMAIN_MAX]
         if factor > 0:
-            domain_sum_min += factor * x_max
-            domain_sum_max += factor * x_min
+            sum_max += factor * x_max
+            sum_min += factor * x_min
         else:
-            domain_sum_min += factor * x_min
-            domain_sum_max += factor * x_max
-    if domain_sum_min <= 0:
+            sum_max += factor * x_min
+            sum_min += factor * x_max
+    if sum_max <= 0:
         return PROP_ENTAILMENT
-    if domain_sum_max > 0:
+    if sum_min > 0:
         return PROP_INCONSISTENCY
-    # One pass reaches the fixpoint: the bounds come from domain_sum_max, and the writes do not change it.
-    # domain_sum_min detects the entailment.
+    # One pass reaches the fixpoint: the bounds come from sum_min, and the writes do not change it. sum_max detects the
+    # entailment.
     changed = False
     for i in range(n):
         factor = factors[i]
@@ -104,18 +103,18 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
         if x_min == x_max:
             continue
         if factor > 0:
-            new_max = x_min + (-domain_sum_max // factor)
+            new_max = x_min + (-sum_min // factor)
             if new_max < x_max:
                 domains[i, DOMAIN_MAX] = new_max
-                domain_sum_min += factor * (new_max - x_max)
+                sum_max += factor * (new_max - x_max)
                 changed = True
         else:
-            new_min = x_max - (domain_sum_max // factor)
+            new_min = x_max - (sum_min // factor)
             if new_min > x_min:
                 domains[i, DOMAIN_MIN] = new_min
-                domain_sum_min += factor * (new_min - x_min)
+                sum_max += factor * (new_min - x_min)
                 changed = True
-    if domain_sum_min <= 0:
+    if sum_max <= 0:
         return PROP_ENTAILMENT
     if not changed:
         prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan

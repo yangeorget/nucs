@@ -132,25 +132,15 @@ def run(
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
-    solver: TreeSearchSolver
-    if lcg:
-        solver = LcgSolver(
-            model.problem,
-            searches=searches,
-            log_level="ERROR",
-            restart_policy=restart_policy,
-            last_conflict=last_conflict,
-            neighborhood=neighborhood,
-        )
-    else:
-        solver = BacktrackSolver(
-            model.problem,
-            searches=searches,
-            log_level="ERROR",
-            restart_policy=restart_policy,
-            last_conflict=last_conflict,
-            neighborhood=neighborhood,
-        )
+    solver_class: type[LcgSolver | BacktrackSolver] = LcgSolver if lcg else BacktrackSolver
+    solver = solver_class(
+        model.problem,
+        searches=searches,
+        log_level="ERROR",
+        restart_policy=restart_policy,
+        last_conflict=last_conflict,
+        neighborhood=neighborhood,
+    )
     for variable, value in warm_values.items():
         solver.saved_values[variable] = value  # DOM_HEURISTIC_SAVED_VALUE tries it first
     if stop_on_sigterm:
