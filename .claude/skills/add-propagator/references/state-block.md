@@ -64,8 +64,8 @@ constant in the module.
 
 ## Tests
 
-- **A trailed live set**: `assert_live_set_is_sound(compute_domains_<name>, domains, parameters, rng, backtrack)`
-  makes a sequence of narrowings. With `backtrack=True`, it also restores the trailed prefix. At each step, it makes
-  sure that the warm block and a new block give the same status, bounds and change report. See
-  `tests/propagators/test_count_eq.py`.
+- **A trailed live set, or another trailed state** (the scan positions of `lexleq`):
+  `assert_live_set_is_sound(compute_domains_<name>, domains, parameters, rng, backtrack)` makes a sequence of
+  narrowings. With `backtrack=True`, it also restores the trailed prefix. At each step, it makes sure that the warm
+  block and a new block give the same status, bounds and change report. See `tests/propagators/test_count_eq.py`.
 - **Change reporting** needs no other test: `assert_compute_domains` checks it.

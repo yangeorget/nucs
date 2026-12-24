@@ -13,11 +13,12 @@
 
 import random
 
+import numpy as np
 import pytest
 
 from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
-from nucs.propagators.lexleq_propagator import compute_domains_lexleq
+from nucs.propagators.lexleq_propagator import STATE_Q, STATE_R, compute_domains_lexleq, get_state_lexleq
 from nucs.propagators.propagators import ALG_LEXLEQ
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.statistics import STATS_IDX_SOLUTION_NB
@@ -117,3 +118,22 @@ class TestLexleq(PropagatorTest):
             self.assert_sound_against_brute_force(
                 compute_domains_lexleq, random_bounds(rng, 2 * n, 0, 3), [], is_solution
             )
+
+    @pytest.mark.parametrize("backtrack", [False, True])
+    def test_scan_positions_are_sound(self, backtrack: bool) -> None:
+        # the state has no live set, but the check is the same one: a call that starts at the saved positions q and r
+        # must give the result of a call that starts at 0
+        for seed in range(400):
+            rng = np.random.default_rng(seed)
+            n = int(rng.integers(3, 6))
+            mins = rng.integers(0, 2, 2 * n)
+            domains = np.stack([mins, mins + rng.integers(0, 3, 2 * n)], axis=1).astype(np.int32)
+            self.assert_live_set_is_sound(compute_domains_lexleq, domains, [], rng, backtrack, f"seed {seed}")
+
+    def test_scan_positions_are_saved(self) -> None:
+        # a scan that starts at 0 again gives the same result, only slower
+        # x0 = y0 is enforced, x1 <= y1 can be strict, x2 = y2 are ground, x3 <= y3 can be strict
+        domains = np.array([(2, 3), (0, 2), (1, 1), (0, 2), (0, 2), (0, 2), (1, 1), (0, 2)], dtype=np.int32)
+        prop_state = np.zeros(sum(get_state_lexleq(len(domains), [])), dtype=np.int32)
+        assert compute_domains_lexleq(domains, np.empty(0, dtype=np.int32), prop_state) == PROP_CONSISTENCY
+        assert (prop_state[STATE_Q], prop_state[STATE_R]) == (1, 3)

@@ -140,19 +140,14 @@ class TestConflictAnalysisCompilation:
         """
         assert function.targetoptions["_nrt"] is False  # type: ignore[attr-defined]
 
-    @pytest.mark.parametrize(
-        "function,name",
-        [
-            (analyze_conflict, "analyze_conflict"),
-            # a function with the runtime that is not inlined brings its refcount calls into these two
-            (explain_and_mark, "explain_and_mark"),
-            (explain_propagator, "explain_propagator"),
-        ],
-    )
-    def test_compiled_body_has_no_refcount_calls(self, function: Callable, name: str) -> None:
+    def test_compiled_body_has_no_refcount_calls(self) -> None:
         """
-        Checks that a function of the analysis has no refcount call once compiled. A direct call compiles it and gives
-        the signature: a solve loads the search loop, with its own copy of the analysis, from the cache.
+        Checks that the functions of the analysis have no refcount call once compiled. A direct call compiles the
+        analysis and gives its signature: a solve loads the search loop, with its own copy of the analysis, from the
+        cache.
+
+        One test for the three functions, in the order of the calls: when the analysis comes from the cache, the
+        functions that it calls have no signature, and only the new compilation of their caller gives them one.
         """
         problem, (w, v, x, u, y) = worked_example_problem()
         rows = [
@@ -163,8 +158,9 @@ class TestConflictAnalysisCompilation:
             ((u << 1) | DOMAIN_MIN, 3, 2, REASON_PROPAGATOR, 2, 4, 2),
         ]
         analyze(problem, rows, 3)  # the worked example of test_analyze_conflict_worked_example
-        signature = function.signatures[0]  # type: ignore[attr-defined]
-        assert_compiled_without_refcounts(function, name, signature)
+        # a function with the runtime that is not inlined brings its refcount calls into the last two
+        for function in (analyze_conflict, explain_and_mark, explain_propagator):
+            assert_compiled_without_refcounts(function, function.__name__, function.signatures[0])
 
 
 class TestConflictAnalysis:

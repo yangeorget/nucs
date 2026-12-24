@@ -17,7 +17,12 @@ import numpy as np
 import pytest
 
 from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
-from nucs.propagators.relation_propagator import STATE_LIVE, compute_domains_relation, get_state_relation
+from nucs.propagators.relation_propagator import (
+    STATE_DEAD_NB,
+    STATE_LIVE,
+    compute_domains_relation,
+    get_state_relation,
+)
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
 
@@ -101,6 +106,30 @@ class TestRelation(PropagatorTest):
             self.assert_sound_against_brute_force(
                 compute_domains_relation, random_bounds(rng, n, 0, 3), parameters, is_solution
             )
+
+    @pytest.mark.parametrize("backtrack", [False, True])
+    def test_live_set_is_sound(self, backtrack: bool) -> None:
+        # the brute-force test uses a new block for each call, so it checks only a live set with all the tuples
+        for seed in range(200):
+            rng = np.random.default_rng(seed)
+            n = int(rng.integers(2, 4))
+            tuples = np.unique(rng.integers(0, 6, (30, n)), axis=0)
+            rng.shuffle(tuples)  # the order of the tuples gives the order of the swaps
+            domains = np.array([(0, 5)] * n, dtype=np.int32)
+            self.assert_live_set_is_sound(
+                compute_domains_relation, domains, tuples.flatten().tolist(), rng, backtrack, f"seed {seed}"
+            )
+
+    def test_live_set_has_only_the_valid_tuples(self) -> None:
+        # the scan tests each live tuple, so a live set that keeps an invalid tuple gives the same result, only slower
+        tuples = [(0, 7), (1, 4), (2, -7), (3, 3), (4, 0)]
+        parameters = np.array(tuples, dtype=np.int32).flatten()
+        prop_state = np.zeros(sum(get_state_relation(2, parameters.tolist())), dtype=np.int32)
+        for domains, valid in (([(0, 3), (0, 9)], {0, 1, 3}), ([(1, 3), (0, 9)], {1, 3})):
+            domains_arr = np.array(domains, dtype=np.int32)
+            assert compute_domains_relation(domains_arr, parameters, prop_state) == PROP_CONSISTENCY
+            live_nb = len(tuples) - prop_state[STATE_DEAD_NB]
+            assert set(prop_state[STATE_LIVE : STATE_LIVE + live_nb].tolist()) == valid
 
     @pytest.mark.parametrize("content", [0, 1_000_000, -1_000_000])
     def test_compute_domains_writes_the_scratch_bounds_before_it_reads_them(self, content: int) -> None:
