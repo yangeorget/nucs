@@ -10,49 +10,22 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from collections.abc import Sequence
-
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    LIVE_SET_MIN_ARITY,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.propagators.counts import (
+    SCAN_DONE,
+    STATE_LIVE,
+    STATE_REPORT,
+    exclude_value,
+    exclude_value_live_set,
+    force_value,
+    force_value_live_set,
+    scan_count,
+    scan_count_live_set,
 )
 from nucs.propagators.explanations import explain_naive, write_literal
-
-STATE_LIVE_NB = 0  # trailed: the undetermined x_i, plus 1, so that 0 means "cold"
-STATE_COUNT_MIN = 1  # trailed: the x_i fixed to a
-STATE_REPORT = 2  # the change report: it must be the first hint cell
-STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
-
-
-def get_state_count_eq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    """
-    Returns the size of the state block: two trailed counters, the change report, and a permutation of the x_i whose
-    live prefix holds the undetermined ones.
-
-    An x_i is undetermined while a is in its domain and it is not fixed to a. Domains only narrow, so an x_i that leaves
-    this set does not come back in the branch.
-
-    Only the size of the live prefix is trailed: a leaving x_i is swapped to the end of the prefix, so restoring the
-    size restores the set. count_max is count_min + live_nb, so the trailed prefix has only two cells.
-
-    :param n: the number of variables, one more than the number of x_i
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: Sequence[int]
-
-    :return: (trailed_nb, hint_nb) = (2, 1 + (n - 1))
-    :rtype: tuple[int, int]
-    """
-    if n < LIVE_SET_MIN_ARITY:
-        return 0, 1
-    return 2, n
 
 
 # inlined: a short constraint takes this path at each call
@@ -67,7 +40,7 @@ def _compute_domains_count_eq_plain(domains: NDArray, parameters: NDArray, prop_
     :type domains: NDArray
     :param parameters: the parameters of the propagator, a is the first parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block, whose first hint cell is the change report
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -76,24 +49,10 @@ def _compute_domains_count_eq_plain(domains: NDArray, parameters: NDArray, prop_
     a = int(parameters[0])
     x = domains[:-1]
     counter = domains[-1]
-    # count_min: the x_i fixed to a; count_max: the x_i that can be a. The counter must be in [count_min, count_max];
-    # the loop stops as soon as this fails.
     counter_min = counter[DOMAIN_MIN]
     counter_max = counter[DOMAIN_MAX]
-    count_max = len(x)
-    count_min = 0
-    for x_i in x:
-        x_i_min = x_i[DOMAIN_MIN]
-        x_i_max = x_i[DOMAIN_MAX]
-        if x_i_min > a or x_i_max < a:  # a is not in the domain
-            count_max -= 1
-            if count_max < counter_min:
-                return PROP_INCONSISTENCY
-        elif x_i_min == a and x_i_max == a:
-            count_min += 1
-            if count_min > counter_max:
-                return PROP_INCONSISTENCY
-    if count_max < counter_min or count_min > counter_max:  # test only the bound that moved
+    count_min, count_max, stop = scan_count(x, a, counter_min, counter_max)
+    if stop != SCAN_DONE:
         return PROP_INCONSISTENCY
     changed = False
     if count_min > counter_min:
@@ -104,27 +63,13 @@ def _compute_domains_count_eq_plain(domains: NDArray, parameters: NDArray, prop_
         changed = True
     if count_min == count_max:
         return PROP_ENTAILMENT
-    if count_min == counter_max:  # no more domains can be equal to a
-        all_different = True
-        for x_i in x:
-            x_i_min = x_i[DOMAIN_MIN]
-            x_i_max = x_i[DOMAIN_MAX]
-            if x_i_min == a:
-                if x_i_max > a:
-                    x_i[DOMAIN_MIN] = a + 1
-                    changed = True
-            elif x_i_min < a:
-                if x_i_max == a:
-                    x_i[DOMAIN_MAX] = a - 1
-                    changed = True
-                elif x_i_max > a:
-                    all_different = False
+    if count_min == counter_max:
+        all_different, excluded = exclude_value(x, a)
         if all_different:
             return PROP_ENTAILMENT
-    if count_max == counter_min:  # no more domains can be different from a
-        for x_i in x:
-            if x_i[DOMAIN_MIN] <= a <= x_i[DOMAIN_MAX]:
-                x_i[:] = a
+        changed = changed or excluded
+    if count_max == counter_min:
+        force_value(x, a)
         return PROP_ENTAILMENT
     if not changed:
         prop_state[0] = 0  # no write: the engine skips the scan
@@ -140,63 +85,21 @@ def compute_domains_count_eq(domains: NDArray, parameters: NDArray, prop_state: 
     :type domains: NDArray
     :param parameters: the parameters of the propagator, a is the first parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block, whose first hint cell is the change report
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
     :rtype: int
     """
-    if len(prop_state) < STATE_LIVE + len(domains) - 1:  # x has one variable less than domains
+    if len(prop_state) < STATE_LIVE + len(domains):
         return _compute_domains_count_eq_plain(domains, parameters, prop_state)
     a = int(parameters[0])
     x = domains[:-1]
     counter = domains[-1]
-    n = len(x)
-    # count_min: the x_i fixed to a; count_max: the x_i that can be a. The counter must be in [count_min, count_max];
-    # the loop stops as soon as this fails.
     counter_min = counter[DOMAIN_MIN]
     counter_max = counter[DOMAIN_MAX]
-    live_nb = prop_state[STATE_LIVE_NB]
-    if live_nb == 0:  # cold: the block is zero at init and after a restart
-        for i in range(n):
-            prop_state[STATE_LIVE + i] = i
-        live_nb = n
-        count_min = 0
-    else:
-        live_nb -= 1
-        count_min = prop_state[STATE_COUNT_MIN]
-    count_max = count_min + live_nb
-    # only the undetermined x_i: the others are already counted. Those that leave are swapped past the end of the live
-    # prefix, so the scan gets shorter in the branch.
-    k = 0
-    while k < live_nb:
-        i = prop_state[STATE_LIVE + k]
-        x_i = x[i]
-        x_i_min = x_i[DOMAIN_MIN]
-        x_i_max = x_i[DOMAIN_MAX]
-        if x_i_min > a or x_i_max < a:  # a is not in the domain
-            count_max -= 1
-            live_nb -= 1
-            prop_state[STATE_LIVE + k] = prop_state[STATE_LIVE + live_nb]
-            prop_state[STATE_LIVE + live_nb] = i
-            if count_max < counter_min:
-                prop_state[STATE_LIVE_NB] = live_nb + 1
-                prop_state[STATE_COUNT_MIN] = count_min
-                return PROP_INCONSISTENCY
-        elif x_i_min == a and x_i_max == a:
-            count_min += 1
-            live_nb -= 1
-            prop_state[STATE_LIVE + k] = prop_state[STATE_LIVE + live_nb]
-            prop_state[STATE_LIVE + live_nb] = i
-            if count_min > counter_max:
-                prop_state[STATE_LIVE_NB] = live_nb + 1
-                prop_state[STATE_COUNT_MIN] = count_min
-                return PROP_INCONSISTENCY
-        else:
-            k += 1
-    prop_state[STATE_LIVE_NB] = live_nb + 1
-    prop_state[STATE_COUNT_MIN] = count_min
-    if count_max < counter_min or count_min > counter_max:  # test only the bound that moved
+    live_nb, count_min, count_max, stop = scan_count_live_set(x, prop_state, a, counter_min, counter_max)
+    if stop != SCAN_DONE:
         return PROP_INCONSISTENCY
     changed = False
     if count_min > counter_min:
@@ -207,23 +110,13 @@ def compute_domains_count_eq(domains: NDArray, parameters: NDArray, prop_state: 
         changed = True
     if count_min == count_max:
         return PROP_ENTAILMENT
-    if count_min == counter_max:  # no more domains can be equal to a
-        all_different = True
-        for k in range(live_nb):
-            x_i = x[prop_state[STATE_LIVE + k]]
-            if x_i[DOMAIN_MIN] == a:  # live, so its max is above a
-                x_i[DOMAIN_MIN] = a + 1
-                changed = True
-            elif x_i[DOMAIN_MAX] == a:  # live, so its min is below a
-                x_i[DOMAIN_MAX] = a - 1
-                changed = True
-            else:  # a is inside the domain
-                all_different = False
+    if count_min == counter_max:
+        all_different, excluded = exclude_value_live_set(x, prop_state, live_nb, a)
         if all_different:
             return PROP_ENTAILMENT
-    if count_max == counter_min:  # no more domains can be different from a
-        for k in range(live_nb):
-            x[prop_state[STATE_LIVE + k]][:] = a
+        changed = changed or excluded
+    if count_max == counter_min:
+        force_value_live_set(x, prop_state, live_nb, a)
         return PROP_ENTAILMENT
     if not changed:
         prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan

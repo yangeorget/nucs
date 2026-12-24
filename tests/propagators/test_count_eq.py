@@ -25,7 +25,8 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.count_eq_propagator import compute_domains_count_eq, explain_count_eq, get_state_count_eq
+from nucs.propagators.count_eq_propagator import compute_domains_count_eq, explain_count_eq
+from nucs.propagators.counts import get_state_count
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
 
@@ -130,7 +131,7 @@ class TestCountEq(PropagatorTest):
         for sub_box in itertools.product(*intervals):
             before = np.array(sub_box, dtype=np.int32)
             domains = before.copy()
-            state = np.zeros(sum(get_state_count_eq(n, parameters)), dtype=np.int32)
+            state = np.zeros(sum(get_state_count(n, parameters)), dtype=np.int32)
             if compute_domains_count_eq(domains, parameters_arr, state) == PROP_INCONSISTENCY:
                 row_nb = explain_count_eq(before, parameters_arr, -1, DOMAIN_MIN, 0, out)
                 assert row_nb < 2 * n, f"failure in {sub_box}: the naive explanation"
@@ -159,7 +160,7 @@ class TestCountEq(PropagatorTest):
         for _ in range(300):
             before = np.array(random_bounds(rng, n - 1, 0, 3) + random_bounds(rng, 1, 0, n - 1), dtype=np.int32)
             domains = before.copy()
-            state = np.zeros(sum(get_state_count_eq(n, parameters)), dtype=np.int32)
+            state = np.zeros(sum(get_state_count(n, parameters)), dtype=np.int32)
             if compute_domains_count_eq(domains, parameters_arr, state) == PROP_INCONSISTENCY:
                 continue
             for var_idx in range(n):
@@ -178,7 +179,7 @@ class TestCountEq(PropagatorTest):
                         else:
                             assert before[idx, DOMAIN_MAX] <= row_value
                             box[idx, DOMAIN_MAX] = min(box[idx, DOMAIN_MAX], row_value)
-                    box_state = np.zeros(sum(get_state_count_eq(n, parameters)), dtype=np.int32)
+                    box_state = np.zeros(sum(get_state_count(n, parameters)), dtype=np.int32)
                     if compute_domains_count_eq(box, parameters_arr, box_state) != PROP_INCONSISTENCY:
                         if side == DOMAIN_MIN:
                             assert box[var_idx, DOMAIN_MIN] >= value, (var_idx, side, value, rows)

@@ -10,50 +10,20 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from collections.abc import Sequence
-
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import (
-    DOMAIN_MAX,
-    DOMAIN_MIN,
-    LIVE_SET_MIN_ARITY,
-    PROP_CONSISTENCY,
-    PROP_ENTAILMENT,
-    PROP_INCONSISTENCY,
-)
-from nucs.propagators.count_eq_c_propagator import (
+from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.propagators.counts import (
     SCAN_COUNT_MAX_BELOW,
     SCAN_COUNT_MIN_ABOVE,
-    _load_count_live_set,
-    _scan_count_live_set,
+    STATE_LIVE,
+    STATE_REPORT,
+    force_value,
+    force_value_live_set,
+    scan_count,
+    scan_count_live_set,
 )
-
-STATE_LIVE_NB = 0  # trailed: the undetermined x_i, plus 1, so that 0 means "cold"
-STATE_COUNT_MIN = 1  # trailed: the x_i fixed to a
-STATE_REPORT = 2  # the change report: it must be the first hint cell
-STATE_LIVE = 3  # the undetermined x_i are in the first STATE_LIVE_NB - 1 places
-
-
-def get_state_count_geq_c(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    """
-    Returns the size of the state block: two trailed counters, the change report, and a permutation of the x_i whose
-    live prefix holds the undetermined ones.
-
-    The same layout as count_eq (see get_state_count_eq).
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: Sequence[int]
-
-    :return: (trailed_nb, hint_nb) = (2, 1 + n)
-    :rtype: tuple[int, int]
-    """
-    if n < LIVE_SET_MIN_ARITY:
-        return 0, 1
-    return 2, 1 + n
 
 
 # inlined: a short constraint takes this path at each call
@@ -68,7 +38,7 @@ def _compute_domains_count_geq_c_plain(domains: NDArray, parameters: NDArray, pr
     :type domains: NDArray
     :param parameters: the parameters of the propagator, a is the first parameter, c is the second parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block, whose first cell is the change report
+    :param prop_state: this propagator's state block, whose first hint cell is the change report
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -76,31 +46,15 @@ def _compute_domains_count_geq_c_plain(domains: NDArray, parameters: NDArray, pr
     """
     a = int(parameters[0])
     c = int(parameters[1])
-    count_max = len(domains)
-    count_min = 0
-    # the live path does this test before its scan
-    if count_max < c:
+    _, count_max, stop = scan_count(domains, a, c, c - 1)
+    if stop == SCAN_COUNT_MAX_BELOW:
         return PROP_INCONSISTENCY
-    if count_min >= c:
+    if stop == SCAN_COUNT_MIN_ABOVE:
         return PROP_ENTAILMENT
-    for domain in domains:
-        domain_min = domain[DOMAIN_MIN]
-        domain_max = domain[DOMAIN_MAX]
-        if domain_min > a or domain_max < a:
-            count_max -= 1
-            if count_max < c:
-                return PROP_INCONSISTENCY
-        elif domain_min == a and domain_max == a:
-            count_min += 1
-            if count_min >= c:
-                return PROP_ENTAILMENT
-    if count_max == c:  # no more domains can be different from a
-        for domain in domains:
-            if domain[DOMAIN_MIN] <= a <= domain[DOMAIN_MAX]:
-                domain[:] = a
+    if count_max == c:
+        force_value(domains, a)
         return PROP_ENTAILMENT
-    # all the writes are in the branch above, which returns
-    prop_state[0] = 0
+    prop_state[0] = 0  # all the writes are in the branch above, which returns
     return PROP_CONSISTENCY
 
 
@@ -113,7 +67,7 @@ def compute_domains_count_geq_c(domains: NDArray, parameters: NDArray, prop_stat
     :type domains: NDArray
     :param parameters: the parameters of the propagator, a is the first parameter, c is the second parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block, whose first cell is the change report
+    :param prop_state: this propagator's state block, whose first hint cell is the change report
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -123,26 +77,13 @@ def compute_domains_count_geq_c(domains: NDArray, parameters: NDArray, prop_stat
         return _compute_domains_count_geq_c_plain(domains, parameters, prop_state)
     a = int(parameters[0])
     c = int(parameters[1])
-    n = len(domains)
-    live_nb, count_min = _load_count_live_set(prop_state, n)
-    count_max = count_min + live_nb
-    # count_max only falls in a branch and count_min only rises, so a carried count can decide the constraint before the
-    # scan
-    if count_max < c:
-        return PROP_INCONSISTENCY
-    if count_min >= c:
-        return PROP_ENTAILMENT
-    live_nb, count_min, count_max, stop = _scan_count_live_set(
-        domains, prop_state, a, live_nb, count_min, count_max, c, c - 1
-    )
+    live_nb, _, count_max, stop = scan_count_live_set(domains, prop_state, a, c, c - 1)
     if stop == SCAN_COUNT_MAX_BELOW:
         return PROP_INCONSISTENCY
     if stop == SCAN_COUNT_MIN_ABOVE:
         return PROP_ENTAILMENT
-    if count_max == c:  # no more domains can be different from a
-        for k in range(live_nb):
-            domains[prop_state[STATE_LIVE + k]][:] = a
+    if count_max == c:
+        force_value_live_set(domains, prop_state, live_nb, a)
         return PROP_ENTAILMENT
-    # all the writes are in the branch above, which returns
-    prop_state[STATE_REPORT] = 0
+    prop_state[STATE_REPORT] = 0  # all the writes are in the branch above, which returns
     return PROP_CONSISTENCY
