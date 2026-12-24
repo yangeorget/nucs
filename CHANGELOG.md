@@ -81,6 +81,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`regular` is 1.2 to 2.5 times faster.** For each position, it looked at all the states of the automaton in its two
+  passes; now it looks only at the range of the states that the previous variables can reach. The filtering and the
+  search are the same. The gain is large on automata with many states: on `datasets/fzn/nonogram` (a new model, 30 x 30,
+  10 to 29 states), the time goes from 1,475 ms to 585 ms with `BacktrackSolver`, and from 372 ms to 178 ms with
+  `LcgSolver`. On `regular_shifts` (6 states), it goes from 566 ms to 461 ms. With `-f`, the instance `hard_02` of
+  `nonogram` (MiniZinc Challenge 2026) is solved in 20.4 s instead of 32.3 s. The state block of a `regular` is about
+  half as large (see also "Fixed").
 - **`eq_reif`, `neq_reif` and `leq_c` report the entailment earlier.** They report it in the call that makes the
   constraint always true, as the other comparison propagators do. Before, they made one more call when a variable
   changed. The domains and the search are the same, with fewer propagator calls.
@@ -128,6 +135,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`regular` could lose solutions after 2^31 calls of one propagator.** Each call marks the states with the next number
+  of a counter, which must start again at the end of the int32 range. The jitted code computed the next number in 64
+  bits and did not see the end of the range, so one call reported a failure for a constraint that has solutions. At the
+  speed of `regular_shifts`, about 1 million calls per second, this takes about 40 minutes. The counter now starts again
+  before the end. A new test, which uses the same state for many calls, found it.
 - **The comparison propagators gave wrong results when a bound passed an int32 limit.** With `b = 0` and
   `x = c = 2147483647`, `eq_c_reif` returned a consistent status and the domain `[-2147483648, 2147483646]`; without the
   JIT it raised an `OverflowError`. `leq_c`, `leq_c_reif` and `leq_c_imp` stored `y + c` or `x - c` before they tested
