@@ -243,28 +243,19 @@ class Problem:
         get_triggers_addrs = addresses_from_functions(
             GET_TRIGGERS_FCTS, SIGN_GET_TRIGGERS, np.unique(self.propagator_infos[:, INFO_ALGORITHM]), ALG_DUMMY
         )
-        counts = np.zeros((self.domain_nb, EVENT_MASK_NB), dtype=np.int32)
-        count_triggers(
-            counts,
+        propagator_arrays = (
             self.offsets,
             self.propagator_variables,
             self.propagator_parameters,
             self.propagator_infos,
             get_triggers_addrs,
         )
-        self.triggers_offsets = np.zeros((self.domain_nb << EVENT_NB) + 1, dtype=np.int32)
-        np.cumsum(counts.reshape(-1), out=self.triggers_offsets[1:])
+        counts = np.zeros(self.domain_nb << EVENT_NB, dtype=np.int32)
+        walk_triggers(np.empty(0, dtype=np.int32), counts, *propagator_arrays)
+        self.triggers_offsets = np.zeros(len(counts) + 1, dtype=np.int32)
+        np.cumsum(counts, out=self.triggers_offsets[1:])
         self.triggers = np.empty(int(self.triggers_offsets[-1]), dtype=np.int32)
-        cursors = self.triggers_offsets[:-1].copy()
-        fill_triggers(
-            self.triggers,
-            cursors,
-            self.offsets,
-            self.propagator_variables,
-            self.propagator_parameters,
-            self.propagator_infos,
-            get_triggers_addrs,
-        )
+        walk_triggers(self.triggers, self.triggers_offsets[:-1].copy(), *propagator_arrays)
 
     def solution_as_printable(self, solution: NDArray) -> Any:
         """
@@ -312,53 +303,7 @@ def compute_priority(complexity: int) -> int:
 
 
 @njit(cache=True)
-def count_triggers(
-    counts: NDArray,
-    offsets: NDArray,
-    propagator_variables: NDArray,
-    propagator_parameters: NDArray,
-    propagator_infos: NDArray,
-    get_triggers_addrs: NDArray,
-) -> None:
-    """
-    Counts, for each (variable, event) pair, the number of propagators to schedule, sizing the CSR triggers.
-
-    :param counts: the (domain_nb, EVENT_MASK_NB) array of counts to fill
-    :type counts: NDArray
-    :param offsets: the CSR offsets delimiting each propagator's variables and parameters
-    :type offsets: NDArray
-    :param propagator_variables: the propagator variables
-    :type propagator_variables: NDArray
-    :param propagator_parameters: the propagator parameters
-    :type propagator_parameters: NDArray
-    :param propagator_infos: the algorithm, the priority and the copies flag of each propagator
-    :type propagator_infos: NDArray
-    :param get_triggers_addrs: the addresses of the get_triggers functions
-    :type get_triggers_addrs: NDArray
-    """
-    for propagator in range(len(propagator_infos)):
-        algorithm = propagator_infos[propagator, INFO_ALGORITHM]
-        if NUMBA_DISABLE_JIT:
-            trigger_fct = GET_TRIGGERS_FCTS[algorithm]
-        else:
-            trigger_fct = function_ptr_from_address(TYPE_GET_TRIGGERS, get_triggers_addrs[algorithm])  # type: ignore[call-arg, arg-type]
-        parameters = propagator_parameters[offsets[propagator, OFFSETS_PARAM] : offsets[propagator + 1, OFFSETS_PARAM]]
-        var_start = offsets[propagator, OFFSETS_VARIABLE]
-        var_end = offsets[propagator + 1, OFFSETS_VARIABLE]
-        var_nb = var_end - var_start
-        copies = propagator_infos[propagator, INFO_COPIES]
-        for var_idx in range(var_nb):
-            variable = propagator_variables[var_start + var_idx]
-            trigger = variable_trigger(
-                trigger_fct, var_nb, var_idx, parameters, propagator_variables, var_start, copies
-            )
-            for event_mask in range(1, EVENT_MASK_NB):
-                if trigger & event_mask:
-                    counts[variable, event_mask] += 1
-
-
-@njit(cache=True)
-def fill_triggers(
+def walk_triggers(
     triggers: NDArray,
     cursors: NDArray,
     offsets: NDArray,
@@ -368,12 +313,15 @@ def fill_triggers(
     get_triggers_addrs: NDArray,
 ) -> None:
     """
-    Fills the CSR triggers: each propagator goes into the slice of each (variable, event) that it triggers on; cursors
-    holds the next write position of each slice.
+    Walks over the propagators, and moves the cursor of each (variable, event) that they trigger on by one. When
+    triggers is not empty, writes the propagator at the cursor first.
 
-    :param triggers: the flat triggers array to fill
+    The CSR triggers need two walks: with the cursors at zero and no triggers, the cursors end as the size of each slice;
+    with the cursors at the start of each slice, the walk fills triggers.
+
+    :param triggers: the flat triggers array to fill, empty to count only
     :type triggers: NDArray
-    :param cursors: the per (variable, event) write cursors, indexed variable * EVENT_MASK_NB + event
+    :param cursors: the cursor of each (variable, event), indexed variable * EVENT_MASK_NB + event
     :type cursors: NDArray
     :param offsets: the CSR offsets delimiting each propagator's variables and parameters
     :type offsets: NDArray
@@ -404,9 +352,10 @@ def fill_triggers(
             )
             for event_mask in range(1, EVENT_MASK_NB):
                 if trigger & event_mask:
-                    position = cursors[(variable << EVENT_NB) | event_mask]
-                    triggers[position] = propagator
-                    cursors[(variable << EVENT_NB) | event_mask] = position + 1
+                    slot = (variable << EVENT_NB) | event_mask
+                    if len(triggers) > 0:
+                        triggers[cursors[slot]] = propagator
+                    cursors[slot] += 1
 
 
 @njit(cache=True, inline="always")
