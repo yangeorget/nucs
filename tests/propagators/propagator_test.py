@@ -98,7 +98,8 @@ class PropagatorTest:
         label: str = "",
     ) -> None:
         """
-        Checks a propagator with a live set against the same propagator with a new state block.
+        Checks a propagator that keeps a live set, or another trailed state, against the same propagator with a new state
+        block. It does not see a rule that is wrong in the two: the tests with a new block must check the rules.
 
         The state block is sound only because domains narrow in a branch, so the check follows a chain of small
         narrowings, one block for the chain, and compares status, bounds and change report at each step.
@@ -142,9 +143,11 @@ class PropagatorTest:
                 warm_state[report_idx] = cold_state[report_idx] = 1  # what the engine pre-sets
             warm_status = compute_domains_fct(doms, parameters_arr, warm_state)
             cold_status = compute_domains_fct(cold_domains, parameters_arr, cold_state)
-            assert warm_status == cold_status, f"{label}: status {warm_status} with a live set, {cold_status} without"
+            assert warm_status == cold_status, (
+                f"{label}: status {warm_status} with a used block, {cold_status} with a new one"
+            )
             assert np.array_equal(doms, cold_domains), (
-                f"{label}: {doms.tolist()} with a live set, {cold_domains.tolist()} without"
+                f"{label}: {doms.tolist()} with a used block, {cold_domains.tolist()} with a new one"
             )
             if report_idx >= 0:
                 assert warm_state[report_idx] == cold_state[report_idx], f"{label}: the change reports differ"
