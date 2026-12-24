@@ -10,7 +10,7 @@ def get_state_<name>(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 ```
 
 Give each cell a module constant whose comment tells the part of the block where the cell is, as
-`count_leq_c_propagator.py` does:
+`counts.py` does for the `count_*` propagators:
 
 ```python
 STATE_LIVE_NB = 0  # trailed: how many x_i are still undetermined

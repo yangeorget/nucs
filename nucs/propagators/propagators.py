@@ -46,10 +46,11 @@ from nucs.propagators.circuit_chains_propagator import (
     explain_circuit_chains,
     get_state_circuit_chains,
 )
-from nucs.propagators.count_eq_c_propagator import compute_domains_count_eq_c, get_state_count_eq_c
-from nucs.propagators.count_eq_propagator import compute_domains_count_eq, explain_count_eq, get_state_count_eq
-from nucs.propagators.count_geq_c_propagator import compute_domains_count_geq_c, get_state_count_geq_c
-from nucs.propagators.count_leq_c_propagator import compute_domains_count_leq_c, get_state_count_leq_c
+from nucs.propagators.count_eq_c_propagator import compute_domains_count_eq_c
+from nucs.propagators.count_eq_propagator import compute_domains_count_eq, explain_count_eq
+from nucs.propagators.count_geq_c_propagator import compute_domains_count_geq_c
+from nucs.propagators.count_leq_c_propagator import compute_domains_count_leq_c
+from nucs.propagators.counts import get_state_count
 from nucs.propagators.cumulative_propagator import (
     compute_domains_cumulative,
     compute_domains_cumulative_var,
@@ -583,7 +584,7 @@ ALG_COUNT_EQ = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_count_eq,
-    get_state_fct=get_state_count_eq,
+    get_state_fct=get_state_count,
     reports_changes=True,
     explain_fct=explain_count_eq,
 )
@@ -591,21 +592,21 @@ ALG_COUNT_EQ_C = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_count_eq_c,
-    get_state_fct=get_state_count_eq_c,
+    get_state_fct=get_state_count,
     reports_changes=True,
 )
 ALG_COUNT_GEQ_C = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_count_geq_c,
-    get_state_fct=get_state_count_geq_c,
+    get_state_fct=get_state_count,
     reports_changes=True,
 )
 ALG_COUNT_LEQ_C = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_count_leq_c,
-    get_state_fct=get_state_count_leq_c,
+    get_state_fct=get_state_count,
     reports_changes=True,
 )
 ALG_CUMULATIVE = register_propagator(
