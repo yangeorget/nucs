@@ -23,7 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
-from nucs.propagators.explanations import INT32_MAX, INT32_MIN, write_kept_bounds, write_literal
+from nucs.propagators.explanations import explain_by_deletion, write_literal
 
 # what scan_fixed_successors finds
 CHAINS_OPEN = 0  # fixed chains only: the rules of _excluded apply
@@ -304,9 +304,7 @@ def _explain_circuit_chains_by_deletion(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure by deletion, as explain_mul_eq does: each bound in turn is widened to the int32
-    bound, and stays widened when one call of the propagator on the box still fails or sets the literal. It calls the
-    propagator 2n times.
+    Explains a literal or a failure by deletion. Not inline: explain_circuit_chains calls it at two places.
 
     :param domains: the bounds that the call read
     :type domains: NDArray
@@ -324,52 +322,8 @@ def _explain_circuit_chains_by_deletion(
     :return: the number of rows written in out
     :rtype: int
     """
-    n = len(domains)
-    box = domains.copy()
-    work = np.empty_like(box)
-    state = np.zeros(3 * n, dtype=np.int32)
-    for i in range(n):
-        for bound_side in (DOMAIN_MIN, DOMAIN_MAX):
-            bound = box[i, bound_side]
-            box[i, bound_side] = INT32_MIN if bound_side == DOMAIN_MIN else INT32_MAX
-            if not _circuit_chains_forces(box, work, parameters, state, var_idx, side, value):
-                box[i, bound_side] = bound
-    return write_kept_bounds(box, out)
-
-
-@njit(cache=True, inline="always")
-def _circuit_chains_forces(
-    box: NDArray, work: NDArray, parameters: NDArray, state: NDArray, var_idx: int, side: int, value: int
-) -> bool:
-    """
-    Tells whether one call of the propagator on a box fails, or sets a literal.
-
-    :param box: the bounds of the successors
-    :type box: NDArray
-    :param work: a scratch array of the shape of box, which the call writes
-    :type work: NDArray
-    :param parameters: the label of node 0, parameters[0]
-    :type parameters: NDArray
-    :param state: a state block of the propagator
-    :type state: NDArray
-    :param var_idx: the variable of the literal, -1 for a failure
-    :type var_idx: int
-    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-    :type side: int
-    :param value: the value of the literal
-    :type value: int
-
-    :return: True when the call fails, or sets the literal
-    :rtype: bool
-    """
-    work[:] = box
-    if compute_domains_circuit_chains(work, parameters, state) == PROP_INCONSISTENCY:
-        return True
-    if var_idx < 0:
-        return False
-    if side == DOMAIN_MIN:
-        return work[var_idx, DOMAIN_MIN] >= value
-    return work[var_idx, DOMAIN_MAX] <= value
+    state = np.zeros(3 * len(domains), dtype=np.int32)
+    return explain_by_deletion(compute_domains_circuit_chains, domains, parameters, state, var_idx, side, value, out)
 
 
 @njit(cache=True, inline="always")

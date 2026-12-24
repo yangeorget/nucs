@@ -46,8 +46,9 @@ intermediate bound is wrong. Two correct ways:
 
 - **Explain by deletion**, with the propagator as the test: start from the box that the call read, widen each bound
   in turn to `INT32_MIN` or `INT32_MAX`, and keep it widened when the propagator, run on the box, still forces the
-  literal. The bounds that are left are the explanation (`write_kept_bounds`). `explain_mul_eq` is the example; it
-  is short and always correct, but each explanation runs the propagator up to `2 * n` times.
+  literal. The bounds that are left are the explanation. `explain_by_deletion` (`explanations.py`) does it: give it
+  `compute_domains_<name>` and a scratch state block, as `explain_mul_eq` does. It is short and always correct, but each
+  explanation runs the propagator `2 * n` times.
 - **Detect the case and give all the bounds**, as `linear_eq_c` does when its loop used a bound that the call
   changed.
 

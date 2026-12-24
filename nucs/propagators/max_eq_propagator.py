@@ -14,7 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
-from nucs.propagators.explanations import explain_naive, write_literal
+from nucs.propagators.explanations import explain_naive, opposite_side, write_literal
 
 
 @njit(cache=True)
@@ -84,7 +84,7 @@ def extremum_bound(domains: NDArray, is_max: bool, i: int, side: int) -> int:
     """
     if is_max:
         return int(domains[i, side])
-    return -int(domains[i, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN])
+    return -int(domains[i, opposite_side(side)])
 
 
 @njit(cache=True, inline="always")
@@ -110,7 +110,7 @@ def write_extremum_literal(out: NDArray, row: int, is_max: bool, i: int, side: i
     """
     if is_max:
         return write_literal(out, row, i, side, value)
-    return write_literal(out, row, i, DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN, -value)
+    return write_literal(out, row, i, opposite_side(side), -value)
 
 
 @njit(cache=True, inline="always")
@@ -151,7 +151,7 @@ def explain_extremum(
     """
     y = len(domains) - 1
     # the literal, as seen by max_eq
-    max_side = side if is_max else (DOMAIN_MAX if side == DOMAIN_MIN else DOMAIN_MIN)
+    max_side = side if is_max else opposite_side(side)
     max_value = value if is_max else -value
     row = 0
     if var_idx == y and max_side == DOMAIN_MIN:
