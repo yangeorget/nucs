@@ -1120,6 +1120,8 @@ def _global_cardinality_low_up(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_GCC, variables, [lo] + full_lb + full_ub)
 
 
+# MiniZinc does not send some of these names (int_ge, int_lin_ge, count_eq, nvalue, ...). They are kept on purpose, for
+# FlatZinc that is written by hand.
 BUILTINS: dict[str, Handler] = {
     "all_different_int": _all_different,
     "array_bool_and": _array_bool_and,
