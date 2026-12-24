@@ -24,8 +24,7 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   `is_vacuous_*` (whether the parameters and the initial domains make the constraint impossible to violate, in which
   case it is not posted). A module defines `get_triggers_*`, `get_complexity_*` and `get_state_*` only when their
   body is its own; else the registration uses a shared function of `propagators.py` (`get_triggers_min_max`,
-  `get_complexity_linear`, `get_state_change_report`, ...). See `nucs/propagators/abs_eq_propagator.py` for the
-  minimal template.
+  `get_complexity_linear`, ...). See `nucs/propagators/abs_eq_propagator.py` for the minimal template.
 - **`nucs/solvers/`** — the solvers. Two subpackages hold one solver each, and the modules at the top are shared. No
   shared module imports a subpackage, and no subpackage imports the other one. `backtrack/` holds `BacktrackSolver`
   (`backtrack_solver.py`), which does the search (backtracking) and the propagation. The propagation to a fixpoint is
@@ -415,11 +414,11 @@ what moved and to wake the propagators that watch it. Measured in place, by runn
 of the `sum_leq_c` calls of schur_lemma change no domain, 93.7% of the `count_eq` calls of magic_sequence, 85% of the
 `sum_eq_c` calls of bibd, 31.6% of the `alldifferent` calls of queens.
 
-So a propagator can say that it changed nothing. When it is registered with `reports_changes=True`, its
-`get_state_fct` must reserve the **first cell of the hint suffix**. The engine sets that cell to `1` before every
-call and reads it back after; a `0` lets it skip `update_domains` entirely. The equivalence is exact: the gather
-copies `state` into `prop_domains`, so "the propagator wrote nothing" means "`prop_domains == state`", which means
-"`update_domains` finds no event and schedules nobody".
+So a propagator can say that it changed nothing. When it is registered with `reports_changes=True`, the report is the
+**first cell of the hint suffix**: the default state block is that cell, and a `get_state_fct` that is given must
+reserve it. The engine sets that cell to `1` before every call and reads it back after; a `0` lets it skip
+`update_domains` entirely. The equivalence is exact: the gather copies `state` into `prop_domains`, so "the propagator
+wrote nothing" means "`prop_domains == state`", which means "`update_domains` finds no event and schedules nobody".
 
 - **The cell is untrailed, and could not be anything else.** It describes the call that has just happened, not the
   node, so there is nothing about it to restore. It never sees the undo trail, `choicepoint_init` or the entry barrier.

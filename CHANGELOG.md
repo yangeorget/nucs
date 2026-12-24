@@ -175,6 +175,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   "overloads of `strictly_decreasing` that differ only in var/par or optionality disagree on parameter name(s)".
   The overload of the NuCS library (`redefinitions.mzn`) named its parameter `x`, and those of MiniZinc name it
   `xs`. It now names it `xs`. The constraint still reaches the native `strictly_increasing` propagator.
+- **A propagator registered with `reports_changes=True` and no `get_state_fct` could lose solutions.** The engine
+  writes the change report in the first hint cell of the state block, but the default block had no cell, so the report
+  went into the state of the next propagator. With such a propagator for `x0 <= x1`, before a `count_eq_c` on 17
+  variables, the search found 120 solutions in place of 121; without the JIT it raised an `IndexError`. The default
+  block now has the report cell when `reports_changes` is true, so `get_state_fct=get_state_change_report` is no
+  longer necessary. The index of the cell is the new constant `STATE_REPORT` of `nucs.constants`, for a block with no
+  trailed cell. No propagator of NuCS was affected: each one gave its `get_state_fct`. Found when the registrations
+  were simplified.
 
 ## 20.2.0
 

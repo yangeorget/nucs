@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 
 
@@ -88,7 +89,7 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
         # the expression is fixed to c
         return PROP_INCONSISTENCY
     if unbound_count > 1:
-        prop_state[0] = 0  # this path never writes
+        prop_state[STATE_REPORT] = 0  # this path never writes
         return PROP_CONSISTENCY
     # one unbound variable: its forbidden value is (c - rest) / factor, which can go only when it is on a bound
     factor = factors[unbound]
@@ -104,6 +105,6 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
     elif domains[unbound, DOMAIN_MAX] == v:
         domains[unbound, DOMAIN_MAX] = v - 1
     else:
-        prop_state[0] = 0  # this path never writes
+        prop_state[STATE_REPORT] = 0  # this path never writes
         return PROP_CONSISTENCY
     return PROP_ENTAILMENT

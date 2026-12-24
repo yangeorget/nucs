@@ -320,7 +320,8 @@ def is_never_vacuous(n: int, parameters: Sequence[int], domains: Sequence[tuple[
 
 def get_state_default(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of this propagator's state block: the default for every propagator that needs none.
+    Returns the size of this propagator's state block: the default for every propagator that does not report
+    its changes.
 
     :param n: the number of variables, unused here
     :type n: int
@@ -335,7 +336,8 @@ def get_state_default(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 
 def get_state_change_report(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of the state block of a propagator whose only state is the change report cell.
+    Returns the size of the state block of a propagator whose only state is the change report cell (STATE_REPORT): the
+    default for every propagator that reports its changes.
 
     The cell is untrailed: it is about the last call, not the node. The engine sets it to 1 before the call and reads it
     after (see PROP_FLAG_REPORTS_CHANGES).
@@ -470,7 +472,7 @@ def register_propagator(
     compute_domains_fct: Callable,
     is_vacuous_fct: Callable = is_never_vacuous,
     idempotent: bool = True,
-    get_state_fct: Callable = get_state_default,
+    get_state_fct: Callable | None = None,
     reports_changes: bool = False,
     explain_fct: Callable = explain_naive,
 ) -> int:
@@ -490,11 +492,11 @@ def register_propagator(
         reschedules it after any call that changed a domain
     :type idempotent: bool
     :param get_state_fct: a function that returns the (trailed_nb, hint_nb) size of this propagator's
-        state block, defaulting to none
-    :type get_state_fct: Callable
+        state block; the default gives the change report cell when reports_changes is true, else no block
+    :type get_state_fct: Optional[Callable]
     :param reports_changes: whether the propagator writes, into the first cell of its state block's hint
         suffix, whether it changed any domain -- which lets the engine skip the write-back scan on the
-        calls that changed none. Opting in obliges get_state_fct to reserve that cell
+        calls that changed none. A get_state_fct that is given must then reserve that cell
     :type reports_changes: bool
     :param explain_fct: a function that explains, for LcgSolver, why a call of the propagator set a literal or
         failed (see nucs.propagators.explanations); the default explains with the bounds of all the variables
@@ -507,7 +509,7 @@ def register_propagator(
     GET_COMPLEXITY_FCTS.append(get_complexity_fct)
     COMPUTE_DOMAINS_FCTS.append(compute_domains_fct)
     IS_VACUOUS_FCTS.append(is_vacuous_fct)
-    GET_STATE_FCTS.append(get_state_fct)
+    GET_STATE_FCTS.append(get_state_fct or (get_state_change_report if reports_changes else get_state_default))
     EXPLAIN_FCTS.append(explain_fct)
     ALGORITHM_FLAGS.append(
         (PROP_FLAG_IDEMPOTENT if idempotent else 0) | (PROP_FLAG_REPORTS_CHANGES if reports_changes else 0)
@@ -538,7 +540,6 @@ ALG_LINEAR_EQ_C = register_propagator(
     get_triggers_linear_eq_c,
     get_complexity_linear,
     compute_domains_linear_eq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_linear_eq_c,
 )
@@ -546,7 +547,6 @@ ALG_LINEAR_GEQ_C = register_propagator(
     get_triggers_linear_geq_c,
     get_complexity_linear,
     compute_domains_linear_geq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_linear_geq_c,
 )
@@ -554,7 +554,6 @@ ALG_LINEAR_LEQ_C = register_propagator(
     get_triggers_linear_leq_c,
     get_complexity_linear,
     compute_domains_linear_leq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_linear_leq_c,
 )
@@ -562,7 +561,6 @@ ALG_LINEAR_NEQ_C = register_propagator(
     get_triggers_linear_neq_c,
     get_complexity_linear,
     compute_domains_linear_neq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
 )
 ALG_ALLDIFFERENT = register_propagator(
@@ -641,7 +639,6 @@ ALG_ELEMENT_L_EQ = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_element_l_eq,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_element_l_eq,
 )
@@ -649,14 +646,12 @@ ALG_ELEMENT_L_EQ_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_element_l_eq_alldifferent,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
 )
 ALG_ELEMENT_L_EQ_C = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_element_l_eq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_element_l_eq_c,
 )
@@ -664,7 +659,6 @@ ALG_ELEMENT_L_EQ_C_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_element_l_eq_c_alldifferent,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
 )
 ALG_EQ = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_eq)
@@ -700,7 +694,6 @@ ALG_INVERSE = register_propagator(
     get_complexity_quadratic,
     compute_domains_inverse,
     idempotent=False,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
 )
 ALG_LEQ_C = register_propagator(
@@ -788,7 +781,6 @@ ALG_SUM_EQ = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_sum_eq,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_sum_eq,
 )
@@ -796,7 +788,6 @@ ALG_SUM_EQ_C = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_sum_eq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_sum_eq_c,
 )
@@ -804,7 +795,6 @@ ALG_SUM_GEQ_C = register_propagator(
     get_triggers_sum_geq_c,
     get_complexity_linear,
     compute_domains_sum_geq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_sum_geq_c,
 )
@@ -812,7 +802,6 @@ ALG_SUM_LEQ_C = register_propagator(
     get_triggers_sum_leq_c,
     get_complexity_linear,
     compute_domains_sum_leq_c,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
     explain_fct=explain_sum_leq_c,
 )
@@ -821,7 +810,6 @@ ALG_VALUE_PRECEDE_CHAIN = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
     compute_domains_value_precede_chain,
-    get_state_fct=get_state_change_report,
     reports_changes=True,
 )
 

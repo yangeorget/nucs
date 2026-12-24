@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm, path_max, path_min, path_set
 from nucs.propagators.explanations import explain_naive, write_literal
@@ -220,7 +221,7 @@ def filter_lower_max(
             variable = max_sorted_vars[i]
             if domains[variable, DOMAIN_MIN] != bounds[w]:
                 domains[variable, DOMAIN_MIN] = bounds[w]
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
             path_set(h, x, w, w)  # path compression
         if delta == 0:
             j1 = j - 1
@@ -268,7 +269,7 @@ def filter_upper_max(
             variable = min_sorted_vars[i]
             if domains[variable, DOMAIN_MAX] != bounds[w] - 1:
                 domains[variable, DOMAIN_MAX] = bounds[w] - 1
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
             path_set(h, x, w, w)  # path compression
         if delta == 0:
             j1 = j + 1
@@ -367,7 +368,7 @@ def filter_lower_min(
             new_min = skip_non_null_elements_right(l, bounds[new_mins[i]])
             if domains[variable, DOMAIN_MIN] != new_min:
                 domains[variable, DOMAIN_MIN] = new_min
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
     return True
 
 
@@ -435,7 +436,7 @@ def filter_upper_min(
             new_max = skip_non_null_elements_left(l, bounds[new_maxs[i]] - 1)
             if domains[variable, DOMAIN_MAX] != new_max:
                 domains[variable, DOMAIN_MAX] = new_max
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
     return True
 
 
@@ -566,7 +567,7 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     # The block is persistent, so it must be set to zero again at each call. filter_lower_min writes stable_intervals
     # and stable_sets over [1, nb + 1] before it reads them, so only their cell 0 needs the zero; new_mins has no such
     # guarantee. A narrower fill measured no gain: the arrays stay in L1.
-    prop_state[0] = 0  # raised at each write below; the engine skips the scan while it stays 0
+    prop_state[STATE_REPORT] = 0  # raised at each write below; the engine skips the scan while it stays 0
     if _is_entailed(domains, parameters, m, possible, fixed):
         return PROP_ENTAILMENT
     cold = prop_state[1] == 0  # the block is zero at init
@@ -629,7 +630,7 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
             return PROP_INCONSISTENCY
         if moved == 0:
             return PROP_CONSISTENCY
-        prop_state[0] = 1
+        prop_state[STATE_REPORT] = 1
 
 
 @njit(cache=True)

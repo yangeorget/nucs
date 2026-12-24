@@ -38,6 +38,8 @@ PROP_FLAG_IDEMPOTENT = 1  # one call reaches the fixpoint of the propagator
 # The propagator writes 0 in the first hint cell of its state block when it wrote no domain, and the engine skips the
 # scan. The engine sets the cell to 1 before each call.
 PROP_FLAG_REPORTS_CHANGES = 2
+# The first hint cell of a state block with no trailed cell. A propagator with trailed cells has its own constant.
+STATE_REPORT = 0
 # Below this arity, a propagator has no live set: the two trailed cells cost more than the skipped variables save.
 # Measured: 1.00x at 16 variables, 1.54-1.65x at 256; a count_leq_c of arity 3 was 5-8% slower with one.
 LIVE_SET_MIN_ARITY = 16

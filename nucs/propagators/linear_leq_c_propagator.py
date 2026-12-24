@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.explanations import explain_naive, write_literal
 
@@ -117,7 +118,7 @@ def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_sta
     if domain_sum_min <= 0:
         return PROP_ENTAILMENT
     if not changed:
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 

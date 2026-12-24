@@ -30,7 +30,7 @@ These rules are the decisions of this project, not general advice. For jitted co
 - A propagator `<name>` lives in `nucs/propagators/<name>_propagator.py` and has the functions
   `get_complexity_<name>`, `get_triggers_<name>`, `compute_domains_<name>` and, when it has a state,
   `get_state_<name>`. When one of the shared functions of `nucs/propagators/propagators.py` has the same body
-  (`get_triggers_min_max`, `get_complexity_linear`, `get_state_change_report`, ...), register the shared function,
+  (`get_triggers_min_max`, `get_complexity_linear`, ...), register the shared function,
   and do not write a copy (for clarity: an A/B measured no speed difference). A private variant of one
   of them starts with `_` and ends with what makes it different (`_compute_domains_count_eq_plain`). The
   `add-propagator` skill has the full contract.

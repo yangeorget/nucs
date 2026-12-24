@@ -15,7 +15,7 @@ Give each cell a module constant whose comment tells the part of the block where
 ```python
 STATE_LIVE_NB = 0  # trailed: how many x_i are still undetermined
 STATE_COUNT_MIN = 1  # trailed: how many x_i are already fixed to a
-STATE_REPORT = 2  # the engine's change-report cell, which must be the first cell of the hint suffix
+STATE_LIVE_SET_REPORT = 2  # the engine's change-report cell, which must be the first cell of the hint suffix
 STATE_LIVE = 3  # the live permutation
 ```
 
@@ -35,8 +35,9 @@ STATE_LIVE = 3  # the live permutation
 
 When many calls narrow nothing, the engine can skip its write-back scan, but only when the propagator tells it. To
 do this, register with `reports_changes=True`, and keep the report cell. This cell is the first cell of the hint
-suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more. When the report cell is the only state, register
-`get_state_fct=get_state_change_report`, as `sum_eq_c` does.
+suffix, `prop_state[trailed_nb]`, so `hint_nb` must be 1 or more. When the report cell is the only state, as in
+`sum_eq_c`, give no `get_state_fct`: the default reserves the cell. When the block has no trailed cell, the index of the
+report cell is `STATE_REPORT` (`nucs/constants.py`); else, define a constant in the module.
 
 - Before each call, the engine sets the cell to 1 ("changed"). It reads the cell only when the call returns
   `PROP_CONSISTENCY`. Write 0 only when the call narrowed no domain, as `sum_eq_c_propagator.py` does.

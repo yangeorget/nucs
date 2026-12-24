@@ -21,8 +21,9 @@ A propagator defines :code:`get_triggers_XXX`, :code:`get_complexity_XXX` and :c
 body is its own. Else its registration uses a shared function of :code:`nucs.propagators.propagators`:
 :code:`get_triggers_min_max` (each bound change of each variable), :code:`get_triggers_condition_min` (the condition
 of a half reification wakes only on its min), :code:`get_complexity_constant`, :code:`get_complexity_linear`,
-:code:`get_complexity_quadratic`, :code:`get_complexity_parameter_nb`, and :code:`get_state_change_report` (the
-change report cell only).
+:code:`get_complexity_quadratic` and :code:`get_complexity_parameter_nb`. With no :code:`get_state` function, a
+propagator has no state block, or only the change report cell when it is registered with
+:code:`reports_changes=True`.
 
 
 :code:`compute_domains` function

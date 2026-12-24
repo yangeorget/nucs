@@ -21,10 +21,10 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm
 
-STATE_REPORT = 0  # the change report: it must be the first hint cell
 STATE_COLD = 1  # 0 before the first use, so that a zero block seeds the permutations
 STATE_ORDER = 2  # n by upper bound, then n by lower bound
 

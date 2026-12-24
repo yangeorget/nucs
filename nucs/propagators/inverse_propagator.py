@@ -14,7 +14,7 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY, STATE_REPORT
 
 
 @njit(cache=True)
@@ -44,7 +44,7 @@ def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: N
     next_offset = int(parameters[0]) if len(parameters) > 0 else 0
     prev_offset = int(parameters[1]) if len(parameters) > 1 else 0
     # cleared here and raised by each write below, so that the helpers need not return a change flag
-    prop_state[0] = 0
+    prop_state[STATE_REPORT] = 0
     if not trim_domains_inverse(n, next, next_offset, prop_state) or not trim_domains_inverse(
         n, prev, prev_offset, prop_state
     ):
@@ -64,10 +64,10 @@ def trim_domains_inverse(n: int, variables: NDArray, offset: int, prop_state: ND
         # test before the write: the writes usually change nothing, and the engine needs to know
         if variables[i, DOMAIN_MIN] < offset:
             variables[i, DOMAIN_MIN] = offset
-            prop_state[0] = 1
+            prop_state[STATE_REPORT] = 1
         if variables[i, DOMAIN_MAX] > offset + n - 1:
             variables[i, DOMAIN_MAX] = offset + n - 1
-            prop_state[0] = 1
+            prop_state[STATE_REPORT] = 1
         if variables[i, DOMAIN_MIN] > variables[i, DOMAIN_MAX]:
             return False
     return True
@@ -89,7 +89,7 @@ def filter_domains_inverse(
                 return False
             if next[lo, DOMAIN_MIN] != label or next[lo, DOMAIN_MAX] != label:
                 next[lo] = label
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
         else:
             # raise the lower bound past the first i where j is outside next[i]
             while lo <= hi and (label < next[lo, DOMAIN_MIN] or label > next[lo, DOMAIN_MAX]):
@@ -98,11 +98,11 @@ def filter_domains_inverse(
                 return False
             if prev[j, DOMAIN_MIN] != lo + prev_offset:
                 prev[j, DOMAIN_MIN] = lo + prev_offset
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
             # lower the upper bound past the last i where j is outside next[i]
             while label < next[hi, DOMAIN_MIN] or label > next[hi, DOMAIN_MAX]:
                 hi -= 1
             if prev[j, DOMAIN_MAX] != hi + prev_offset:
                 prev[j, DOMAIN_MAX] = hi + prev_offset
-                prop_state[0] = 1
+                prop_state[STATE_REPORT] = 1
     return True

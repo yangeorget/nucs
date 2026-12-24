@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.explanations import explain_naive, write_literal
 
@@ -45,7 +46,6 @@ def get_complexity_regular(n: int, parameters: NDArray) -> int:
 
 REGULAR_FAR = 1 << 30  # the distance of a state with no word from the initial state, or to acceptance
 
-STATE_REPORT = 0  # the change report: it must be the first hint cell
 STATE_STAMP = 1  # the call that the reachability marks below belong to
 STATE_REACH = 2  # the forward marks, then the backward ones, (length + 1) * (q_nb + 1) of each
 # then the supported-symbol bounds, one pair per position, collected by the backward pass itself

@@ -21,6 +21,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
+    STATE_REPORT,
 )
 from nucs.propagators.explanations import explain_naive, write_literal
 
@@ -91,7 +92,7 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
         or v[DOMAIN_MIN] != old_v_min
         or v[DOMAIN_MAX] != old_v_max
     ):
-        prop_state[0] = 0  # no write: the engine skips the scan
+        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
     return PROP_CONSISTENCY
 
 
