@@ -22,6 +22,7 @@ from nucs.constants import (
     EVENT_NB,
     PROP_FLAG_GUARDED,
     PROP_FLAG_IDEMPOTENT,
+    PROP_FLAG_LOCAL_GUARDS,
     PROP_FLAG_REPORTS_CHANGES,
 )
 from nucs.numba_helper import NUMBA_DISABLE_JIT, function_ptr_from_address
@@ -73,7 +74,11 @@ from nucs.propagators.element_eq_propagator import compute_domains_element_eq, e
 from nucs.propagators.element_l_eq_alldifferent_propagator import compute_domains_element_l_eq_alldifferent
 from nucs.propagators.element_l_eq_c_alldifferent_propagator import compute_domains_element_l_eq_c_alldifferent
 from nucs.propagators.element_l_eq_c_propagator import compute_domains_element_l_eq_c, explain_element_l_eq_c
-from nucs.propagators.element_l_eq_propagator import compute_domains_element_l_eq, explain_element_l_eq
+from nucs.propagators.element_l_eq_propagator import (
+    compute_domains_element_l_eq,
+    explain_element_l_eq,
+    get_state_element_l_eq,
+)
 from nucs.propagators.eq_c_imp_propagator import compute_domains_eq_c_imp
 from nucs.propagators.eq_c_reif_propagator import compute_domains_eq_c_reif, explain_eq_c_reif
 from nucs.propagators.eq_imp_propagator import compute_domains_eq_imp
@@ -491,6 +496,8 @@ def get_state_sz(algorithm: int, n: int, parameters: Sequence[int]) -> tuple[int
         )
     if ALGORITHM_FLAGS[algorithm] & PROP_FLAG_GUARDED:
         hint_nb += 2 * n
+    if ALGORITHM_FLAGS[algorithm] & PROP_FLAG_LOCAL_GUARDS:
+        trailed_nb += 1
     return trailed_nb, hint_nb
 
 
@@ -504,6 +511,7 @@ def register_propagator(
     reports_changes: bool = False,
     explain_fct: Callable = explain_naive,
     guarded: bool = False,
+    local_guards: bool = False,
 ) -> int:
     """
     Registers a propagator by adding its functions to the corresponding lists of functions.
@@ -534,6 +542,10 @@ def register_propagator(
         call (see nucs.propagators.guards); the engine adds their cells at the end of the state block, so get_state_fct
         does not count them
     :type guarded: bool
+    :param local_guards: whether the guards that the propagator writes are valid only below the node of the call; the
+        engine then adds one trailed cell, the last one, that the propagator sets to 1 when it has written its guards.
+        This implies guarded
+    :type local_guards: bool
 
     :return: the index of the propagator
     :rtype: int
@@ -547,7 +559,8 @@ def register_propagator(
     ALGORITHM_FLAGS.append(
         (PROP_FLAG_IDEMPOTENT if idempotent else 0)
         | (PROP_FLAG_REPORTS_CHANGES if reports_changes else 0)
-        | (PROP_FLAG_GUARDED if guarded else 0)
+        | (PROP_FLAG_GUARDED if guarded or local_guards else 0)
+        | (PROP_FLAG_LOCAL_GUARDS if local_guards else 0)
     )
     return get_algorithm_nb() - 1
 
@@ -679,6 +692,8 @@ ALG_ELEMENT_L_EQ = register_propagator(
     compute_domains_element_l_eq,
     reports_changes=True,
     explain_fct=explain_element_l_eq,
+    get_state_fct=get_state_element_l_eq,
+    local_guards=True,
 )
 ALG_ELEMENT_L_EQ_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
@@ -692,6 +707,8 @@ ALG_ELEMENT_L_EQ_C = register_propagator(
     compute_domains_element_l_eq_c,
     reports_changes=True,
     explain_fct=explain_element_l_eq_c,
+    get_state_fct=get_state_element_l_eq,
+    local_guards=True,
 )
 ALG_ELEMENT_L_EQ_C_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,

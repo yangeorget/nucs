@@ -275,7 +275,7 @@ def lcg_algorithm(
         # the hint suffix is not trailed; a reporting propagator writes its answer in its first cell
         prop_state_hint = offsets[prop_idx, OFFSETS_STATE_HINT]
         utrail_sz = utrail_state_prefix(
-            state, utrail_log, utrail_indices, mark, utrail_sz, prop_state_start, prop_state_hint
+            state, utrail_log, utrail_indices, mark, utrail_sz, prop_state_start, prop_state_hint, flags
         )
         if reports_changes:
             # "changed" by default, so that a propagator that does not report gets the scan

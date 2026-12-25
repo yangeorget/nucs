@@ -57,6 +57,10 @@ class TestElementLEqC(PropagatorTest):
                 is_solution,
             )
 
+    @pytest.mark.parametrize("root", [[(0, 2), (0, 2), (0, 2), (0, 2)], [(0, 1), (0, 2), (0, 1), (0, 2), (-1, 4)]])
+    def test_guards_are_sound(self, root: list[tuple[int, int]]) -> None:
+        self.assert_guards_are_sound(compute_domains_element_l_eq_c, root, [1])
+
     @pytest.mark.parametrize("c", [0, 1, 3])
     def test_explanations_against_brute_force(self, c: int) -> None:
         self.assert_explanations_against_brute_force(

@@ -62,6 +62,18 @@ class TestElementLEq(PropagatorTest):
                 is_solution,
             )
 
+    @pytest.mark.parametrize(
+        "root",
+        [
+            [(0, 1), (0, 1), (0, 1), (0, 2), (0, 1)],
+            # i also takes values outside the list. The second list variable can be larger than the first one on each side
+            # of v: then it supports the two bounds of v, and the first one must only meet v
+            [(0, 2), (0, 3), (-1, 2), (0, 3)],
+        ],
+    )
+    def test_guards_are_sound(self, root: list[tuple[int, int]]) -> None:
+        self.assert_guards_are_sound(compute_domains_element_l_eq, root, [])
+
     @pytest.mark.parametrize("root", [[(0, 2), (0, 2), (-1, 2), (0, 3)], [(0, 1), (1, 3), (0, 1), (0, 3), (0, 2)]])
     def test_explanations_against_brute_force(self, root: list[tuple[int, int]]) -> None:
         # i also takes values outside the list, which the propagator cuts first

@@ -13,9 +13,17 @@
 from itertools import pairwise
 
 from nucs.constants import EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_MIN_MAX, EVENT_MASK_NB, EVENT_NB
-from nucs.problems.problem import INFO_ALGORITHM, INFO_COPIES, INFO_PRIORITY, OFFSETS_STATE, Problem
+from nucs.problems.problem import (
+    INFO_ALGORITHM,
+    INFO_COPIES,
+    INFO_PRIORITY,
+    OFFSETS_STATE,
+    OFFSETS_STATE_HINT,
+    Problem,
+)
 from nucs.propagators.propagators import (
     ALG_ALLDIFFERENT,
+    ALG_ELEMENT_L_EQ_C,
     ALG_LEQ_C,
     ALG_LINEAR_LEQ_C,
     ALG_LINEAR_NEQ_C,
@@ -58,12 +66,13 @@ class TestProblem:
         problem = Problem([(0, 3)] * 3)
         problem.add_propagator(ALG_LEQ_C, [0, 1], [0])  # has no guard
         problem.add_propagator(ALG_LINEAR_NEQ_C, [2, 0], [1, 1, 3])  # one report cell, then two cells for each variable
-        problem.add_propagator(ALG_LINEAR_NEQ_C, [1, 2, 1], [1, 1, 1, 3])  # x1 twice: the guards are not used
+        problem.add_propagator(ALG_LINEAR_NEQ_C, [1, 2, 1], [1, 1, 1, 3])  # x1 twice: its guards are not used
         problem.add_propagator(ALG_NEQ, [1, 2])
         problem.init()
         starts = problem.offsets[:, OFFSETS_STATE].tolist()
         assert [end - start for start, end in pairwise(starts)] == [0, 5, 7, 4]
         guards = {(1, 2): starts[1] + 1, (1, 0): starts[1] + 3, (3, 1): starts[3], (3, 2): starts[3] + 2}
+        guards[2, 2] = starts[2] + 3
         half = len(problem.triggers) // 2
         assert half == problem.triggers_offsets[-1]
         for variable in range(3):
@@ -72,6 +81,28 @@ class TestProblem:
                 for entry in range(problem.triggers_offsets[slot], problem.triggers_offsets[slot + 1]):
                     expected = guards.get((int(problem.triggers[entry]), variable), 0)
                     assert problem.triggers[half + entry] == expected, f"x{variable}, events {event_mask}"
+
+    def test_init_triggers_local_guards(self) -> None:
+        problem = Problem([(0, 3)] * 4)
+        problem.add_propagator(ALG_NEQ, [3, 0])
+        problem.add_propagator(ALG_ELEMENT_L_EQ_C, [0, 1, 2, 1, 3], [2])  # x1 twice: its guards are not used
+        problem.init()
+        neq, start, end = problem.offsets[:, OFFSETS_STATE].tolist()
+        valid = problem.offsets[1, OFFSETS_STATE_HINT] - 1
+        assert (valid, end - start) == (start, 7 + 2 * 5)
+        entry_nb = problem.triggers_offsets[-1]
+        assert len(problem.triggers) == 3 * entry_nb
+        guards = {(0, 3): neq, (0, 0): neq + 2, (1, 1): 0}
+        guards |= {(1, variable): 2 * (5 - var_idx) - end for var_idx, variable in ((0, 0), (2, 2), (4, 3))}
+        for variable in range(4):
+            slot = (variable << EVENT_NB) | EVENT_MASK_MIN_MAX
+            for entry in range(problem.triggers_offsets[slot], problem.triggers_offsets[slot + 1]):
+                propagator = int(problem.triggers[entry])
+                # the index of a guard, negative when it is local; then the cell that tells if it is valid
+                assert problem.triggers[entry_nb + entry] == guards.pop((propagator, variable))
+                if propagator == 1:
+                    assert problem.triggers[2 * entry_nb + entry] == valid
+        assert not guards
 
     def test_init_propagator_infos(self) -> None:
         problem = Problem([(0, 3)] * 4)

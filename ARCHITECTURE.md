@@ -233,7 +233,7 @@ starts in it. `propagator_variables` and `propagator_parameters` are stored this
 | `offsets` | `(P+1, 4)` uint32 | propagator | `[OFFSETS_VARIABLE, OFFSETS_PARAM, OFFSETS_STATE, OFFSETS_STATE_HINT]`: where the slice of each propagator starts in the two arrays below; it ends where the slice of the next propagator begins. `OFFSETS_STATE` and `OFFSETS_STATE_HINT` address its state block (see *Propagator state*) |
 | `propagator_variables` | `(Σ arity,)` uint32 | flat (CSR) | the variables of every propagator, one after the other |
 | `propagator_parameters` | `(Σ params,)` int32 | flat (CSR) | the parameters of every propagator, one after the other |
-| `triggers` | `(2 · Σ triggers,)` int32 | flat (CSR) | the propagators to wake, grouped by `(variable, event)`; then, in the second half, the index in `state` of the guard of each of them, 0 for none (see *Guards*) |
+| `triggers` | `(2 · Σ triggers,)` int32, or `3 ·` with local guards | flat (CSR) | the propagators to wake, grouped by `(variable, event)`; then, in the second part, the index in `state` of the guard of each of them, 0 for none, negative for a local guard; then, in the third part, the cell that tells if a local guard is valid (see *Guards*) |
 | `triggers_offsets` | `(domain_nb · 8 + 1,)` int32 | `variable · 8 + event` | where each group starts in `triggers` |
 | `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see *Failure weights*) |
 | `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see *Failure weights*) |
@@ -430,8 +430,8 @@ wrote nothing" means "`prop_domains == state`", which means "`update_domains` fi
 - **Opting in costs no change of the ABI.** It is a property of the algorithm, and `IDEMPOTENCIES` became
   `ALGORITHM_FLAGS`, which carries `PROP_FLAG_IDEMPOTENT | PROP_FLAG_REPORTS_CHANGES`, instead of a second array. A
   second array would have been a second parameter through `SIGN_CONSISTENCY_ALG`, and thus a breaking change for
-  every custom consistency algorithm, for one bit. `PROP_FLAG_GUARDED` (see *Guards*) is the third flag; five bits are
-  left.
+  every custom consistency algorithm, for one bit. `PROP_FLAG_GUARDED` and `PROP_FLAG_LOCAL_GUARDS` (see *Guards*) came
+  later; four bits are left.
 
 Twenty-four propagators report today: `linear_eq_c`/`leq_c`/`geq_c`/`neq_c`, `sum_eq`/`eq_c`/`leq_c`/`geq_c`,
 `count_eq`/`eq_c`/`leq_c`/`geq_c`, `alldifferent`, `gcc`, `lexleq`, `inverse`, `nvalue`, `regular`, `relation`,
@@ -616,9 +616,9 @@ at the end of the state block.
   each change of a bound makes a call.
 - **A block of zeros accepts no change.** `below` is stored with its sign bit inverted (`GUARD_BIAS`), so that a new
   block reads as the smallest int32. A plain 0 would say "no call while `x_min < 0 < x_max`".
-- **A propagator with a variable more than once has no guard in the map**: one change is then a change of two of its
-  domains.
-- **The guards are in the second half of `triggers`**, not in a new array, which would be a new parameter of
+- **A variable that a propagator has more than once has no guard in the map**: one change is then a change of two of the
+  domains of the propagator. The other variables of the propagator keep their guards.
+- **The guards are in the second part of `triggers`**, not in a new array, which would be a new parameter of
   `SIGN_CONSISTENCY_ALG`. The slices `triggers[start:end]` that the heuristics read stay the same.
 
 The first version only widened the triggers to `EVENT_MASK_MIN_MAX`. It gives the same search, but `gcc_roster` then
@@ -636,6 +636,38 @@ the same domains at each node that does not fail, and on 13 instances (3 s, 2 ru
 more choices per second on `jp-encoding`, 1.35x on `rect-euler`, 1.34x on `sdn-chain`, 1.13x on `kitchen`, and 1.00x to
 1.09x on the 9 others. On 8 instances with `-f`, `LcgSolver` makes 1.00x to 1.13x more. The models of `datasets/fzn` have
 few such calls, and show no difference (0.996 to 1.009).
+
+*(2026-12-25, #361)* `element_l_eq` and `element_l_eq_c` (`l_i = v`) use **local guards**. While `i` is not bound, only
+four variables of `l` matter, whatever its size: the ends of `i`, which must have a value in common with `v`, and one
+variable for each bound of `v`. But which four depends on the domain of `i`. So, contrary to the guards above, these are
+correct in the node of the call and below it, and wrong after a backtrack over the call: a guard that comes from the
+other branch, where `i` was in another range, accepts a change of the variable that now matters.
+
+- **One trailed cell tells if the guards are valid**, the last one of the trailed prefix. `utrail_state_prefix` sets it to
+  0 *before* it logs it, and the propagator sets it to 1 when it has written its guards. So a backtrack over a call always
+  gives 0, and the guards are then not used until the next call. The first design had a version number, with a trailed
+  copy and an untrailed one; this needs no comparison, and no number that can become too large.
+- **The other propagators pay nothing.** The index of a local guard is negative in `triggers`: `update_propagators` looks
+  at the cell only for these. The index of the cell is in a third part of `triggers`, which exists only when a
+  propagator of the problem has local guards.
+- **`i` and `v` have no guard**, because the guards of `l` depend on them: each of their changes makes a call.
+- **A call writes the guards of eight variables at most**: the four that were watched, and the four that are watched now.
+  All the others accept each change since the first call. To write the guards of all the variables at each call cost 5%
+  on `orthorio` and 7% on `surface-based-tsp`, whose lists have 76 and 95 variables.
+- **The lists of real models have copies**: each `element` of `orthorio` has a constant or a variable more than once in
+  its list. With the first rule for copies (no guard for the propagator), the guards made this model 0.87x slower: it
+  paid to write them, and the engine did not use them.
+
+`BacktrackSolver` has the same domains at each node that does not fail. On MiniZinc Challenge instances (3 s, 2 runs of
+each commit in turn), it makes 1.43x more choices per second on `surface-based-tsp`, 1.35x on `orthorio`, 1.17x on
+`tdtsp`, 1.16x on `collaborative-construction`, 1.04x on `sdn-chain` and 1.01x on `multiple-constant-multiplication`. With
+`-f`, `LcgSolver` makes 1.51x, 1.26x, 1.17x, 1.12x, 1.27x and 1.02x more. Three instances with few elements or none stay
+between 0.97x and 1.03x.
+
+`element_l_eq_alldifferent` and `element_l_eq_c_alldifferent` have no guards. A prototype for the first one removed 20% to
+37% of all the calls of the `quasigroup` example, and the time did not change (71 ms and 72 ms for `quasigroup(5, 11)`):
+their lists are short, and a call costs no more than the guards. They also need more of them, one for each variable
+between the ends of `i`, because a variable of `l` that becomes bound to `v` fixes `i`.
 
 ### The propagation loop is compiled without the reference-counting runtime
 
