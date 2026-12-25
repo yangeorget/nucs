@@ -971,6 +971,64 @@ matters, not their number. The mean for a layer:
 The range is almost as small as the set of the reached states. So a list of these states, which costs one write for each
 state, has nothing more to give on these models.
 
+### A wide sum read all its terms at each call, and gave long explanations
+
+*(measured 2026-12-25, #354)* In the instances of the MiniZinc Challenge, most linear constraints of more than 100 terms
+are the definition of the objective (`obj = sum(w_i * x_i)`, 137 to 5,708 terms), and some are clauses (up to 1,723
+terms). At each change of one `x_i`, the propagator reads all the terms. So the FlatZinc adapter splits such a sum of n
+terms into about sqrt(n) partial sums (`_split_sum` in `nucs/fzn/builtins.py`): a change then makes the propagators read
+about 2 * sqrt(n) terms. For `LcgSolver`, one literal on a partial sum also replaces the literals of its terms.
+
+| `BacktrackSolver`, choices per second | before | after | |
+|---|---|---|---|
+| `spot5` | 176,994 | 294,674 | **1.66×** |
+| `community-detection` | 42,521 | 67,268 | **1.58×** |
+| `gbac` | 147,080 | 201,794 | **1.37×** |
+| `nside` | 1,458 | 1,944 | **1.33×** |
+| `jp-encoding` | 101,737 | 113,040 | **1.11×** |
+
+The three instances of `sdn-chain`, which have the clauses, are at 1.04× to 1.11×. Eight instances with a wide sum that
+takes a small part of the time, or with no wide sum, are at 0.99× to 1.04×. The search is the same: on the 7 instances
+that find solutions, each objective comes after the same number of failures.
+
+With `-f` (`LcgSolver`), each instance ran with 4 random orders of the propagators, because one run of a search that
+learns is only one trajectory:
+
+| `-f`, 15 s, median of 4 orders | before | after |
+|---|---|---|
+| `gbac` (minimize) | 9,494 | **2,467** |
+| `spot5` (minimize) | 284,366 | **267,322** |
+| `surface-based-tsp` (minimize) | 8,859 | **8,264** |
+| `tc-graph-color_k5-05` (minimize) | 299, 1 proof | **273, 4 proofs** |
+| `tc-graph-color_k10-31` (minimize) | 589, 2 proofs | **427, 4 proofs** |
+| `collaborative-construction` | 1 of 4 solved | **2 of 4 solved** |
+| `sdn-chain`, time of the proof | 14.5 s | **7.7 s** |
+| `jp-encoding`, 2017 (minimize) | **49,207** | 59,413 |
+| `jp-encoding`, `data300` (minimize) | **120,796** | 128,642 |
+
+Seven others have no clear difference: `community-detection` (6 orders before, 30 s), `kitchen`, `nside` (2 orders, 30 s),
+`on-call-rostering`, `tc-graph-color_k9-39` and `_k10-34`, and `jp-encoding` `data100`.
+
+**`jp-encoding` is worse, and the cause is not known.** It makes 45% fewer conflicts per second, with longer clauses.
+Two explanations were tested, and they are false: the conflict analysis stops too early, at a partial sum (when it
+cannot stop there, `jp-encoding` and `community-detection` are no better); and the search branches on the partial sums
+(when they are decided last, the objectives are the same).
+
+**What was measured and not adopted:**
+
+- *The terms in the order of the model.* The gain of `BacktrackSolver` on `community-detection` is 1.07× instead of
+  1.58×, and `LcgSolver` finds 259,574 instead of 336,326. Terms with the same coefficient must be in the same partial
+  sum.
+- *The partial sums in a later bucket of the queue, and the total in the last one.* It is better on `jp-encoding` and
+  `community-detection` with `LcgSolver`, but worse on `on-call-rostering` (72.5 instead of 63.5), and 0.92× on
+  `kitchen` with `BacktrackSolver`.
+- *The objective outside the partial sums.* `spot5` loses its gain with `LcgSolver`.
+- *A new partial sum at each change of the coefficient.* No clear difference.
+
+**The free search of `BacktrackSolver` (`-f` without LCG) changes**, because dom/wdeg gives the weight of a failure to the
+variables of the propagator that fails: a partial sum now, all the terms before. It is better on `gbac` and `kitchen`,
+and worse on `spot5` (216,881 instead of 187,335 after 40 s) and on two instances of `jp-encoding`.
+
 ### `nvalue` was left out of the scratch-and-warm-permutations pass, and paid 2x for it
 
 *(measured 2026-09-14)* `nvalue` bounds its count variable between the largest set of pairwise-disjoint domains and

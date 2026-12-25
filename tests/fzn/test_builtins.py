@@ -180,7 +180,7 @@ class TestBuiltins:
             ([0] * 11 + [1] * 99, [(ALG_LINEAR_EQ_C, 11)] + [(ALG_SUM_EQ, 11)] * 9, (ALG_SUM_EQ_C, [7])),
         ],
     )
-    def test_build_model_wide_equality_is_split(
+    def test_build_model_wide_linear_is_split(
         self, coeffs: list[int], partial_sums: list[tuple[int, int]], total: tuple[int, list[int]]
     ) -> None:
         *others, (variables, algorithm, parameters) = _wide_linear("int_lin_eq", coeffs, (0, 9)).problem.propagators
@@ -190,17 +190,46 @@ class TestBuiltins:
         if partial_sums:
             assert list(variables) == [other[0][-1] for other in others]
 
-    @pytest.mark.parametrize("builtin", ["int_lin_le", "int_lin_ge"])
-    def test_build_model_wide_inequality_is_not_split(self, builtin: str) -> None:
-        assert len(_wide_linear(builtin, [1] * 200, (0, 9)).problem.propagators) == 1
+    @pytest.mark.parametrize(
+        "builtin,sign,total",
+        [
+            ("int_lin_le", 1, (ALG_SUM_LEQ_C, [7])),
+            ("int_lin_ge", 1, (ALG_SUM_GEQ_C, [7])),
+            # sum(-x_i) <= 7 is sum(s_j) >= -7, where the partial sums s_j have only positive coefficients
+            ("int_lin_le", -1, (ALG_SUM_GEQ_C, [-7])),
+            ("int_lin_ge", -1, (ALG_SUM_LEQ_C, [-7])),
+        ],
+    )
+    def test_build_model_wide_inequality_is_split(self, builtin: str, sign: int, total: tuple[int, list[int]]) -> None:
+        *others, (_, algorithm, parameters) = _wide_linear(builtin, [sign] * 101, (0, 9)).problem.propagators
+        assert [other[1] for other in others] == [ALG_SUM_EQ] * 10
+        assert (algorithm, list(parameters)) == total
 
-    def test_build_model_wide_equality_is_not_split_when_a_partial_sum_is_too_large(self) -> None:
-        # 11 * 2^27 does not fit the domain of a variable: the equality stays whole, and leaves no variable behind
+    def test_build_model_wide_clause_is_split(self) -> None:
+        # or(p_i) or or(not n_i): the negated literals and the others are in different partial sums when they can
+        names = [f"p{i}" for i in range(55)], [f"n{i}" for i in range(55)]
+        model = build_model(
+            parse(
+                "".join(f"var bool: {name};\n" for name in names[0] + names[1])
+                + f"constraint bool_clause([{', '.join(names[0])}], [{', '.join(names[1])}]);\nsolve satisfy;"
+            )
+        )
+        *others, (_, algorithm, parameters) = model.problem.propagators
+        assert [other[1] for other in others] == [ALG_SUM_EQ] * 10
+        assert (algorithm, list(parameters)) == (ALG_LINEAR_GEQ_C, [-1] * 5 + [1] * 5 + [1 - 55])
+
+    def test_build_model_wide_linear_is_not_split_when_a_partial_sum_is_too_large(self) -> None:
+        # 11 * 2^27 does not fit the domain of a variable: the constraint stays whole, and leaves no variable behind
         problem = _wide_linear("int_lin_eq", [1] * 101, (0, 1 << 27)).problem
         assert [prop[1] for prop in problem.propagators] == [ALG_SUM_EQ_C]
         assert len(problem.domains) == 101
 
-    def test_solve_wide_equality_against_brute_force(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize(
+        "builtin,relation", [("int_lin_eq", operator.eq), ("int_lin_le", operator.le), ("int_lin_ge", operator.ge)]
+    )
+    def test_solve_wide_linear_against_brute_force(
+        self, builtin: str, relation: Callable[[int, int], bool], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # a small limit, to split sums that brute force can solve; the same variable can be in several terms
         monkeypatch.setattr(builtins, "LINEAR_SPLIT_SIZE", 3)
         rng = random.Random(20261225)
@@ -208,18 +237,20 @@ class TestBuiltins:
             coeffs = [rng.choice([-6, -4, -1, 0, 1, 2, 3, 6]) for _ in range(rng.randint(4, 7))]
             terms = [rng.randrange(4) for _ in coeffs]
             boxes = [range(rng.randint(-3, 0), rng.randint(2, 4)) for _ in range(4)]
-            witness = [rng.choice(box) for box in boxes]  # so that the equality has a solution
+            witness = [rng.choice(box) for box in boxes]  # so that the constraint has a solution
             c = sum(a * witness[v] for a, v in zip(coeffs, terms))
             model = build_model(
                 parse(
                     "".join(f"var {box[0]}..{box[-1]}: x{i};\n" for i, box in enumerate(boxes))
-                    + f"constraint int_lin_eq({coeffs}, [{', '.join(f'x{v}' for v in terms)}], {c});\nsolve satisfy;"
+                    + f"constraint {builtin}({coeffs}, [{', '.join(f'x{v}' for v in terms)}], {c});\nsolve satisfy;"
                 )
             )
-            assert len(model.problem.domains) > 4  # the equality is split
+            assert len(model.problem.domains) > 4  # the sum is split
             solutions = [tuple(solution[:4].tolist()) for solution in BacktrackSolver(model.problem).solve()]
             expected = [
-                x for x in itertools.product(*boxes) if sum(a * x[v] for a, v in zip(coeffs, terms, strict=True)) == c
+                x
+                for x in itertools.product(*boxes)
+                if relation(sum(a * x[v] for a, v in zip(coeffs, terms, strict=True)), c)
             ]
             assert sorted(solutions) == expected, f"{coeffs} {terms} {boxes} {c}"
 

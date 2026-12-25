@@ -97,7 +97,7 @@ Handler = Callable[["FznModel", list[Term]], None]
 # The widest value range of a global_cardinality: the parameters have two capacities per value of the range.
 GCC_MAX_VALUE_NB = 1 << 20
 
-# The largest number of terms of an equality that is posted as one sum: a wider one is split (see _split_sum).
+# The largest number of terms of a linear constraint that is posted as one sum: a wider one is split (see _split_sum).
 LINEAR_SPLIT_SIZE = 100
 
 # The largest absolute value in the domain of a partial sum. A domain is an int32, and a solver also computes the
@@ -202,8 +202,7 @@ def _post_linear(
 ) -> None:
     """
     Posts sum(a_i * x_i) {=, <=, >=} c. When all the coefficients are 1 (or -1), it is a plain sum: the cheaper sum_pos
-    with c (or sum_neg with -c) is used. A wide equality is first split into partial sums (see _split_sum), but not a
-    wide inequality: in the models of the MiniZinc Challenge, it is a clause (sum(x_i) >= 1).
+    with c (or sum_neg with -c) is used. A wide sum is first split into partial sums (see _split_sum).
 
     :param model: the model
     :type model: FznModel
@@ -220,7 +219,7 @@ def _post_linear(
     :param sum_neg: the unit-coefficient propagator id for all coefficients equal to -1
     :type sum_neg: int
     """
-    if alg_general == ALG_LINEAR_EQ_C and len(variables) > LINEAR_SPLIT_SIZE:
+    if len(variables) > LINEAR_SPLIT_SIZE:
         coeffs, variables = _split_sum(model, coeffs, variables)
     if coeffs and all(a == 1 for a in coeffs):
         model.problem.add_propagator(sum_pos, variables, [c])
@@ -239,9 +238,10 @@ def _split_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> tu
     read about 2 * sqrt(n) terms. The filtering is the same or a little stronger, because a partial sum has only its
     variable in common with the others, and the division below rounds the bounds of this variable.
 
-    LcgSolver learns literals on the partial sums. To make them general, the terms are sorted by coefficient, and each
-    partial sum is divided by the greatest common divisor of its coefficients: with weights of 1000 only,
-    [1000 * s <= 2999] and [1000 * s <= 2000] are the same literal [s <= 2].
+    LcgSolver learns shorter clauses, because one literal on a partial sum replaces the literals of its terms. To make
+    these literals general, the terms are sorted by coefficient, and each partial sum is divided by the greatest common
+    divisor of its coefficients: with weights of 1000 only, [1000 * s <= 2999] and [1000 * s <= 2000] are the same
+    literal [s <= 2].
 
     :param model: the model
     :type model: FznModel
