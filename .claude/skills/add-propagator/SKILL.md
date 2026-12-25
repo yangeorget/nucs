@@ -127,6 +127,7 @@ ALG_<NAME> = register_propagator(
     reports_changes=True,            # default False
     explain_fct=explain_<name>,      # default explain_naive: the bounds of all the variables, correct but long
     guarded=True,                    # default False
+    local_guards=True,               # default False; implies guarded
 )
 ```
 

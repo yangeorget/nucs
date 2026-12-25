@@ -20,9 +20,8 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
-    STATE_REPORT,
 )
-from nucs.propagators.element_l_eq_propagator import explain_element
+from nucs.propagators.element_l_eq_propagator import STATE_ELEMENT_REPORT, explain_element, guard_element
 
 
 @njit(cache=True)
@@ -34,7 +33,7 @@ def compute_domains_element_l_eq_c(domains: NDArray, parameters: NDArray, prop_s
     :type domains: NDArray
     :param parameters: the parameters of the propagator, c is the first parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block, whose first cell is the change report
+    :param prop_state: this propagator's state block, whose cells are STATE_ELEMENT_*, then the guards
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -67,7 +66,8 @@ def compute_domains_element_l_eq_c(domains: NDArray, parameters: NDArray, prop_s
         l[i[DOMAIN_MIN]] = c
         return PROP_ENTAILMENT
     if i[DOMAIN_MIN] == old_i_min and i[DOMAIN_MAX] == old_i_max:
-        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
+        prop_state[STATE_ELEMENT_REPORT] = 0  # no write: the engine skips the scan
+    guard_element(prop_state, len(domains), len(l), i, c, c, i[DOMAIN_MIN], i[DOMAIN_MAX])
     return PROP_CONSISTENCY
 
 

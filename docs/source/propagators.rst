@@ -130,8 +130,16 @@ Register the propagator with :code:`guarded=True`: the solver then adds two cell
 A guard is not restored on backtrack, so it must be true in each node that the search can go to. The documentation of
 the module gives the rule and two forms that respect it. A wrong guard removes a filtering, with no error: the solver
 can then return an assignment that is not a solution.
+
+Some guards are correct only in the node of the call and below it, because they depend on the domain of another variable:
+in :math:`l_i = v`, the variables of :math:`l` that matter depend on the domain of :math:`i`. Register such a propagator
+with :code:`local_guards=True`. The :code:`prop_state` block then has one more cell, which is the last trailed one: write
+1 in it after the guards, in each call that returns :code:`PROP_CONSISTENCY`. The solver sets it to 0 before each call and
+after a backtrack over a call, and does not use the guards while it is 0. The variables that the guards depend on must
+have no guard.
+
 :code:`neq`, :code:`linear_neq_c`, and the reified and half-reified forms of the comparisons (:code:`eq`, :code:`eq_c`,
-:code:`neq`, :code:`neq_c` and :code:`leq_c`) use guards.
+:code:`neq`, :code:`neq_c` and :code:`leq_c`) use guards. :code:`element_l_eq` and :code:`element_l_eq_c` use local guards.
 
 
 ******************
@@ -148,7 +156,8 @@ The following code registers the :code:`AND` propagator.
    ALG_AND = register_propagator(get_triggers_and, get_complexity_and, compute_domains_and)
 
 :code:`register_propagator` takes more arguments, among them the :code:`is_vacuous` function described above,
-:code:`idempotent`, the :code:`get_state` function described above, and :code:`guarded` for a propagator with guards.
+:code:`idempotent`, the :code:`get_state` function described above, and :code:`guarded` or :code:`local_guards` for a propagator with
+guards.
 They default to :code:`is_never_vacuous`, which always posts, to :code:`True`, and to
 :code:`get_state_default`, which asks for no state.
 

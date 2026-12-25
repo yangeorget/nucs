@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_FLAG_IDEMPOTENT,
+    PROP_FLAG_LOCAL_GUARDS,
     PROP_FLAG_REPORTS_CHANGES,
     PROP_INCONSISTENCY,
 )
@@ -47,11 +48,11 @@ class PropagatorTest:
         # a zero state block, of the size that the propagator declares; empty when it declares none
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains_arr, parameters)
         prop_state_arr = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
-        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        report_idx = trailed_nb if _get_flags(compute_domains_fct) & PROP_FLAG_REPORTS_CHANGES else -1
         status = self._call(compute_domains_fct, domains_arr, parameters_arr, prop_state_arr, report_idx)
         # The engine calls a non-idempotent propagator again after each change, so only the fixpoint is observable: do
         # not assert one call.
-        if not _is_idempotent(compute_domains_fct):
+        if not _get_flags(compute_domains_fct) & PROP_FLAG_IDEMPOTENT:
             while status == PROP_CONSISTENCY:
                 previous = domains_arr.copy()
                 status = self._call(compute_domains_fct, domains_arr, parameters_arr, prop_state_arr, report_idx)
@@ -96,6 +97,9 @@ class PropagatorTest:
         Checks the guards of a propagator by brute force (see nucs.propagators.guards): after a call, a change that the
         guards accept must not make another call useful.
 
+        Local guards are valid only below the node of the call. The check does what the engine does with the cell that
+        tells it: no guard accepts a change after a backtrack.
+
         For each box of the root and each box below it, it calls the propagator on the first box, then on the second one
         with the same state block, as the engine does in a node and in one of its children. The guards must be correct in
         the child, and in the parent after a backtrack, because they are not trailed. In the two nodes, it takes each box
@@ -111,13 +115,19 @@ class PropagatorTest:
         """
         n = len(root)
         parameters_arr = np.array(parameters, dtype=np.int32)
-        state_sz = sum(_get_state_sz(compute_domains_fct, np.array(root), parameters))
+        trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, np.array(root), parameters)
+        state_sz = trailed_nb + hint_nb
+        local_guards = bool(_get_flags(compute_domains_fct) & PROP_FLAG_LOCAL_GUARDS)
         useful: dict[tuple[tuple[int, int], ...], bool] = {}
 
         def call(box: tuple[tuple[int, int], ...], state: np.ndarray) -> tuple[tuple[int, int], ...] | None:
             """Calls the propagator, and returns the box that it leaves, or None when the engine makes no other call."""
             domains = np.array(box, dtype=np.int32)
+            if local_guards:
+                state[trailed_nb - 1] = 0
             status = compute_domains_fct(domains, parameters_arr, state)
+            if local_guards:
+                assert state[trailed_nb - 1] == (status == PROP_CONSISTENCY), f"{box}: are the guards valid?"
             return tuple((int(lo), int(hi)) for lo, hi in domains) if status == PROP_CONSISTENCY else None
 
         def is_useful(box: tuple[tuple[int, int], ...]) -> bool:
@@ -150,7 +160,8 @@ class PropagatorTest:
                 node = call(child, state)
                 if node is not None:
                     check(node, state, f"after calls on {parent} and {child}")
-                check(parent, state, f"after calls on {parent} and {child}, and a backtrack")
+                if not local_guards:
+                    check(parent, state, f"after calls on {parent} and {child}, and a backtrack")
 
     def assert_live_set_is_sound(
         self,
@@ -186,7 +197,7 @@ class PropagatorTest:
         :type label: str
         """
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
-        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        report_idx = trailed_nb if _get_flags(compute_domains_fct) & PROP_FLAG_REPORTS_CHANGES else -1
         parameters_arr = np.array(parameters, dtype=np.int32)
         warm_state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
         n = len(domains)
@@ -286,12 +297,12 @@ class PropagatorTest:
         parameters_arr = np.array(parameters, dtype=np.int32)
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
         state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
-        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        report_idx = trailed_nb if _get_flags(compute_domains_fct) & PROP_FLAG_REPORTS_CHANGES else -1
         status = self._call(compute_domains_fct, domains, parameters_arr, state, report_idx)
         explain_fct = _get_explain_fct(compute_domains_fct)
         box = np.array(bounds, dtype=np.int32)
         _assert_explanations(explain_fct, parameters_arr, box, box, domains, status, solutions)
-        idempotent = _is_idempotent(compute_domains_fct)
+        idempotent = _get_flags(compute_domains_fct) & PROP_FLAG_IDEMPOTENT
         if not idempotent:
             while status == PROP_CONSISTENCY:
                 previous = domains.copy()
@@ -353,7 +364,7 @@ class PropagatorTest:
         domains = np.array(bounds, dtype=np.int32)
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters)
         state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
-        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        report_idx = trailed_nb if _get_flags(compute_domains_fct) & PROP_FLAG_REPORTS_CHANGES else -1
         status = self._call(compute_domains_fct, domains, np.array(parameters, dtype=np.int32), state, report_idx)
         if not solutions:
             assert status == PROP_INCONSISTENCY, f"no solution but no failure: {bounds} {parameters}"
@@ -423,9 +434,9 @@ class PropagatorTest:
         """
         trailed_nb, hint_nb = _get_state_sz(compute_domains_fct, domains, parameters.tolist())
         state = np.zeros(trailed_nb + hint_nb, dtype=np.int32)
-        report_idx = trailed_nb if _reports_changes(compute_domains_fct) else -1
+        report_idx = trailed_nb if _get_flags(compute_domains_fct) & PROP_FLAG_REPORTS_CHANGES else -1
         explain_fct = _get_explain_fct(compute_domains_fct)
-        idempotent = _is_idempotent(compute_domains_fct)
+        idempotent = _get_flags(compute_domains_fct) & PROP_FLAG_IDEMPOTENT
         while True:
             previous = domains.copy()
             status = self._call(compute_domains_fct, domains, parameters, state, report_idx)
@@ -611,31 +622,21 @@ def _get_explain_fct(compute_domains_fct: Callable) -> Callable:
     return explain_naive
 
 
-def _is_idempotent(compute_domains_fct: Callable) -> bool:
+def _get_flags(compute_domains_fct: Callable) -> int:
     """
-    Returns whether the propagator of a compute_domains function reaches its fixpoint in one call; an unknown function
-    is idempotent.
-    """
-    for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
-        if fct is compute_domains_fct:
-            return bool(ALGORITHM_FLAGS[algorithm] & PROP_FLAG_IDEMPOTENT)
-    return True
-
-
-def _reports_changes(compute_domains_fct: Callable) -> bool:
-    """
-    Returns whether the propagator reports its changes, by identity, as _is_idempotent; an unknown function does not.
+    Returns the PROP_FLAG_* of the propagator of a compute_domains function, by identity; an unknown function is
+    idempotent and has no other property.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:
-            return bool(ALGORITHM_FLAGS[algorithm] & PROP_FLAG_REPORTS_CHANGES)
-    return False
+            return ALGORITHM_FLAGS[algorithm]
+    return PROP_FLAG_IDEMPOTENT
 
 
 def _get_state_sz(compute_domains_fct: Callable, domains_arr: np.ndarray, parameters: list[int]) -> tuple[int, int]:
     """
     Returns the (trailed_nb, hint_nb) size of the state block of a compute_domains function, by identity, as
-    _is_idempotent; an unknown function has none.
+    _get_flags; an unknown function has none.
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:

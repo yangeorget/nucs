@@ -20,7 +20,7 @@ Each step is inlined: the two loops are compiled without the refcount runtime (s
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_NB
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_NB, PROP_FLAG_LOCAL_GUARDS
 from nucs.problems.problem import INFO_PRIORITY
 from nucs.propagators.guards import GUARD_BIAS
 from nucs.solvers.buckets import STORAGE_OFFSET, buckets_add
@@ -67,12 +67,16 @@ def utrail_state_prefix(
     utrail_sz: int,
     prop_state_start: int,
     prop_state_hint: int,
+    flags: int,
 ) -> int:
     """
     Trails the trailed prefix of the state block of a propagator before it runs.
 
     utrail_set does nothing for a cell already trailed at this choice point, so the propagator can write its block
     directly. The cost is one load per trailed cell per call.
+
+    The call can replace the local guards of the propagator, which are not trailed. So the cell that tells if they are
+    valid becomes 0 before the trail logs it: a backtrack over this call also gives 0.
 
     :param state: all the backtrackable state
     :type state: NDArray
@@ -88,10 +92,14 @@ def utrail_state_prefix(
     :type prop_state_start: int
     :param prop_state_hint: where its untrailed hint suffix starts, the end of the prefix
     :type prop_state_hint: int
+    :param flags: the PROP_FLAG_* of the algorithm of the propagator
+    :type flags: int
 
     :return: the new undo trail size
     :rtype: int
     """
+    if flags & PROP_FLAG_LOCAL_GUARDS:
+        state[prop_state_hint - 1] = 0
     for cell in range(prop_state_start, prop_state_hint):
         utrail_sz = utrail_set(state, utrail_log, utrail_indices, mark, utrail_sz, cell, state[cell], state[cell])
     return utrail_sz
@@ -421,7 +429,8 @@ def update_propagators(
     :type triggered_propagators: NDArray
     :param entailed: whether each propagator is entailed
     :type entailed: NDArray
-    :param triggers: the propagators to wake, grouped by (variable, event mask), then the index of the guard of each one
+    :param triggers: the propagators to wake, grouped by (variable, event mask), then the cells of the guard of each one
+                     (see Problem.init_triggers)
     :type triggers: NDArray
     :param triggers_offsets: the offsets of each (variable, event mask) slice of triggers
     :type triggers_offsets: NDArray
@@ -437,13 +446,16 @@ def update_propagators(
     """
     offset = (variable << EVENT_NB) | events
     membership_offset = STORAGE_OFFSET + len(propagator_infos)
-    guards_offset = len(triggers) >> 1
+    entry_nb = triggers_offsets[len(triggers_offsets) - 1]
     x_min = state[variable << 1]
     x_max = state[(variable << 1) | 1]
     for entry in range(triggers_offsets[offset], triggers_offsets[offset + 1]):
         prop_idx = triggers[entry]
         if not (triggered_propagators[membership_offset + prop_idx] or prop_idx == skip_prop_idx or entailed[prop_idx]):
-            guard = triggers[guards_offset + entry]
+            guard = triggers[entry_nb + entry]
+            if guard < 0:
+                # a local guard: the third part of triggers has the index of the cell that tells if it is valid
+                guard = -guard if state[triggers[2 * entry_nb + entry]] else 0
             if guard > 0 and x_min < (state[guard] ^ GUARD_BIAS) and x_max > state[guard + 1]:
                 continue
             buckets_add(triggered_propagators, propagator_infos[prop_idx, INFO_PRIORITY], prop_idx, membership_offset)

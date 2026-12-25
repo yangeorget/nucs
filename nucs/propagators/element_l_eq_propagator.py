@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import sys
+from collections.abc import Sequence
 
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
@@ -21,9 +22,85 @@ from nucs.constants import (
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
-    STATE_REPORT,
 )
 from nucs.propagators.explanations import explain_naive, write_literal
+from nucs.propagators.guards import clear_guard, guard_nothing, tighten_guard
+
+# The cells of the state block, before the guards.
+STATE_ELEMENT_GUARDS = 0  # whether the guards are valid, trailed
+STATE_ELEMENT_REPORT = 1
+STATE_ELEMENT_STARTED = 2  # 0 until a call writes the guards
+STATE_ELEMENT_WATCHED = 3  # the variables of l whose changes can need a call; the guards of the others accept all
+STATE_ELEMENT_WATCHED_NB = 4
+
+
+def get_state_element_l_eq(n: int, parameters: Sequence[int]) -> tuple[int, int]:
+    """
+    Returns the size of the state block, without the cells that the engine adds for the guards.
+
+    :param n: the number of variables, unused here
+    :type n: int
+    :param parameters: the parameters, unused here
+    :type parameters: Sequence[int]
+
+    :return: (trailed_nb, hint_nb)
+    :rtype: tuple[int, int]
+    """
+    return 0, 2 + STATE_ELEMENT_WATCHED_NB  # the report, whether the guards were written, the watched variables
+
+
+@njit(cache=True, inline="always")
+def guard_element(
+    prop_state: NDArray, var_nb: int, l_nb: int, i: NDArray, v_min: int, v_max: int, v_min_idx: int, v_max_idx: int
+) -> None:
+    """
+    Writes the guards of the list l of l_i = v, when a call leaves the propagator at its fixpoint.
+
+    While i is not bound, the propagator never filters l, and only four of its variables matter: the ends of i, which
+    must have a value in common with v, and one variable for each bound of v. When i is bound, only l_i matters, and each
+    of its changes needs a call. i and v have no guard.
+
+    The four variables depend on the domains of the node, so the guards are local (see nucs.propagators.guards). The
+    guards of the other variables accept all the changes, so a call writes only those of the variables that were watched
+    before and of those that are watched now: the cost does not depend on the size of l.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param l_nb: the number of variables of l, which are the first ones
+    :type l_nb: int
+    :param i: the domain of i
+    :type i: NDArray
+    :param v_min: the minimum of v
+    :type v_min: int
+    :param v_max: the maximum of v
+    :type v_max: int
+    :param v_min_idx: the index of a variable of l that contains the minimum of v, between the ends of i
+    :type v_min_idx: int
+    :param v_max_idx: the index of a variable of l that contains the maximum of v, between the ends of i
+    :type v_max_idx: int
+    """
+    if prop_state[STATE_ELEMENT_STARTED]:
+        for cell in range(STATE_ELEMENT_WATCHED, STATE_ELEMENT_WATCHED + STATE_ELEMENT_WATCHED_NB):
+            guard_nothing(prop_state, var_nb, prop_state[cell])
+    else:
+        prop_state[STATE_ELEMENT_STARTED] = 1
+        for idx in range(l_nb):
+            guard_nothing(prop_state, var_nb, idx)
+    prop_state[STATE_ELEMENT_WATCHED] = i[DOMAIN_MIN]
+    prop_state[STATE_ELEMENT_WATCHED + 1] = i[DOMAIN_MAX]
+    prop_state[STATE_ELEMENT_WATCHED + 2] = v_min_idx
+    prop_state[STATE_ELEMENT_WATCHED + 3] = v_max_idx
+    if i[DOMAIN_MIN] == i[DOMAIN_MAX]:
+        clear_guard(prop_state, var_nb, i[DOMAIN_MIN])
+    else:
+        # a variable can be watched for more than one reason
+        tighten_guard(prop_state, var_nb, i[DOMAIN_MIN], v_max + 1, v_min - 1)
+        tighten_guard(prop_state, var_nb, i[DOMAIN_MAX], v_max + 1, v_min - 1)
+        tighten_guard(prop_state, var_nb, v_min_idx, v_min + 1, v_min - 1)
+        tighten_guard(prop_state, var_nb, v_max_idx, v_max + 1, v_max - 1)
+    prop_state[STATE_ELEMENT_GUARDS] = 1
 
 
 @njit(cache=True)
@@ -38,7 +115,7 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
     :type domains: NDArray
     :param parameters: the parameters of the propagator, it is unused
     :type parameters: NDArray
-    :param prop_state: this propagator's state block, whose first cell is the change report
+    :param prop_state: this propagator's state block, whose cells are STATE_ELEMENT_*, then the guards
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -57,6 +134,7 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
         return PROP_INCONSISTENCY  # no index of l is left: the scan below would empty v
     l_v_min = sys.maxsize
     l_v_max = -sys.maxsize
+    l_v_min_idx = l_v_max_idx = -1  # the variables of l that support the bounds of v
     old_v_min = v[DOMAIN_MIN]
     old_v_max = v[DOMAIN_MAX]
     non_intersecting_idx = -1
@@ -68,8 +146,12 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
                 i[DOMAIN_MIN] += 1
         else:
             non_intersecting_idx = -1
-            l_v_min = min(l_v_min, l[idx, DOMAIN_MIN])
-            l_v_max = max(l_v_max, l[idx, DOMAIN_MAX])
+            if l[idx, DOMAIN_MIN] < l_v_min:
+                l_v_min = l[idx, DOMAIN_MIN]
+                l_v_min_idx = idx
+            if l[idx, DOMAIN_MAX] > l_v_max:
+                l_v_max = l[idx, DOMAIN_MAX]
+                l_v_max_idx = idx
     if non_intersecting_idx >= 0:
         i[DOMAIN_MAX] = non_intersecting_idx - 1
         if i[DOMAIN_MAX] < i[DOMAIN_MIN]:
@@ -92,7 +174,8 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
         or v[DOMAIN_MIN] != old_v_min
         or v[DOMAIN_MAX] != old_v_max
     ):
-        prop_state[STATE_REPORT] = 0  # no write: the engine skips the scan
+        prop_state[STATE_ELEMENT_REPORT] = 0  # no write: the engine skips the scan
+    guard_element(prop_state, len(domains), len(l), i, int(v[DOMAIN_MIN]), int(v[DOMAIN_MAX]), l_v_min_idx, l_v_max_idx)
     return PROP_CONSISTENCY
 
 

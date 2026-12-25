@@ -66,9 +66,24 @@ The module `nucs/propagators/guards.py` has the functions, the rule and two form
   `assert_guards_are_sound(compute_domains_<name>, root, parameters)`, which looks at all the pairs of nested boxes of
   a small root, also after a backtrack. A small root can miss a case that needs larger domains: break each rule, and
   add a direct test when no test fails (`test_guards.py::test_guards_after_a_backtrack`).
-- The engine does not use the guards of a propagator that has a variable more than once.
+- The engine does not use the guard of a variable that the propagator has more than once.
 - A test that calls `compute_domains_<name>` directly must give a block with the cells of the guards (`get_state_sz`):
   with the JIT, a write outside of the block gives no error.
+
+### Local guards: `local_guards=True`
+
+Use local guards when the guards of a variable depend on the domain of another one: in `l_i = v`, the variables of `l`
+that matter depend on the domain of `i`. They are valid in the node of the call and below it. `element_l_eq` is the
+example.
+
+- The engine adds one trailed cell, the last one of the trailed prefix: do not count it in `get_state_<name>`. It sets it
+  to 0 before each call, and a backtrack over a call gives 0. The guards are used only while it is 1.
+- In each call that returns `PROP_CONSISTENCY`, also when it narrowed a domain, write the guards for the domains that the
+  call leaves, then write 1 in the cell. `assert_guards_are_sound` checks that you do.
+- Give no guard to the variables that the other guards depend on: each of their changes must make a call.
+- When the list is long, do not write all the guards at each call: remember the few variables that have a guard, and give
+  the guard that accepts all (`guard_nothing`) to the others one time.
+- Do not add guards to a propagator whose call is cheap: on `element_l_eq_alldifferent`, 37% fewer calls gave no speed.
 
 ## Rules
 

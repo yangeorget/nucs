@@ -32,6 +32,18 @@ When a call changes nothing for such a reason only, clear the guards.
 
 Write the guards only in a call that changes nothing (PROP_CONSISTENCY). PropagatorTest.assert_guards_are_sound checks
 the rule by brute force.
+
+Local guards (local_guards=True) are for a propagator whose guards depend on a domain that is not theirs: in l_i = v, the
+variables of l that matter depend on the domain of i. Such a guard is correct in the node of the call and below it, but
+not after a backtrack over the call. So the state block has one more trailed cell, the last one, which tells if the
+guards are valid:
+
+- the engine sets it to 0 before each call, and only then logs it in the undo trail. After a backtrack over a call, the
+  guards are thus not valid, and each change makes a call;
+- the propagator sets it to 1 when it has written its guards. It does this in each call that returns PROP_CONSISTENCY,
+  also when the call narrowed a domain, and it uses the domains that it leaves. The guards then only have to be correct
+  while the search is below this node, and the variables that they depend on must have no guard: each of their changes
+  makes a call, which writes the guards again.
 """
 
 from numba import njit  # type: ignore
@@ -158,3 +170,40 @@ def guard_unbound(prop_state: NDArray, var_nb: int, var_idx: int, x: NDArray) ->
     """
     middle = (int(x[DOMAIN_MIN]) + int(x[DOMAIN_MAX])) >> 1
     write_guard(prop_state, var_nb, var_idx, middle + 1, middle)
+
+
+@njit(cache=True, inline="always")
+def guard_nothing(prop_state: NDArray, var_nb: int, var_idx: int) -> None:
+    """
+    Writes the guard of a variable whose changes need no call.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    """
+    write_guard(prop_state, var_nb, var_idx, INT32_MAX, INT32_MIN)
+
+
+@njit(cache=True, inline="always")
+def tighten_guard(prop_state: NDArray, var_nb: int, var_idx: int, below: int, above: int) -> None:
+    """
+    Adds a condition to the guard of a variable: no call while the old guard holds, and x_min < below and x_max > above.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    :param below: the value that the minimum must not reach
+    :type below: int
+    :param above: the value that the maximum must not reach
+    :type above: int
+    """
+    cell = len(prop_state) - 2 * (var_nb - var_idx)
+    write_guard(
+        prop_state, var_nb, var_idx, min(prop_state[cell] ^ GUARD_BIAS, below), max(prop_state[cell + 1], above)
+    )

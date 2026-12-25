@@ -20,7 +20,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 from rich import print
 
-from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_GUARDED
+from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_GUARDED, PROP_FLAG_LOCAL_GUARDS
 from nucs.numba_helper import NUMBA_DISABLE_JIT, addresses_from_functions, function_ptr_from_address
 from nucs.propagators.propagators import (
     ALG_DUMMY,
@@ -236,9 +236,11 @@ class Problem:
         A dense array would be huge and mostly empty, so the map is CSR: triggers is the flat list, and triggers_offsets
         gives the slice of each (variable, event).
 
-        The second half of triggers holds, for each entry of the first half, the index in the state of the guard that
-        the propagator has for the variable, 0 for none (see nucs.propagators.guards). It is in the same array, so that
-        SIGN_CONSISTENCY_ALG keeps its arguments.
+        The second part of triggers holds, for each entry of the first part, the index in the state of the guard that
+        the propagator has for the variable, 0 for none (see nucs.propagators.guards). The index of a local guard is
+        negative, and a third part then holds the index of the cell that tells if the guard is valid. This part exists
+        only when a propagator has local guards. The parts are in the same array, so that SIGN_CONSISTENCY_ALG keeps its
+        arguments.
 
         It needs propagator_infos, algorithm_flags, the offsets and the propagator variables and parameters.
         """
@@ -256,11 +258,13 @@ class Problem:
             get_triggers_addrs,
         )
         counts = np.zeros(self.domain_nb << EVENT_NB, dtype=np.int32)
-        walk_triggers(np.empty(0, dtype=np.int32), counts, *propagator_arrays)
+        walk_triggers(np.empty(0, dtype=np.int32), 0, counts, *propagator_arrays)
         self.triggers_offsets = np.zeros(len(counts) + 1, dtype=np.int32)
         np.cumsum(counts, out=self.triggers_offsets[1:])
-        self.triggers = np.empty(2 * int(self.triggers_offsets[-1]), dtype=np.int32)
-        walk_triggers(self.triggers, self.triggers_offsets[:-1].copy(), *propagator_arrays)
+        entry_nb = int(self.triggers_offsets[-1])
+        local_guards = np.any(self.algorithm_flags[self.propagator_infos[:, INFO_ALGORITHM]] & PROP_FLAG_LOCAL_GUARDS)
+        self.triggers = np.empty((3 if local_guards else 2) * entry_nb, dtype=np.int32)
+        walk_triggers(self.triggers, entry_nb, self.triggers_offsets[:-1].copy(), *propagator_arrays)
 
     def solution_as_printable(self, solution: NDArray) -> Any:
         """
@@ -310,6 +314,7 @@ def compute_priority(complexity: int) -> int:
 @njit(cache=True)
 def walk_triggers(
     triggers: NDArray,
+    entry_nb: int,
     cursors: NDArray,
     offsets: NDArray,
     propagator_variables: NDArray,
@@ -320,14 +325,16 @@ def walk_triggers(
 ) -> None:
     """
     Walks over the propagators, and moves the cursor of each (variable, event) that they trigger on by one. When
-    triggers is not empty, writes the propagator at the cursor first, and the index of its guard at the same place of the
-    second half.
+    triggers is not empty, writes the propagator at the cursor first, and the cells of its guard at the same place of the
+    other parts (see init_triggers).
 
     The CSR triggers need two walks: with the cursors at zero and no triggers, the cursors end as the size of each slice;
     with the cursors at the start of each slice, the walk fills triggers.
 
     :param triggers: the flat triggers array to fill, empty to count only
     :type triggers: NDArray
+    :param entry_nb: the number of entries of triggers, the size of each of its parts; 0 to count only
+    :type entry_nb: int
     :param cursors: the cursor of each (variable, event), indexed variable * EVENT_MASK_NB + event
     :type cursors: NDArray
     :param offsets: the CSR offsets delimiting each propagator's variables and parameters
@@ -354,23 +361,50 @@ def walk_triggers(
         var_end = offsets[propagator + 1, OFFSETS_VARIABLE]
         var_nb = var_end - var_start
         copies = propagator_infos[propagator, INFO_COPIES]
-        # no guard with copies: a change of the variable is a change of the domains of all its copies
-        guarded = algorithm_flags[algorithm] & PROP_FLAG_GUARDED != 0 and copies == 0
+        guarded = algorithm_flags[algorithm] & PROP_FLAG_GUARDED != 0
+        local_guards = algorithm_flags[algorithm] & PROP_FLAG_LOCAL_GUARDS != 0
         guards_end = int(offsets[propagator + 1, OFFSETS_STATE])
         for var_idx in range(var_nb):
             variable = propagator_variables[var_start + var_idx]
             trigger = variable_trigger(
                 trigger_fct, var_nb, var_idx, parameters, propagator_variables, var_start, copies
             )
+            # no guard for a variable with copies: its change is a change of the domains of all of them
+            has_guard = guarded and not (copies and has_copy(propagator_variables, var_start, var_nb, var_idx))
             for event_mask in range(1, EVENT_MASK_NB):
                 if trigger & event_mask:
                     slot = (variable << EVENT_NB) | event_mask
-                    if len(triggers) > 0:
-                        triggers[cursors[slot]] = propagator
-                        triggers[(len(triggers) >> 1) + cursors[slot]] = (
-                            guards_end - 2 * (var_nb - var_idx) if guarded else 0
-                        )
+                    if entry_nb > 0:
+                        entry = cursors[slot]
+                        guard = guards_end - 2 * (int(var_nb) - var_idx) if has_guard else 0
+                        triggers[entry] = propagator
+                        triggers[entry_nb + entry] = -guard if local_guards else guard
+                        if local_guards:
+                            triggers[2 * entry_nb + entry] = offsets[propagator, OFFSETS_STATE_HINT] - 1
                     cursors[slot] += 1
+
+
+@njit(cache=True, inline="always")
+def has_copy(propagator_variables: NDArray, var_start: int, var_nb: int, var_idx: int) -> bool:
+    """
+    Tells if a propagator has a variable more than once.
+
+    :param propagator_variables: the variables by propagators
+    :type propagator_variables: NDArray
+    :param var_start: where the variables of the propagator start in propagator_variables
+    :type var_start: int
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable among the variables of the propagator
+    :type var_idx: int
+
+    :return: true iff another index has the same variable
+    :rtype: bool
+    """
+    for other in range(var_nb):
+        if other != var_idx and propagator_variables[var_start + other] == propagator_variables[var_start + var_idx]:
+            return True
+    return False
 
 
 @njit(cache=True, inline="always")

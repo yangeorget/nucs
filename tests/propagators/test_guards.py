@@ -11,23 +11,28 @@
 # Copyright 2024-2026 - Yan Georget
 import functools
 import random
-from collections.abc import Sequence
 
 import numpy as np
 import pytest
 
 from nucs.constants import EVENT_MASK_MIN_MAX, PROP_CONSISTENCY, PROP_FLAG_REPORTS_CHANGES
-from nucs.problems.problem import OFFSETS_STATE, Problem
+from nucs.problems.problem import OFFSETS_STATE, OFFSETS_STATE_HINT, Problem
+from nucs.propagators.element_l_eq_c_propagator import compute_domains_element_l_eq_c
+from nucs.propagators.element_l_eq_propagator import compute_domains_element_l_eq
 from nucs.propagators.guards import (
     GUARD_BIAS,
     clear_guard,
     guard_inner_value,
+    guard_nothing,
     guard_unbound,
     guard_value,
     guard_value_and_neighbor,
+    tighten_guard,
     write_guard,
 )
 from nucs.propagators.propagators import (
+    ALG_ELEMENT_L_EQ,
+    ALG_ELEMENT_L_EQ_C,
     ALG_EQ_C_IMP,
     ALG_EQ_C_REIF,
     ALG_EQ_IMP,
@@ -45,12 +50,13 @@ from nucs.propagators.propagators import (
     COMPUTE_DOMAINS_FCTS,
     GET_COMPLEXITY_FCTS,
     GET_TRIGGERS_FCTS,
+    get_state_sz,
     register_propagator,
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.buckets import STORAGE_OFFSET
 from nucs.solvers.lcg.lcg_solver import LcgSolver
-from nucs.solvers.propagation_steps import update_propagators
+from nucs.solvers.propagation_steps import update_propagators, utrail_state_prefix
 from nucs.solvers.searches import Search
 from nucs.solvers.tree_search_solver import TreeSearchSolver
 from nucs.statistics import STATS_ALG_IDX_FILTER_NB, STATS_ALG_WIDTH, STATS_IDX_SOLVER_CHOICE_NB, STATS_MAX
@@ -59,6 +65,7 @@ INT32_MAX = np.iinfo(np.int32).max
 INT32_MIN = np.iinfo(np.int32).min
 
 B = (0, 1)  # a free boolean
+ELEMENT = [(0, 9), (0, 9), (2, 12), (0, 9), (0, 20), (0, 3), (1, 11)]  # l0 to l4, i, v
 
 
 class TestGuards:
@@ -118,6 +125,15 @@ class TestGuards:
                 assert x[0] < below == above + 1 and x[1] > above
         clear_guard(state, 1, 0)
         assert _get_guard(state) == (INT32_MIN, INT32_MAX)
+
+    def test_tighten_guard(self) -> None:
+        state = np.zeros(2, dtype=np.int32)
+        guard_nothing(state, 1, 0)
+        assert _get_guard(state) == (INT32_MAX, INT32_MIN)
+        # each side keeps its strongest condition
+        for below, above, expected in ((5, 2, (5, 2)), (4, 1, (4, 2)), (6, 3, (4, 3))):
+            tighten_guard(state, 1, 0, below, above)
+            assert _get_guard(state) == expected
 
     def test_guards_are_the_last_cells(self) -> None:
         # a report cell, then the guards of x0 and x1
@@ -179,9 +195,38 @@ class TestGuards:
             # x <= y + 2, or its negation, must hold
             ([ALG_LEQ_C_REIF, ALG_LEQ_C_IMP], [(1, 1), (0, 9), (0, 9)], [2], 1, [], [(1, 9)]),
             ([ALG_LEQ_C_REIF], [(0, 0), (0, 9), (0, 9)], [2], 1, [], [(0, 8)]),
+            # l_i = v, i in 0..3: l0 must meet v, and has the minimum of v
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 0, [(1, 9), (0, 1)], [(2, 9), (0, 0)]),
+            # l1 is not an end of i, and is not the only one with a bound of v
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 1, [(9, 9), (0, 0)], []),
+            # l2 has the maximum of v, l3 must only meet v, and l4 is not in the range of i
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 2, [(11, 12)], [(2, 10), (12, 12)]),
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 3, [(9, 9), (0, 1)], [(0, 0)]),
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 4, [(20, 20)], []),
+            # each change of i and of v
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 5, [], [(1, 3), (0, 2)]),
+            ([ALG_ELEMENT_L_EQ], ELEMENT, [], 6, [], [(2, 11), (1, 10)]),
+            # l1 supports the two bounds of v, l0 and l2 must only meet v
+            ([ALG_ELEMENT_L_EQ], [(0, 9), (-1, 12), (0, 9), (0, 2), (3, 5)], [], 0, [(5, 9), (0, 3)], [(6, 9), (0, 2)]),
+            ([ALG_ELEMENT_L_EQ], [(0, 9), (-1, 12), (0, 9), (0, 2), (3, 5)], [], 1, [(3, 5)], [(4, 12), (-1, 4)]),
+            ([ALG_ELEMENT_L_EQ], [(0, 9), (-1, 12), (0, 9), (0, 2), (3, 5)], [], 2, [(5, 9), (0, 3)], [(6, 9), (0, 2)]),
+            # only l1 has 3, the minimum of v
+            ([ALG_ELEMENT_L_EQ], [(4, 9), (0, 4), (4, 9), (0, 2), (3, 9)], [], 1, [(3, 4)], [(4, 4), (0, 2)]),
+            # the call narrows v to 0..9, and writes the guards for these bounds
+            ([ALG_ELEMENT_L_EQ], [(0, 8), (0, 9), (0, 1), (-5, 20)], [], 0, [(0, 3)], [(1, 8)]),
+            # i = 1: only l1 matters
+            ([ALG_ELEMENT_L_EQ], [(0, 9), (0, 9), (1, 1), (1, 11)], [], 0, [(9, 9)], []),
+            ([ALG_ELEMENT_L_EQ], [(0, 9), (0, 9), (1, 1), (1, 11)], [], 1, [], [(2, 9), (1, 8)]),
+            # the call narrows i to 1..2, and writes the guards for this range
+            ([ALG_ELEMENT_L_EQ], [(8, 9), (0, 9), (0, 9), (0, 2), (0, 5)], [], 0, [(9, 9)], []),
+            ([ALG_ELEMENT_L_EQ], [(8, 9), (0, 9), (0, 9), (0, 2), (0, 5)], [], 1, [(0, 5)], [(1, 9), (0, 4)]),
+            # l_i = 5, i in 0..2: the two ends of i must keep 5
+            ([ALG_ELEMENT_L_EQ_C], [(0, 9), (0, 9), (0, 9), (0, 2)], [5], 0, [(5, 9), (5, 5)], [(6, 9), (0, 4)]),
+            ([ALG_ELEMENT_L_EQ_C], [(0, 9), (0, 9), (0, 9), (0, 2)], [5], 1, [(6, 9), (0, 4)], []),
+            ([ALG_ELEMENT_L_EQ_C], [(0, 9), (0, 9), (0, 9), (0, 2)], [5], 2, [(0, 5)], [(6, 9), (0, 4)]),
         ],
     )
-    def test_changes_that_decide_a_comparison(
+    def test_changes_that_need_a_call(
         self,
         algorithms: list[int],
         domains: list[tuple[int, int]],
@@ -222,6 +267,64 @@ class TestGuards:
         assert COMPUTE_DOMAINS_FCTS[algorithm](node, parameters, prop_state) == PROP_CONSISTENCY
         assert _get_woken(solver, other, (0, 2)) == [0]
         assert _get_woken(solver, bound, (3, 5)) == [1]
+
+    def test_guards_of_a_second_call(self) -> None:
+        # the first call watches l4 to l7, each for one reason: the two ends of i, and the two bounds of v. The second
+        # one does the same with l0 to l3, and l4 to l7 accept all the changes again
+        problem = Problem([(3, 5), (0, 5), (3, 9), (3, 5)] * 2 + [(0, 7), (0, 9)])
+        problem.add_propagator(ALG_ELEMENT_L_EQ, range(10))
+        solver = BacktrackSolver(problem, log_level="ERROR")
+        prop_state = solver.state[slice(*problem.offsets[:2, OFFSETS_STATE])]
+        for i, watched in (((4, 7), range(4, 8)), ((0, 3), range(4))):
+            box = np.array([*problem.domains[:8], i, (0, 9)], dtype=np.int32)
+            assert compute_domains_element_l_eq(box, np.zeros(0, np.int32), prop_state) == PROP_CONSISTENCY
+            assert [_get_woken(solver, variable, (10, 10)) for variable in range(8)] == [
+                [variable in watched] for variable in range(8)
+            ]
+
+    def test_local_guards_are_valid_below_the_call(self) -> None:
+        # i = 2: the guard of l1 accepts all the changes. The engine sets the first cell to 0 before the call, and only
+        # then logs it, so the backtrack to the node where i is 1..2 gives 0: the guard of l1 is not used there
+        problem = Problem([(0, 9), (0, 9), (0, 9), (1, 2)])
+        problem.add_propagator(ALG_ELEMENT_L_EQ_C, range(4), [5])
+        solver = BacktrackSolver(problem, log_level="ERROR")
+        prop_state = solver.state[slice(*problem.offsets[:2, OFFSETS_STATE])]
+        parameters = np.array([5], dtype=np.int32)
+        assert _get_woken(solver, 0, (6, 9)) == [1]  # no call yet
+        compute_domains_element_l_eq_c(np.array([(0, 9), (0, 9), (0, 9), (1, 2)], np.int32), parameters, prop_state)
+        assert [_get_woken(solver, variable, (6, 9)) for variable in range(3)] == [[0], [1], [1]]
+        utrail_sz = utrail_state_prefix(
+            solver.state,
+            solver.utrail_log,
+            solver.utrail_indices,
+            0,
+            0,
+            problem.offsets[0, OFFSETS_STATE],
+            problem.offsets[0, OFFSETS_STATE_HINT],
+            ALGORITHM_FLAGS[ALG_ELEMENT_L_EQ_C],
+        )
+        assert utrail_sz == 1
+        assert solver.utrail_log[0].tolist() == [problem.offsets[0, OFFSETS_STATE], 0]
+        assert [_get_woken(solver, variable, (6, 9)) for variable in range(3)] == [[1], [1], [1]]
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_guards_of_elements_keep_the_search(self, seed: int) -> None:
+        # as test_guards_keep_the_search. An element of a list is the index or the value of another one, and a list can
+        # have a variable more than once
+        results = []
+        for replace in (_get_unguarded, lambda algorithm: algorithm):
+            rng = random.Random(seed)
+            problem = Problem([(0, rng.randint(2, 5)) for _ in range(9)])
+            for _ in range(4):
+                variables = [rng.randrange(9) for _ in range(rng.randint(4, 6))]
+                if rng.random() < 0.7:
+                    problem.add_propagator(replace(ALG_ELEMENT_L_EQ), [*variables, rng.randrange(9)])
+                else:
+                    problem.add_propagator(replace(ALG_ELEMENT_L_EQ_C), variables, [rng.randint(0, 3)])
+            for _ in range(3):
+                problem.add_propagator(ALG_LEQ_C, sorted(rng.sample(range(9), 2)), [rng.randint(-1, 0)])
+            results.append(_get_search(problem))
+        assert results[1] == results[0]
 
     @pytest.mark.parametrize("seed", range(20))
     def test_guards_of_comparisons_keep_the_search(self, seed: int) -> None:
@@ -265,10 +368,6 @@ class TestGuards:
         assert results[1] == results[0]
 
 
-def get_state_unused_guards(n: int, parameters: Sequence[int]) -> tuple[int, int]:
-    return 0, 1 + 2 * n  # the report cell, and the cells of the guards that the engine does not read
-
-
 @functools.cache
 def _get_unguarded(algorithm: int) -> int:
     """
@@ -278,7 +377,8 @@ def _get_unguarded(algorithm: int) -> int:
         GET_TRIGGERS_FCTS[algorithm],
         GET_COMPLEXITY_FCTS[algorithm],
         COMPUTE_DOMAINS_FCTS[algorithm],
-        get_state_fct=get_state_unused_guards,
+        # the same block, with the cells of the guards
+        get_state_fct=lambda n, parameters: get_state_sz(algorithm, n, parameters),
         reports_changes=bool(ALGORITHM_FLAGS[algorithm] & PROP_FLAG_REPORTS_CHANGES),
     )
 
