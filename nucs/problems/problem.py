@@ -20,18 +20,18 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 from rich import print
 
-from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_REPORTS_CHANGES
+from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_GUARDED
 from nucs.numba_helper import NUMBA_DISABLE_JIT, addresses_from_functions, function_ptr_from_address
 from nucs.propagators.propagators import (
     ALG_DUMMY,
     ALGORITHM_FLAGS,
     GET_COMPLEXITY_FCTS,
-    GET_STATE_FCTS,
     GET_TRIGGERS_FCTS,
     IS_VACUOUS_FCTS,
     SIGN_GET_TRIGGERS,
     TYPE_GET_TRIGGERS,
     get_algorithm_names,
+    get_state_sz,
 )
 
 logger = logging.getLogger(__name__)
@@ -206,13 +206,7 @@ class Problem:
             self.offsets[propagator_idx + 1, OFFSETS_PARAM] = self.offsets[propagator_idx, OFFSETS_PARAM] + len(
                 propagator[2]
             )
-            trailed_nb, hint_nb = GET_STATE_FCTS[propagator[1]](len(propagator[0]), propagator[2])
-            if hint_nb == 0 and ALGORITHM_FLAGS[propagator[1]] & PROP_FLAG_REPORTS_CHANGES:
-                # the engine would write the report in the state of the next propagator
-                raise ValueError(
-                    f"The propagator {get_algorithm_names()[propagator[1]]} reports its changes, so its get_state "
-                    f"function must reserve one hint cell or more"
-                )
+            trailed_nb, hint_nb = get_state_sz(propagator[1], len(propagator[0]), propagator[2])
             self.state_trailed_width += trailed_nb
             state_start = self.offsets[propagator_idx, OFFSETS_STATE]
             self.offsets[propagator_idx, OFFSETS_STATE_HINT] = state_start + trailed_nb
@@ -242,7 +236,11 @@ class Problem:
         A dense array would be huge and mostly empty, so the map is CSR: triggers is the flat list, and triggers_offsets
         gives the slice of each (variable, event).
 
-        It needs propagator_infos, the offsets and the propagator variables and parameters.
+        The second half of triggers holds, for each entry of the first half, the index in the state of the guard that
+        the propagator has for the variable, 0 for none (see nucs.propagators.guards). It is in the same array, so that
+        SIGN_CONSISTENCY_ALG keeps its arguments.
+
+        It needs propagator_infos, algorithm_flags, the offsets and the propagator variables and parameters.
         """
         logger.debug("Initializing triggers")
         # only the algorithms of the problem, so that the init cost depends on the problem
@@ -254,13 +252,14 @@ class Problem:
             self.propagator_variables,
             self.propagator_parameters,
             self.propagator_infos,
+            self.algorithm_flags,
             get_triggers_addrs,
         )
         counts = np.zeros(self.domain_nb << EVENT_NB, dtype=np.int32)
         walk_triggers(np.empty(0, dtype=np.int32), counts, *propagator_arrays)
         self.triggers_offsets = np.zeros(len(counts) + 1, dtype=np.int32)
         np.cumsum(counts, out=self.triggers_offsets[1:])
-        self.triggers = np.empty(int(self.triggers_offsets[-1]), dtype=np.int32)
+        self.triggers = np.empty(2 * int(self.triggers_offsets[-1]), dtype=np.int32)
         walk_triggers(self.triggers, self.triggers_offsets[:-1].copy(), *propagator_arrays)
 
     def solution_as_printable(self, solution: NDArray) -> Any:
@@ -316,11 +315,13 @@ def walk_triggers(
     propagator_variables: NDArray,
     propagator_parameters: NDArray,
     propagator_infos: NDArray,
+    algorithm_flags: NDArray,
     get_triggers_addrs: NDArray,
 ) -> None:
     """
     Walks over the propagators, and moves the cursor of each (variable, event) that they trigger on by one. When
-    triggers is not empty, writes the propagator at the cursor first.
+    triggers is not empty, writes the propagator at the cursor first, and the index of its guard at the same place of the
+    second half.
 
     The CSR triggers need two walks: with the cursors at zero and no triggers, the cursors end as the size of each slice;
     with the cursors at the start of each slice, the walk fills triggers.
@@ -337,6 +338,8 @@ def walk_triggers(
     :type propagator_parameters: NDArray
     :param propagator_infos: the algorithm, the priority and the copies flag of each propagator
     :type propagator_infos: NDArray
+    :param algorithm_flags: the PROP_FLAG_* of each algorithm
+    :type algorithm_flags: NDArray
     :param get_triggers_addrs: the addresses of the get_triggers functions
     :type get_triggers_addrs: NDArray
     """
@@ -351,6 +354,9 @@ def walk_triggers(
         var_end = offsets[propagator + 1, OFFSETS_VARIABLE]
         var_nb = var_end - var_start
         copies = propagator_infos[propagator, INFO_COPIES]
+        # no guard with copies: a change of the variable is a change of the domains of all its copies
+        guarded = algorithm_flags[algorithm] & PROP_FLAG_GUARDED != 0 and copies == 0
+        guards_end = int(offsets[propagator + 1, OFFSETS_STATE])
         for var_idx in range(var_nb):
             variable = propagator_variables[var_start + var_idx]
             trigger = variable_trigger(
@@ -361,6 +367,9 @@ def walk_triggers(
                     slot = (variable << EVENT_NB) | event_mask
                     if len(triggers) > 0:
                         triggers[cursors[slot]] = propagator
+                        triggers[(len(triggers) >> 1) + cursors[slot]] = (
+                            guards_end - 2 * (var_nb - var_idx) if guarded else 0
+                        )
                     cursors[slot] += 1
 
 

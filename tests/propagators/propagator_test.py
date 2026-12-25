@@ -27,7 +27,8 @@ from nucs.constants import (
 )
 from nucs.numba_helper import NUMBA_DISABLE_JIT
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX, explain_naive
-from nucs.propagators.propagators import ALGORITHM_FLAGS, COMPUTE_DOMAINS_FCTS, EXPLAIN_FCTS, GET_STATE_FCTS
+from nucs.propagators.guards import GUARD_BIAS
+from nucs.propagators.propagators import ALGORITHM_FLAGS, COMPUTE_DOMAINS_FCTS, EXPLAIN_FCTS, get_state_sz
 
 
 class PropagatorTest:
@@ -87,6 +88,66 @@ class PropagatorTest:
                 f"{before.tolist()} -> {domains_arr.tolist()}"
             )
         return status
+
+    def assert_guards_are_sound(
+        self, compute_domains_fct: Callable, root: list[tuple[int, int]], parameters: list[int]
+    ) -> None:
+        """
+        Checks the guards of a propagator by brute force (see nucs.propagators.guards): after a call, a change that the
+        guards accept must not make another call useful.
+
+        For each box of the root and each box below it, it calls the propagator on the first box, then on the second one
+        with the same state block, as the engine does in a node and in one of its children. The guards must be correct in
+        the child, and in the parent after a backtrack, because they are not trailed. In the two nodes, it takes each box
+        that the guards accept, and calls the propagator with a new state block: the call must narrow nothing.
+
+        :param compute_domains_fct: the compute_domains function under test
+        :type compute_domains_fct: Callable
+        :param root: the box, small enough to look at all its pairs of nested boxes
+        :type root: list[tuple[int, int]]
+        :param parameters: the propagator parameters
+        :type parameters: list[int]
+        """
+        n = len(root)
+        parameters_arr = np.array(parameters, dtype=np.int32)
+        state_sz = sum(_get_state_sz(compute_domains_fct, np.array(root), parameters))
+        useful: dict[tuple[tuple[int, int], ...], bool] = {}
+
+        def call(box: tuple[tuple[int, int], ...], state: np.ndarray) -> bool:
+            """Calls the propagator, and returns whether it changed nothing and is still active."""
+            domains = np.array(box, dtype=np.int32)
+            status = compute_domains_fct(domains, parameters_arr, state)
+            return status == PROP_CONSISTENCY and np.array_equal(domains, np.array(box))
+
+        def is_useful(box: tuple[tuple[int, int], ...]) -> bool:
+            if box not in useful:
+                domains = np.array(box, dtype=np.int32)
+                status = compute_domains_fct(domains, parameters_arr, np.zeros(state_sz, dtype=np.int32))
+                useful[box] = status == PROP_INCONSISTENCY or not np.array_equal(domains, np.array(box))
+            return useful[box]
+
+        def check(node: tuple[tuple[int, int], ...], state: np.ndarray, label: str) -> None:
+            choices = []
+            for idx, (lo, hi) in enumerate(node):
+                below = int(state[state_sz - 2 * (n - idx)]) ^ GUARD_BIAS
+                above = int(state[state_sz - 2 * (n - idx) + 1])
+                choices.append(
+                    [(lo, hi)]
+                    + [(a, b) for a, b in _sub_intervals(lo, hi) if a < below and b > above and (a, b) != (lo, hi)]
+                )
+            for box in itertools.product(*choices):
+                assert not is_useful(box), f"{label}: the guards accept {box}, but a call is useful"
+
+        for parent in itertools.product(*(_sub_intervals(lo, hi) for lo, hi in root)):
+            parent_state = np.zeros(state_sz, dtype=np.int32)
+            if not call(parent, parent_state):
+                continue  # entailed or narrowed: the guards are not used, or another call comes
+            check(parent, parent_state, f"after a call on {parent}")
+            for child in itertools.product(*(_sub_intervals(lo, hi) for lo, hi in parent)):
+                state = parent_state.copy()
+                if call(child, state):
+                    check(child, state, f"after calls on {parent} and {child}")
+                check(parent, state, f"after calls on {parent} and {child}, and a backtrack")
 
     def assert_live_set_is_sound(
         self,
@@ -440,6 +501,13 @@ class PropagatorTest:
         assert sorted(map(tuple, rows)) == sorted(expected_rows), f"{literal} in {domains}: {rows}"
 
 
+def _sub_intervals(lo: int, hi: int) -> list[tuple[int, int]]:
+    """
+    Returns all the intervals within [lo, hi].
+    """
+    return [(a, b) for a in range(lo, hi + 1) for b in range(a, hi + 1)]
+
+
 def random_bounds(rng: random.Random, k: int, lo: int, hi: int) -> list[tuple[int, int]]:
     """
     Returns k random intervals within [lo, hi], for brute-force tests.
@@ -568,5 +636,5 @@ def _get_state_sz(compute_domains_fct: Callable, domains_arr: np.ndarray, parame
     """
     for algorithm, fct in enumerate(COMPUTE_DOMAINS_FCTS):
         if fct is compute_domains_fct:
-            return GET_STATE_FCTS[algorithm](len(domains_arr), parameters)
+            return get_state_sz(algorithm, len(domains_arr), parameters)
     return 0, 0

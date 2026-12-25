@@ -368,6 +368,7 @@ def backtrack(
         utrail_top[0] = utrail_sz
         if events != EVENT_MASK_NONE:
             update_propagators(
+                state,
                 triggered_propagators,
                 entailed,
                 triggers,
@@ -393,6 +394,7 @@ def backtrack(
             continue
         if events != EVENT_MASK_NONE:
             update_propagators(
+                state,
                 triggered_propagators,
                 entailed,
                 triggers,

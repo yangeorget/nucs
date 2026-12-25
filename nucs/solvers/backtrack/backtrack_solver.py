@@ -416,6 +416,6 @@ def run_search_loop(
             value,
         )
         update_propagators(
-            triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
+            state, triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
         )
         record_decision(statistics, search_control, variable, choicepoint_top[0])

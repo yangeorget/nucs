@@ -54,3 +54,18 @@ class TestLinearNeqC(PropagatorTest):
         self.assert_compute_domains(
             compute_domains_linear_neq_c, domains, parameters, consistency_result, expected_domains
         )
+
+    @pytest.mark.parametrize(
+        "root,parameters",
+        [
+            ([(0, 5), (1, 5)], [1, -1, 0]),
+            # a coefficient that does not divide, and a negative one
+            ([(0, 5), (0, 4)], [2, -3, 1]),
+            # more than one unbound variable after a call for a bound one
+            ([(0, 1), (0, 2), (0, 3)], [1, 1, 1, 3]),
+            # a variable with no effect
+            ([(0, 2), (0, 1), (0, 2)], [1, 0, 1, 2]),
+        ],
+    )
+    def test_guards_are_sound(self, root: list[tuple[int, int]], parameters: list[int]) -> None:
+        self.assert_guards_are_sound(compute_domains_linear_neq_c, root, parameters)

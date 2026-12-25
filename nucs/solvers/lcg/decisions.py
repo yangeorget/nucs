@@ -317,7 +317,7 @@ def decide_assumptions(
             itrail, itrail_last, itrail_sz, state, variable, events, choicepoint, REASON_DECISION, -1, -1, -1
         )
         update_propagators(
-            triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
+            state, triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
         )
     utrail_top[0] = utrail_sz
     itrail_top[0] = itrail_sz

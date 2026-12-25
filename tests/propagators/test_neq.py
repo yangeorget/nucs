@@ -55,3 +55,6 @@ class TestNeq(PropagatorTest):
         expected_domains: list[list[int]] | None,
     ) -> None:
         self.assert_compute_domains(compute_domains_neq, domains, parameters, consistency_result, expected_domains)
+
+    def test_guards_are_sound(self) -> None:
+        self.assert_guards_are_sound(compute_domains_neq, [(0, 5), (1, 5)], [])

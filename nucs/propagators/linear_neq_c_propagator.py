@@ -17,31 +17,12 @@ from numpy.typing import NDArray
 from nucs.constants import (
     DOMAIN_MAX,
     DOMAIN_MIN,
-    EVENT_MASK_GROUND,
-    EVENT_MASK_NONE,
     PROP_CONSISTENCY,
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
-
-
-@njit(cache=True)
-def get_triggers_linear_neq_c(n: int, variable: int, parameters: NDArray) -> int:
-    """
-    This propagator only filters once a single variable remains unbound, so it is woken on ground events.
-
-    :param n: the number of variables
-    :type n: int
-    :param variable: the variable index
-    :type variable: int
-    :param parameters: the parameters, a is an alias for parameters
-    :type parameters: NDArray
-
-    :return: an event mask
-    :rtype: int
-    """
-    return EVENT_MASK_GROUND if parameters[variable] != 0 else EVENT_MASK_NONE
+from nucs.propagators.guards import guard_inner_value, guard_unbound
 
 
 @njit(cache=True)
@@ -89,7 +70,10 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
         # the expression is fixed to c
         return PROP_INCONSISTENCY
     if unbound_count > 1:
-        prop_state[STATE_REPORT] = 0  # this path never writes
+        for i in range(n):
+            if domains[i, DOMAIN_MIN] < domains[i, DOMAIN_MAX]:
+                guard_unbound(prop_state, n, i, domains[i])
+        prop_state[STATE_REPORT] = 0  # this path never writes a domain
         return PROP_CONSISTENCY
     # one unbound variable: its forbidden value is (c - rest) / factor, which can go only when it is on a bound
     factor = factors[unbound]
@@ -105,6 +89,7 @@ def compute_domains_linear_neq_c(domains: NDArray, parameters: NDArray, prop_sta
     elif domains[unbound, DOMAIN_MAX] == v:
         domains[unbound, DOMAIN_MAX] = v - 1
     else:
-        prop_state[STATE_REPORT] = 0  # this path never writes
+        guard_inner_value(prop_state, n, unbound, v)
+        prop_state[STATE_REPORT] = 0  # this path never writes a domain
         return PROP_CONSISTENCY
     return PROP_ENTAILMENT

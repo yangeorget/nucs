@@ -10,9 +10,18 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from nucs.constants import EVENT_MASK_GROUND, EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_NB, EVENT_NB
-from nucs.problems.problem import INFO_ALGORITHM, INFO_COPIES, INFO_PRIORITY, Problem
-from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LEQ_C, ALG_LINEAR_LEQ_C, ALG_NEQ, watchers
+from itertools import pairwise
+
+from nucs.constants import EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_MIN_MAX, EVENT_MASK_NB, EVENT_NB
+from nucs.problems.problem import INFO_ALGORITHM, INFO_COPIES, INFO_PRIORITY, OFFSETS_STATE, Problem
+from nucs.propagators.propagators import (
+    ALG_ALLDIFFERENT,
+    ALG_LEQ_C,
+    ALG_LINEAR_LEQ_C,
+    ALG_LINEAR_NEQ_C,
+    ALG_NEQ,
+    watchers,
+)
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
 
@@ -33,10 +42,10 @@ class TestProblem:
     def test_init_triggers_events(self) -> None:
         problem = Problem([(0, 3)] * 3)
         problem.add_propagator(ALG_LEQ_C, [0, 1], [0])  # wakes on the min of x0 and on the max of x1
-        problem.add_propagator(ALG_NEQ, [1, 2])  # wakes when a variable becomes ground
+        problem.add_propagator(ALG_NEQ, [1, 2])  # wakes on each change of a bound, less those that its guards stop
         problem.init()
         for variable, watched_masks in enumerate(
-            ([EVENT_MASK_MIN], [EVENT_MASK_MAX, EVENT_MASK_GROUND], [0, EVENT_MASK_GROUND])
+            ([EVENT_MASK_MIN], [EVENT_MASK_MAX, EVENT_MASK_MIN_MAX], [0, EVENT_MASK_MIN_MAX])
         ):
             for event_mask in range(EVENT_MASK_NB):
                 slot = (variable << EVENT_NB) | event_mask
@@ -44,6 +53,25 @@ class TestProblem:
                 # a slice has each propagator that watches one of the events of its mask
                 expected = [propagator for propagator, mask in enumerate(watched_masks) if mask & event_mask]
                 assert problem.triggers[start:end].tolist() == expected, f"x{variable}, events {event_mask}"
+
+    def test_init_triggers_guards(self) -> None:
+        problem = Problem([(0, 3)] * 3)
+        problem.add_propagator(ALG_LEQ_C, [0, 1], [0])  # has no guard
+        problem.add_propagator(ALG_LINEAR_NEQ_C, [2, 0], [1, 1, 3])  # one report cell, then two cells for each variable
+        problem.add_propagator(ALG_LINEAR_NEQ_C, [1, 2, 1], [1, 1, 1, 3])  # x1 twice: the guards are not used
+        problem.add_propagator(ALG_NEQ, [1, 2])
+        problem.init()
+        starts = problem.offsets[:, OFFSETS_STATE].tolist()
+        assert [end - start for start, end in pairwise(starts)] == [0, 5, 7, 4]
+        guards = {(1, 2): starts[1] + 1, (1, 0): starts[1] + 3, (3, 1): starts[3], (3, 2): starts[3] + 2}
+        half = len(problem.triggers) // 2
+        assert half == problem.triggers_offsets[-1]
+        for variable in range(3):
+            for event_mask in range(EVENT_MASK_NB):
+                slot = (variable << EVENT_NB) | event_mask
+                for entry in range(problem.triggers_offsets[slot], problem.triggers_offsets[slot + 1]):
+                    expected = guards.get((int(problem.triggers[entry]), variable), 0)
+                    assert problem.triggers[half + entry] == expected, f"x{variable}, events {event_mask}"
 
     def test_init_propagator_infos(self) -> None:
         problem = Problem([(0, 3)] * 4)

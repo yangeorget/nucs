@@ -25,7 +25,7 @@ from nucs.numba_helper import addresses_from_functions
 from nucs.problems.problem import Problem
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX, explain_naive
 from nucs.propagators.leq_c_propagator import compute_domains_leq_c, get_triggers_leq_c
-from nucs.propagators.neq_propagator import compute_domains_neq, get_triggers_neq
+from nucs.propagators.neq_propagator import compute_domains_neq
 from nucs.propagators.propagators import (
     ALG_COUNT_EQ,
     ALG_DUMMY,
@@ -33,9 +33,10 @@ from nucs.propagators.propagators import (
     ALG_NEQ,
     COMPUTE_DOMAINS_FCTS,
     EXPLAIN_FCTS,
-    GET_STATE_FCTS,
     SIGN_COMPUTE_DOMAINS,
     get_complexity_constant,
+    get_state_sz,
+    get_triggers_min_max,
     register_propagator,
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
@@ -100,7 +101,9 @@ def explain_with_a_later_literal(
 
 def neq_triangle(explain_fct: Callable) -> Problem:
     # three variables in [0, 1], all different: no solution, and each decision makes the neq propagators set literals
-    alg = register_propagator(get_triggers_neq, get_complexity_constant, compute_domains_neq, explain_fct=explain_fct)
+    alg = register_propagator(
+        get_triggers_min_max, get_complexity_constant, compute_domains_neq, explain_fct=explain_fct, guarded=True
+    )
     problem = Problem([(0, 1)] * 3)
     for x, y in [(0, 1), (0, 2), (1, 2)]:
         problem.add_propagator(alg, [x, y])
@@ -210,7 +213,7 @@ class TestExplanations:
             compute_domains_addrs,
             algorithm,
             np.array(parameters, dtype=np.int32),
-            sum(GET_STATE_FCTS[algorithm](len(variables), parameters)),
+            sum(get_state_sz(algorithm, len(variables), parameters)),
             first_copies(np.array(variables, dtype=np.int32)),
             np.array(box, dtype=np.int32),
             var_idx,
