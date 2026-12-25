@@ -12,12 +12,14 @@
 ###############################################################################
 import itertools
 import operator
+import random
 from collections.abc import Callable
 
 import pytest
 
+from nucs.fzn import builtins
 from nucs.fzn.errors import FznUnsupportedError
-from nucs.fzn.model import build_model
+from nucs.fzn.model import FznModel, build_model
 from nucs.fzn.parser import parse
 from nucs.propagators.propagators import (
     ALG_ABS_EQ,
@@ -62,6 +64,7 @@ from nucs.propagators.propagators import (
     ALG_VALUE_PRECEDE,
     ALG_VALUE_PRECEDE_CHAIN,
 )
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from tests.fzn.fzn_test import solve_fzn
 
 # The comparisons that have a plain, a reified and a half-reified builtin.
@@ -150,6 +153,75 @@ class TestBuiltins:
         )
         assert [prop[1] for prop in model.problem.propagators] == [ALG_SUM_EQ_C, ALG_SUM_GEQ_C]
         assert [prop[2] for prop in model.problem.propagators] == [[5], [3]]
+
+    @pytest.mark.parametrize(
+        "coeffs,partial_sums,total",
+        [
+            # not wide: one propagator
+            ([1] * 100, [], (ALG_SUM_EQ_C, [7])),
+            ([2] * 99 + [3], [], (ALG_LINEAR_EQ_C, [2] * 99 + [3, 7])),
+            # plain sums of 11 terms at most, and a plain sum of them
+            ([1] * 101, [(ALG_SUM_EQ, 11)] * 9 + [(ALG_SUM_EQ, 2)], (ALG_SUM_EQ_C, [7])),
+            # -1 is a common divisor: the partial sums are plain sums, and so is their sum
+            ([-1] * 101, [(ALG_SUM_EQ, 11)] * 9 + [(ALG_SUM_EQ, 2)], (ALG_SUM_EQ_C, [-7])),
+            # the terms are sorted, and each partial sum is divided by its greatest common divisor
+            (
+                [1000, -30] * 55,
+                [(ALG_SUM_EQ, 11)] * 10,
+                (ALG_LINEAR_EQ_C, [-30] * 5 + [1000] * 5 + [7]),
+            ),
+            # a partial sum with two coefficients: 4 = 2 * 2 and 6 = 2 * 3
+            (
+                [4] * 5 + [6] * 105,
+                [(ALG_LINEAR_EQ_C, 11)] + [(ALG_SUM_EQ, 11)] * 9,
+                (ALG_LINEAR_EQ_C, [2] + [6] * 9 + [7]),
+            ),
+            # the coefficients of a partial sum can all be 0
+            ([0] * 11 + [1] * 99, [(ALG_LINEAR_EQ_C, 11)] + [(ALG_SUM_EQ, 11)] * 9, (ALG_SUM_EQ_C, [7])),
+        ],
+    )
+    def test_build_model_wide_equality_is_split(
+        self, coeffs: list[int], partial_sums: list[tuple[int, int]], total: tuple[int, list[int]]
+    ) -> None:
+        *others, (variables, algorithm, parameters) = _wide_linear("int_lin_eq", coeffs, (0, 9)).problem.propagators
+        # the last variable of the propagator of a partial sum is the partial sum
+        assert [(other[1], len(other[0]) - 1) for other in others] == partial_sums
+        assert (algorithm, list(parameters)) == total
+        if partial_sums:
+            assert list(variables) == [other[0][-1] for other in others]
+
+    @pytest.mark.parametrize("builtin", ["int_lin_le", "int_lin_ge"])
+    def test_build_model_wide_inequality_is_not_split(self, builtin: str) -> None:
+        assert len(_wide_linear(builtin, [1] * 200, (0, 9)).problem.propagators) == 1
+
+    def test_build_model_wide_equality_is_not_split_when_a_partial_sum_is_too_large(self) -> None:
+        # 11 * 2^27 does not fit the domain of a variable: the equality stays whole, and leaves no variable behind
+        problem = _wide_linear("int_lin_eq", [1] * 101, (0, 1 << 27)).problem
+        assert [prop[1] for prop in problem.propagators] == [ALG_SUM_EQ_C]
+        assert len(problem.domains) == 101
+
+    def test_solve_wide_equality_against_brute_force(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # a small limit, to split sums that brute force can solve; the same variable can be in several terms
+        monkeypatch.setattr(builtins, "LINEAR_SPLIT_SIZE", 3)
+        rng = random.Random(20261225)
+        for _ in range(40):
+            coeffs = [rng.choice([-6, -4, -1, 0, 1, 2, 3, 6]) for _ in range(rng.randint(4, 7))]
+            terms = [rng.randrange(4) for _ in coeffs]
+            boxes = [range(rng.randint(-3, 0), rng.randint(2, 4)) for _ in range(4)]
+            witness = [rng.choice(box) for box in boxes]  # so that the equality has a solution
+            c = sum(a * witness[v] for a, v in zip(coeffs, terms))
+            model = build_model(
+                parse(
+                    "".join(f"var {box[0]}..{box[-1]}: x{i};\n" for i, box in enumerate(boxes))
+                    + f"constraint int_lin_eq({coeffs}, [{', '.join(f'x{v}' for v in terms)}], {c});\nsolve satisfy;"
+                )
+            )
+            assert len(model.problem.domains) > 4  # the equality is split
+            solutions = [tuple(solution[:4].tolist()) for solution in BacktrackSolver(model.problem).solve()]
+            expected = [
+                x for x in itertools.product(*boxes) if sum(a * x[v] for a, v in zip(coeffs, terms, strict=True)) == c
+            ]
+            assert sorted(solutions) == expected, f"{coeffs} {terms} {boxes} {c}"
 
     def test_build_model_arity_one_reified_linear_needs_no_auxiliary_sum(self) -> None:
         # a one-term unit linear is the variable itself: one propagator against a constant, no sum variable
@@ -1554,3 +1626,16 @@ class TestBuiltins:
             )
         )
         assert [prop[1] for prop in model.problem.propagators] == [ALG_LEQ_C, ALG_LEQ_C, ALG_LINEAR_GEQ_C]
+
+
+def _wide_linear(builtin: str, coeffs: list[int], domain: tuple[int, int]) -> FznModel:
+    """
+    Builds the model of one linear constraint, with the constant 7 and a different variable for each coefficient.
+    """
+    n = len(coeffs)
+    return build_model(
+        parse(
+            "".join(f"var {domain[0]}..{domain[1]}: x{i};\n" for i in range(n))
+            + f"constraint {builtin}({coeffs}, [{', '.join(f'x{i}' for i in range(n))}], 7);\nsolve satisfy;"
+        )
+    )
