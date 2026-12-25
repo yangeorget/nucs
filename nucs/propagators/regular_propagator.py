@@ -24,7 +24,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
-from nucs.propagators.explanations import explain_naive, write_literal
+from nucs.propagators.explanations import INT32_MAX, explain_naive, write_literal
 
 
 def get_complexity_regular(n: int, parameters: NDArray) -> int:
@@ -46,16 +46,17 @@ def get_complexity_regular(n: int, parameters: NDArray) -> int:
 
 REGULAR_FAR = 1 << 30  # the distance of a state with no word from the initial state, or to acceptance
 
-STATE_STAMP = 1  # the call that the reachability marks below belong to
-STATE_REACH = 2  # the forward marks, then the backward ones, (length + 1) * (q_nb + 1) of each
-# then the supported-symbol bounds, one pair per position, collected by the backward pass itself
+STATE_STAMP = 1  # the call that the marks below belong to
+STATE_REACH = 2  # the marks of the states, (length + 1) * (q_nb + 1) of them
+# then one pair for each position: the forward pass keeps there the range of the states that it reached, and the backward
+# pass replaces it by the range of the supported symbols
 
 
 def get_state_regular(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     """
-    Returns the size of the state block: the change report, a call stamp and the two reachability tables.
+    Returns the size of the state block: the change report, a call stamp, the table of the marks and the ranges.
 
-    The tables are stamped, not cleared: each call takes the next stamp, and a cell with another stamp reads as
+    The table is stamped, not cleared: each call takes the next stamp, and a cell with another stamp reads as
     unreachable. The block is an untrailed hint.
 
     :param n: the number of variables in the sequence
@@ -63,11 +64,11 @@ def get_state_regular(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :param parameters: the automaton, whose first entry is the number of states
     :type parameters: Sequence[int]
 
-    :return: (trailed_nb, hint_nb) = (0, 2 + 2 * (n + 1) * (Q + 1) + 2n)
+    :return: (trailed_nb, hint_nb) = (0, 2 + (n + 1) * (Q + 1) + 2n)
     :rtype: tuple[int, int]
     """
     q_nb = int(parameters[0])
-    return 0, 2 + 2 * (n + 1) * (q_nb + 1) + 2 * n
+    return 0, 2 + (n + 1) * (q_nb + 1) + 2 * n
 
 
 def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tuple[int, int]]) -> bool:
@@ -114,8 +115,9 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
     ``parameters = [Q, S, q0, d_0, ..., d_{Q*S-1}, a_0, ..., a_{Q-1}]``: Q states (1..Q), S symbols (1..S), the initial
     state q0, ``d[(q-1)*S + (v-1)]`` the state after q on v (0 for none), and ``a[q-1]`` whether q accepts.
 
-    The filtering follows the layered graph of Pesant: a forward pass gives the reachable states, a backward pass the
-    states that can still accept; a symbol stays when a reachable state reads it into such a state. Only a bound can be
+    The filtering follows the layered graph of Pesant: a forward pass marks the reachable states, and a backward pass
+    erases the marks of those that cannot accept; a symbol stays when a marked state reads it into a marked state. The
+    two passes look only at the range of the states that the forward pass reached at each position. Only a bound can be
     pruned, which is exact for a binary alphabet.
 
     :param domains: the domains of the sequence variables
@@ -133,68 +135,74 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
     s_nb = parameters[1]
     q0 = parameters[2]
     acc_off = 3 + q_nb * s_nb
+    if q0 < 1 or q0 > q_nb:
+        return PROP_INCONSISTENCY  # the passes start from q0, so it must be a row of the transitions
     if length == 0:
         return PROP_ENTAILMENT if parameters[acc_off + (q0 - 1)] else PROP_INCONSISTENCY
     row = q_nb + 1
-    fwd_off = STATE_REACH
-    bwd_off = STATE_REACH + (length + 1) * row
-    sup_min_off = STATE_REACH + 2 * (length + 1) * row
-    sup_max_off = sup_min_off + length
+    min_off = STATE_REACH + (length + 1) * row
+    max_off = min_off + length
+    # Test before the addition: jitted code adds in 64 bits, so the sum never becomes negative.
+    if prop_state[STATE_STAMP] == INT32_MAX:  # there is no next stamp: clear the marks and start again
+        prop_state[STATE_STAMP:] = 0
     stamp = prop_state[STATE_STAMP] + 1
-    if stamp <= 0:  # the stamp is past the int32 range: clear once and start again
-        prop_state[STATE_REACH:] = 0
-        stamp = 1
     prop_state[STATE_STAMP] = stamp
-    prop_state[fwd_off + q0] = stamp
+    prop_state[STATE_REACH + q0] = stamp
+    first = last = q0
     for i in range(length):
-        var = domains[i]
-        fwd_base = fwd_off + i * row
-        next_base = fwd_base + row
-        for q in range(1, q_nb + 1):
-            if prop_state[fwd_base + q] == stamp:
-                for v in range(max(1, var[DOMAIN_MIN]), min(s_nb, var[DOMAIN_MAX]) + 1):
+        prop_state[min_off + i] = first
+        prop_state[max_off + i] = last
+        lo = max(1, domains[i, DOMAIN_MIN])
+        hi = min(s_nb, domains[i, DOMAIN_MAX])
+        base = STATE_REACH + i * row
+        next_base = base + row
+        next_first = q_nb + 1
+        next_last = 0
+        for q in range(first, last + 1):
+            if prop_state[base + q] == stamp:
+                for v in range(lo, hi + 1):
                     nq = parameters[3 + (q - 1) * s_nb + (v - 1)]
                     if nq != 0:
                         prop_state[next_base + nq] = stamp
-    # Backward reachability, and the supported symbols in the same pass. A symbol v is supported at position i when a
-    # forward-reachable q reads it into a state that still accepts: this loop already visits these pairs. A separate
-    # pass was 64% of the time of this propagator.
-    last_base = bwd_off + length * row
-    for q in range(1, q_nb + 1):
-        if parameters[acc_off + (q - 1)]:
-            prop_state[last_base + q] = stamp
+                        next_first = min(next_first, nq)
+                        next_last = max(next_last, nq)
+        first = next_first
+        last = next_last
+    # The backward pass erases the marks of the reached states that cannot accept, and collects the supported symbols: v
+    # is supported at position i when a marked state reads it into a marked state. A state without a forward mark needs
+    # no answer: no marked state reads a symbol into it.
+    base = STATE_REACH + length * row
+    for q in range(first, last + 1):
+        if not parameters[acc_off + (q - 1)]:
+            prop_state[base + q] = 0
     for i in range(length - 1, -1, -1):
-        var = domains[i]
-        lo = max(1, var[DOMAIN_MIN])
-        hi = min(s_nb, var[DOMAIN_MAX])
-        bwd_base = bwd_off + i * row
-        next_base = bwd_base + row
-        fwd_base = fwd_off + i * row
+        lo = max(1, domains[i, DOMAIN_MIN])
+        hi = min(s_nb, domains[i, DOMAIN_MAX])
+        next_base = base
+        base -= row
         sup_min = s_nb + 1
         sup_max = 0
-        for q in range(1, q_nb + 1):
-            forward = prop_state[fwd_base + q] == stamp
-            marked = False
+        for q in range(prop_state[min_off + i], prop_state[max_off + i] + 1):
+            if prop_state[base + q] != stamp:
+                continue
+            accepts = False
             for v in range(lo, hi + 1):
                 nq = parameters[3 + (q - 1) * s_nb + (v - 1)]
                 if nq != 0 and prop_state[next_base + nq] == stamp:
-                    if not marked:
-                        prop_state[bwd_base + q] = stamp
-                        marked = True
-                    if not forward:
-                        break  # q cannot start a path here
+                    accepts = True
                     sup_min = min(sup_min, v)
                     sup_max = max(sup_max, v)
-        prop_state[sup_min_off + i] = sup_min
-        prop_state[sup_max_off + i] = sup_max
-    if prop_state[bwd_off + q0] != stamp:
+            if not accepts:
+                prop_state[base + q] = 0
+        prop_state[min_off + i] = sup_min
+        prop_state[max_off + i] = sup_max
+    if prop_state[STATE_REACH + q0] != stamp:
         return PROP_INCONSISTENCY  # the initial state cannot reach acceptance
+    # marked states now join the initial state to acceptance, so each position has a supported symbol
     changed = False
     for i in range(length):
-        new_min = prop_state[sup_min_off + i]
-        new_max = prop_state[sup_max_off + i]
-        if new_min > new_max:
-            return PROP_INCONSISTENCY
+        new_min = prop_state[min_off + i]
+        new_max = prop_state[max_off + i]
         var = domains[i]
         if new_min != var[DOMAIN_MIN] or new_max != var[DOMAIN_MAX]:
             var[DOMAIN_MIN] = new_min

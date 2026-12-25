@@ -858,6 +858,35 @@ pass built out of calls to a small function that is not inlined, that doubles th
 what removing the pass recovers. Inlining that function first, which measured 3%, was the signal that the estimate
 was inflated, and it was read too late.
 
+### `regular` looked at all the states of a layer, and most of them were not reached
+
+*(measured 2026-12-25)* The two passes of `regular` looked at the states 1 to Q of each layer. But a state that the
+forward pass did not reach supports no symbol, and no reached state reads a symbol into it. So its answer in the
+backward pass was never used, and the pass still looked for it in the transitions. Now the forward pass keeps the
+smallest and the largest state that it reached at each position, and the two passes look only at this range.
+
+The backward pass also needs no table of its own: it erases the forward marks of the states that cannot accept. The
+state block is about half as large, but this gave no measurable time: a version with two tables and the same ranges is
+under the 5% threshold.
+
+| `BacktrackSolver`, median of 6 runs | before | after | |
+|---|---|---|---|
+| `nonogram` (10 to 29 states, 556,334 calls) | 1,475 ms | 585 ms | **2.52×** |
+| `regular_shifts` (6 states, 544,220 calls) | 566 ms | 461 ms | **1.23×** |
+| `queens_12`, the control | 1,108 ms | 1,114 ms | |
+
+With `LcgSolver`, `nonogram` goes from 372 ms to 178 ms (2.09×). All the counters are identical. The prediction was "no
+difference" on `regular_shifts`, because its automaton is small. It was wrong: the part of the states that is reached
+matters, not their number. The mean for a layer:
+
+| | states | range | reached |
+|---|---|---|---|
+| `nonogram` | 20.6 | 6.2 | 5.8 |
+| `regular_shifts` | 6.0 | 1.9 | 1.8 |
+
+The range is almost as small as the set of the reached states. So a list of these states, which costs one write for each
+state, has nothing more to give on these models.
+
 ### `nvalue` was left out of the scratch-and-warm-permutations pass, and paid 2x for it
 
 *(measured 2026-09-14)* `nvalue` bounds its count variable between the largest set of pairwise-disjoint domains and

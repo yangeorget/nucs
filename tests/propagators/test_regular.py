@@ -23,6 +23,7 @@ from nucs.problems.problem import Problem
 from nucs.propagators.explanations import explain_naive
 from nucs.propagators.propagators import ALG_REGULAR
 from nucs.propagators.regular_propagator import (
+    STATE_STAMP,
     compute_domains_regular,
     explain_regular,
     get_state_regular,
@@ -65,6 +66,9 @@ class TestRegular(PropagatorTest):
             ([(1, 2), (1, 2), (1, 2)], AT_LEAST_ONE_2, PROP_CONSISTENCY, [[1, 2], [1, 2], [1, 2]]),
             # the automaton accepting every word leaves the domains untouched (Q=1, always in the accept state)
             ([(1, 2), (1, 2)], [1, 2, 1, 1, 1, 1], PROP_CONSISTENCY, [[1, 2], [1, 2]]),
+            # the initial state is not a state of the automaton: no word is accepted
+            ([(1, 2)] * 3, [2, 2, 0, 1, 2, 1, 2, 1, 1], PROP_INCONSISTENCY, None),
+            ([(1, 2)] * 3, [2, 2, 3, 1, 2, 1, 2, 1, 1], PROP_INCONSISTENCY, None),
         ],
     )
     def test_compute_domains(
@@ -110,6 +114,35 @@ class TestRegular(PropagatorTest):
                     doms,
                     var,
                 )
+
+    @pytest.mark.parametrize(
+        "stamp,mark",
+        [
+            (0, 0),
+            # the stamp starts again after some calls, and the block has the marks of the first call of the solve
+            (np.iinfo(np.int32).max - 4, 1),
+        ],
+    )
+    def test_a_used_state_gives_the_result_of_a_new_one(self, stamp: int, mark: int) -> None:
+        # the marks of a call stay in the state, and the next calls must not read them
+        rng = random.Random(20261225)
+        for _ in range(200):
+            q_nb, s_nb, length = rng.randint(2, 6), rng.randint(2, 3), rng.randint(2, 5)
+            d = [rng.randint(0, q_nb) for _ in range(q_nb * s_nb)]
+            accept = [rng.randint(0, 1) for _ in range(q_nb)]
+            parameters = [q_nb, s_nb, rng.randint(1, q_nb), *d, *accept]
+            parameters_arr = np.array(parameters, dtype=np.int32)
+            trailed_nb, hint_nb = get_state_regular(length, parameters)
+            used_state = np.full(trailed_nb + hint_nb, mark, dtype=np.int32)
+            used_state[STATE_STAMP] = stamp
+            for _ in range(8):
+                bounds = [_pair(rng.randint(1, s_nb), rng.randint(1, s_nb)) for _ in range(length)]
+                domains = np.array(bounds, dtype=np.int32)
+                expected_domains = domains.copy()
+                status = compute_domains_regular(domains, parameters_arr, used_state)
+                expected_status = compute_domains_regular(expected_domains, parameters_arr, np.zeros_like(used_state))
+                assert status == expected_status, (parameters, bounds)
+                assert np.array_equal(domains, expected_domains), (parameters, bounds)
 
     @pytest.mark.parametrize(
         "root,parameters",
