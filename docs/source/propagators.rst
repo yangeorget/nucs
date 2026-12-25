@@ -102,10 +102,31 @@ stale - a hint whose staleness costs time, never correctness.
 :code:`alldifferent` uses it for both: its scratch arrays are overwritten on every call, and its warm-started
 sort permutations stay valid because a stale permutation is still a permutation.
 
-The whole block is zeroed once, at solver init, and *not* re-zeroed on backtrack or on an
-:code:`OPTIM_RESET` restart - a propagator that needs a cleared block must clear it itself.
+The whole block is zeroed at solver init. Each restart from the root, for example with :code:`OPTIM_RESET`, sets the
+trailed prefix to zero again, but not the hint suffix - a propagator that needs a cleared hint must clear it itself.
 
 A propagator that does not define this function gets a zero-width block.
+
+
+Guards
+######
+
+A propagator that many changes wake for nothing can give *guards*. The guard of a variable says: while the minimum of
+the variable is less than :code:`below` and its maximum is more than :code:`above`, a change of the variable needs no
+call. The solver reads the guard before it puts the propagator in the queue, so the call does not happen at all.
+
+Register the propagator with :code:`guarded=True`: the solver then adds two cells for each variable at the end of the
+:code:`prop_state` block, and :code:`get_state` does not count them. Write the guards with the functions of
+:mod:`nucs.propagators.guards`, in a call that changes nothing:
+
+- :code:`guard_inner_value`: a call is useful only when a value of the inside of the domain becomes a bound;
+- :code:`guard_unbound`: a call is useful only when the variable becomes bound;
+- :code:`write_guard`: the general form.
+
+A guard is not restored on backtrack, so it must be true in each node that the search can go to. The documentation of
+the module gives the rule and two forms that respect it. A wrong guard removes a filtering, with no error: the solver
+can then return an assignment that is not a solution.
+:code:`neq` and :code:`linear_neq_c` use guards.
 
 
 ******************
@@ -121,8 +142,8 @@ The following code registers the :code:`AND` propagator.
 
    ALG_AND = register_propagator(get_triggers_and, get_complexity_and, compute_domains_and)
 
-:code:`register_propagator` takes three further arguments: the :code:`is_vacuous` function described above,
-:code:`idempotent`, and the :code:`get_state` function described above.
+:code:`register_propagator` takes more arguments, among them the :code:`is_vacuous` function described above,
+:code:`idempotent`, the :code:`get_state` function described above, and :code:`guarded` for a propagator with guards.
 They default to :code:`is_never_vacuous`, which always posts, to :code:`True`, and to
 :code:`get_state_default`, which asks for no state.
 

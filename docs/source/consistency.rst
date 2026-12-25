@@ -74,13 +74,15 @@ writes, and store it back once.
    utrail_sz = utrail_top[0]
    events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, utrail_sz, variable, new_min, new_max)
    if events:
-       update_propagators(triggered_propagators, entailed, triggers, triggers_offsets,
+       update_propagators(state, triggered_propagators, entailed, triggers, triggers_offsets,
                           propagator_infos, variable, events, -1)
    utrail_top[0] = utrail_sz
 
 where :code:`mark` is :code:`choicepoints[choicepoint_top[0], CHOICEPOINT_UTRAIL_MARK]`, the undo trail position
 the current choice point branched at, and the last argument of :code:`update_propagators` is a propagator not to wake,
 which the propagation loop uses for an idempotent propagator's own writes: pass -1.
+Its first argument is :code:`state`, because it reads the new bounds of the variable and the guards of the propagators
+(:mod:`nucs.propagators.guards`): call it after the write, never before.
 :mod:`nucs.examples.golomb.golomb_problem` is the in-tree example.
 
 Propagators need no such care and are unchanged: a :code:`compute_domains_*` function receives a gathered

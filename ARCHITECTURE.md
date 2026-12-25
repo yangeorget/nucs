@@ -233,7 +233,7 @@ starts in it. `propagator_variables` and `propagator_parameters` are stored this
 | `offsets` | `(P+1, 4)` uint32 | propagator | `[OFFSETS_VARIABLE, OFFSETS_PARAM, OFFSETS_STATE, OFFSETS_STATE_HINT]`: where the slice of each propagator starts in the two arrays below; it ends where the slice of the next propagator begins. `OFFSETS_STATE` and `OFFSETS_STATE_HINT` address its state block (see *Propagator state*) |
 | `propagator_variables` | `(Σ arity,)` uint32 | flat (CSR) | the variables of every propagator, one after the other |
 | `propagator_parameters` | `(Σ params,)` int32 | flat (CSR) | the parameters of every propagator, one after the other |
-| `triggers` | `(Σ triggers,)` int32 | flat (CSR) | the propagators to wake, grouped by `(variable, event)` |
+| `triggers` | `(2 · Σ triggers,)` int32 | flat (CSR) | the propagators to wake, grouped by `(variable, event)`; then, in the second half, the index in `state` of the guard of each of them, 0 for none (see *Guards*) |
 | `triggers_offsets` | `(domain_nb · 8 + 1,)` int32 | `variable · 8 + event` | where each group starts in `triggers` |
 | `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see *Failure weights*) |
 | `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see *Failure weights*) |
@@ -430,7 +430,8 @@ wrote nothing" means "`prop_domains == state`", which means "`update_domains` fi
 - **Opting in costs no change of the ABI.** It is a property of the algorithm, and `IDEMPOTENCIES` became
   `ALGORITHM_FLAGS`, which carries `PROP_FLAG_IDEMPOTENT | PROP_FLAG_REPORTS_CHANGES`, instead of a second array. A
   second array would have been a second parameter through `SIGN_CONSISTENCY_ALG`, and thus a breaking change for
-  every custom consistency algorithm, for one bit. Six bits are left.
+  every custom consistency algorithm, for one bit. `PROP_FLAG_GUARDED` (see *Guards*) is the third flag; five bits are
+  left.
 
 Twenty-four propagators report today: `linear_eq_c`/`leq_c`/`geq_c`/`neq_c`, `sum_eq`/`eq_c`/`leq_c`/`geq_c`,
 `count_eq`/`eq_c`/`leq_c`/`geq_c`, `alldifferent`, `gcc`, `lexleq`, `inverse`, `nvalue`, `regular`, `relation`,
@@ -585,6 +586,40 @@ so one bound change writes 202 entries.
 Meanwhile **the mechanisms that have paid here need no delta at all**: reporting after the fact (the change cell of
 `prop_state`), resuming past a prefix that is monotone by construction (`lexleq`), and dropping candidates that can
 never come back (the live tuples of `relation`).
+
+#### Guards
+
+*(2026-12-25, #359)* A change report makes a call cheaper; a guard removes the call. `neq` and `linear_neq_c` can filter
+in two cases only: a variable becomes bound, or the forbidden value of the last unbound variable becomes a bound. An
+event mask can say the first case (`EVENT_MASK_GROUND`), but not the second one, because it depends on a value. The two
+propagators watched only the first case until then, and lost filtering: with `x = 5` and `x != y`, a new minimum
+`y >= 5` woke nothing.
+
+So each entry of the trigger map now has a second int32, the index in `state` of the *guard* of the propagator for this
+variable (0 for none). A guard is two cells, `below` and `above`: while `x_min < below` and `x_max > above`,
+`update_propagators` does not put the propagator in the queue. The module `nucs/propagators/guards.py` gives the
+functions that write them, and the rule that makes them correct. `register_propagator(guarded=True)` reserves the cells
+at the end of the state block.
+
+- **The guards are not trailed**, for the same reason as the watches of a clause. Each guard of a disequality has two
+  values on the two sides of a gap or on the same value, both strictly inside the domain, so it implies that its
+  variable is not bound. A guard that comes from another node is thus correct while two variables or more are unbound.
+  When only one is unbound, another one became bound, which broke its guard, and the call wrote the guard of the last
+  one again.
+- **A block of zeros accepts no change.** `below` is stored with its sign bit inverted (`GUARD_BIAS`), so that a new
+  block reads as the smallest int32. A plain 0 would say "no call while `x_min < 0 < x_max`".
+- **A propagator with a variable more than once has no guard in the map**: one change is then a change of two of its
+  domains.
+- **The guards are in the second half of `triggers`**, not in a new array, which would be a new parameter of
+  `SIGN_CONSISTENCY_ALG`. The slices `triggers[start:end]` that the heuristics read stay the same.
+
+The first version only widened the triggers to `EVENT_MASK_MIN_MAX`. It gives the same search, but `gcc_roster` then
+makes 28.9M calls of `linear_neq_c` instead of 13.3M, and `gcc-benchmark` (MiniZinc Challenge 2026) does 24% fewer nodes
+per second. With the guards, there are 13.0M calls, for 29% fewer choices. A/B against the previous commit (6 runs, with
+`queens_12` at 1.000): 0.849 on `gcc_roster`, 0.862 on `count_shifts`, 0.887 on `count_eq_shifts`, and 1.036 on
+`nvalue_assign`, which makes 12% fewer choices but 31% more calls of `linear_neq_c`. Three models with no disequality
+stay between 0.997 and 1.005 with the same trees, so the test in `update_propagators` costs nothing that this protocol
+can see. `LcgSolver` gains nothing (0.991 to 1.013): its learned clauses already gave it the missing filtering.
 
 ### The propagation loop is compiled without the reference-counting runtime
 
