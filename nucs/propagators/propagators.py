@@ -703,16 +703,32 @@ ALG_EQ = register_propagator(get_triggers_min_max, get_complexity_constant, comp
 # A half reification makes a part of the inferences of its full reification, so the explain function of the full
 # reification also explains it.
 ALG_EQ_C_IMP = register_propagator(
-    get_triggers_condition_min, get_complexity_constant, compute_domains_eq_c_imp, explain_fct=explain_eq_c_reif
+    get_triggers_condition_min,
+    get_complexity_constant,
+    compute_domains_eq_c_imp,
+    explain_fct=explain_eq_c_reif,
+    guarded=True,
 )
 ALG_EQ_C_REIF = register_propagator(
-    get_triggers_min_max, get_complexity_constant, compute_domains_eq_c_reif, explain_fct=explain_eq_c_reif
+    get_triggers_min_max,
+    get_complexity_constant,
+    compute_domains_eq_c_reif,
+    explain_fct=explain_eq_c_reif,
+    guarded=True,
 )
 ALG_EQ_IMP = register_propagator(
-    get_triggers_condition_min, get_complexity_constant, compute_domains_eq_imp, explain_fct=explain_eq_reif
+    get_triggers_condition_min,
+    get_complexity_constant,
+    compute_domains_eq_imp,
+    explain_fct=explain_eq_reif,
+    guarded=True,
 )
 ALG_EQ_REIF = register_propagator(
-    get_triggers_min_max, get_complexity_constant, compute_domains_eq_reif, explain_fct=explain_eq_reif
+    get_triggers_min_max,
+    get_complexity_constant,
+    compute_domains_eq_reif,
+    explain_fct=explain_eq_reif,
+    guarded=True,
 )
 ALG_GCC = register_propagator(
     get_triggers_min_max,
@@ -738,10 +754,18 @@ ALG_LEQ_C = register_propagator(
     get_triggers_leq_c, get_complexity_constant, compute_domains_leq_c, explain_fct=explain_leq_c
 )
 ALG_LEQ_C_IMP = register_propagator(
-    get_triggers_leq_c_imp, get_complexity_constant, compute_domains_leq_c_imp, explain_fct=explain_leq_c_reif
+    get_triggers_leq_c_imp,
+    get_complexity_constant,
+    compute_domains_leq_c_imp,
+    explain_fct=explain_leq_c_reif,
+    guarded=True,
 )
 ALG_LEQ_C_REIF = register_propagator(
-    get_triggers_min_max, get_complexity_constant, compute_domains_leq_c_reif, explain_fct=explain_leq_c_reif
+    get_triggers_min_max,
+    get_complexity_constant,
+    compute_domains_leq_c_reif,
+    explain_fct=explain_leq_c_reif,
+    guarded=True,
 )
 ALG_LEXLEQ = register_propagator(
     get_triggers_min_max,
@@ -771,16 +795,32 @@ ALG_MUL_EQ = register_propagator(
 )
 ALG_NEQ = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_neq, guarded=True)
 ALG_NEQ_IMP = register_propagator(
-    get_triggers_condition_min, get_complexity_constant, compute_domains_neq_imp, explain_fct=explain_neq_reif
+    get_triggers_condition_min,
+    get_complexity_constant,
+    compute_domains_neq_imp,
+    explain_fct=explain_neq_reif,
+    guarded=True,
 )
 ALG_NEQ_C_IMP = register_propagator(
-    get_triggers_condition_min, get_complexity_constant, compute_domains_neq_c_imp, explain_fct=explain_neq_c_reif
+    get_triggers_condition_min,
+    get_complexity_constant,
+    compute_domains_neq_c_imp,
+    explain_fct=explain_neq_c_reif,
+    guarded=True,
 )
 ALG_NEQ_C_REIF = register_propagator(
-    get_triggers_min_max, get_complexity_constant, compute_domains_neq_c_reif, explain_fct=explain_neq_c_reif
+    get_triggers_min_max,
+    get_complexity_constant,
+    compute_domains_neq_c_reif,
+    explain_fct=explain_neq_c_reif,
+    guarded=True,
 )
 ALG_NEQ_REIF = register_propagator(
-    get_triggers_min_max, get_complexity_constant, compute_domains_neq_reif, explain_fct=explain_neq_reif
+    get_triggers_min_max,
+    get_complexity_constant,
+    compute_domains_neq_reif,
+    explain_fct=explain_neq_reif,
+    guarded=True,
 )
 ALG_NVALUE = register_propagator(
     get_triggers_min_max,

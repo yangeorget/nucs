@@ -18,6 +18,10 @@ A filter function narrows the domains for a comparison that must hold. A decide 
 tells if the comparison holds. A propagator with a boolean b filters the comparison, or its negation, when b is fixed,
 and fixes b when the bounds decide the comparison.
 
+A guard function writes the guards of x and y (see nucs.propagators.guards), when the call decided nothing. Its last
+parameter is the status of the call, which it returns. x and y are the last variables of each propagator, so the guard
+functions count them from the end: 0 is x and 1 is y when there is a y. b has no guard: each change of b needs a call.
+
 No bound that these functions write can overflow int32: each of them first tests that a value is left.
 """
 
@@ -25,6 +29,14 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN
+from nucs.propagators.guards import (
+    clear_guard,
+    guard_inner_value,
+    guard_value,
+    guard_value_and_neighbor,
+    write_guard,
+)
 
 
 @njit(cache=True, inline="always")
@@ -257,4 +269,247 @@ def fix_implying(b: NDArray, status: int) -> int:
     if status == PROP_INCONSISTENCY:
         b[:] = 0
         return PROP_ENTAILMENT
+    return status
+
+
+@njit(cache=True, inline="always")
+def common_value(x: NDArray, y: NDArray) -> int:
+    """
+    Returns the value in the middle of the intersection of two domains. The next guards then come after a change that
+    removes half of the intersection or more.
+
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y, not disjoint from x
+    :type y: NDArray
+
+    :return: a value of the two domains
+    :rtype: int
+    """
+    return (int(max(x[DOMAIN_MIN], y[DOMAIN_MIN])) + int(min(x[DOMAIN_MAX], y[DOMAIN_MAX]))) >> 1
+
+
+@njit(cache=True, inline="always")
+def guard_possible_eq_c(prop_state: NDArray, c: int, status: int) -> int:
+    """
+    Writes the guard for :math:`x = c` that is possible: x keeps c.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param c: the constant
+    :type c: int
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        guard_value(prop_state, 1, 0, c)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_undecided_eq_c(prop_state: NDArray, x: NDArray, c: int, status: int) -> int:
+    """
+    Writes the guard for :math:`x = c` that the bounds do not decide: x keeps c and one more value.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param c: the constant
+    :type c: int
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        guard_value_and_neighbor(prop_state, 1, 0, x, c)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_neq_c(prop_state: NDArray, c: int, status: int) -> int:
+    """
+    Writes the guard for :math:`x \\neq c` that must hold and filters nothing: c is inside the domain of x.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param c: the constant
+    :type c: int
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        guard_inner_value(prop_state, 1, 0, c)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_possible_eq(prop_state: NDArray, x: NDArray, y: NDArray, status: int) -> int:
+    """
+    Writes the guards for :math:`x = y` that is possible: x and y keep a common value.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y
+    :type y: NDArray
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        value = common_value(x, y)
+        guard_value(prop_state, 2, 0, value)
+        guard_value(prop_state, 2, 1, value)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_undecided_eq(prop_state: NDArray, x: NDArray, y: NDArray, status: int) -> int:
+    """
+    Writes the guards for :math:`x = y` that the bounds do not decide: x and y keep a common value, and one of them
+    keeps one more value.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y
+    :type y: NDArray
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        value = common_value(x, y)
+        if x[DOMAIN_MIN] < x[DOMAIN_MAX]:
+            guard_value_and_neighbor(prop_state, 2, 0, x, value)
+            guard_value(prop_state, 2, 1, value)
+        else:
+            guard_value(prop_state, 2, 0, value)
+            guard_value_and_neighbor(prop_state, 2, 1, y, value)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_neq(prop_state: NDArray, x: NDArray, y: NDArray, status: int) -> int:
+    """
+    Writes the guards for :math:`x \\neq y` that must hold and filters nothing.
+
+    The two variables keep a common value, so the guards are also correct after a backtrack to a node where b is free and
+    the bounds must not decide the comparison. When x is bound, its value is inside the domain of y. Its guard is
+    necessary, although x does not change below this node: an old guard for another value would not agree with that of y.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y
+    :type y: NDArray
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
+            guard_value(prop_state, 2, 0, int(x[DOMAIN_MIN]))
+            guard_inner_value(prop_state, 2, 1, int(x[DOMAIN_MIN]))
+        elif y[DOMAIN_MIN] == y[DOMAIN_MAX]:
+            guard_inner_value(prop_state, 2, 0, int(y[DOMAIN_MIN]))
+            guard_value(prop_state, 2, 1, int(y[DOMAIN_MIN]))
+        else:
+            value = common_value(x, y)
+            guard_value_and_neighbor(prop_state, 2, 0, x, value)
+            guard_value_and_neighbor(prop_state, 2, 1, y, value)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_possible_leq_c(prop_state: NDArray, x: NDArray, y: NDArray, c: int, status: int) -> int:
+    """
+    Writes the guards for :math:`x \\leq y + c` that is possible: x_min <= t <= y_max + c, for a value t between the two.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y
+    :type y: NDArray
+    :param c: the constant
+    :type c: int
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        t = (int(x[DOMAIN_MIN]) + int(y[DOMAIN_MAX]) + c) >> 1
+        write_guard(prop_state, 2, 0, t + 1, INT32_MIN)
+        write_guard(prop_state, 2, 1, INT32_MAX, t - c - 1)
+    return status
+
+
+@njit(cache=True, inline="always")
+def guard_undecided_leq_c(prop_state: NDArray, x: NDArray, y: NDArray, c: int, status: int) -> int:
+    """
+    Writes the guards for :math:`x \\leq y + c` that the bounds do not decide: x_min <= t <= y_max + c, and
+    y_min + c < u <= x_max, for a value t and a value u.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param x: the domain of x
+    :type x: NDArray
+    :param y: the domain of y
+    :type y: NDArray
+    :param c: the constant
+    :type c: int
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        t = (int(x[DOMAIN_MIN]) + int(y[DOMAIN_MAX]) + c) >> 1
+        u = (int(x[DOMAIN_MAX]) + int(y[DOMAIN_MIN]) + c + 1) >> 1
+        write_guard(prop_state, 2, 0, t + 1, u - 1)
+        write_guard(prop_state, 2, 1, u - c, t - c - 1)
+    return status
+
+
+@njit(cache=True, inline="always")
+def clear_guards(prop_state: NDArray, status: int) -> int:
+    """
+    Clears the guards of x and y, for :math:`x = y` or :math:`x \\leq y + c` that must hold.
+
+    Each new bound of one variable can then filter the other one. It is not sufficient to write no guard: the guards that
+    a call wrote before b was fixed would stay.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param status: the status of the call
+    :type status: int
+
+    :return: the status of the call
+    :rtype: int
+    """
+    if status == PROP_CONSISTENCY:
+        clear_guard(prop_state, 2, 0)
+        clear_guard(prop_state, 2, 1)
     return status

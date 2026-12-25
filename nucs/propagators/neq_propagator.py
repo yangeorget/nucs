@@ -13,9 +13,7 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY
-from nucs.propagators.comparisons import filter_neq
-from nucs.propagators.guards import guard_inner_value, guard_unbound
+from nucs.propagators.comparisons import filter_neq, guard_neq
 
 
 @njit(cache=True)
@@ -35,13 +33,4 @@ def compute_domains_neq(domains: NDArray, parameters: NDArray, prop_state: NDArr
     """
     x = domains[0]
     y = domains[1]
-    status = filter_neq(x, y)
-    if status == PROP_CONSISTENCY:
-        if x[DOMAIN_MIN] == x[DOMAIN_MAX]:
-            guard_inner_value(prop_state, 2, 1, x[DOMAIN_MIN])
-        elif y[DOMAIN_MIN] == y[DOMAIN_MAX]:
-            guard_inner_value(prop_state, 2, 0, y[DOMAIN_MIN])
-        else:
-            guard_unbound(prop_state, 2, 0, x)
-            guard_unbound(prop_state, 2, 1, y)
-    return status
+    return guard_neq(prop_state, x, y, filter_neq(x, y))

@@ -14,7 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
-from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_reified
+from nucs.propagators.comparisons import clear_guards, decide_leq_c, filter_leq_c, fix_reified, guard_undecided_leq_c
 from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
@@ -27,7 +27,7 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
     :type domains: NDArray
     :param parameters: the parameters of the propagator, a_0 is the constant added to y
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block: the guards of x and y
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -38,10 +38,11 @@ def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state
     y = domains[2]
     c = int(parameters[0])
     if b[DOMAIN_MIN] == 1:
-        return filter_leq_c(x, y, c)
+        return clear_guards(prop_state, filter_leq_c(x, y, c))
     if b[DOMAIN_MAX] == 0:
-        return filter_leq_c(y, x, -1 - c)  # x > y + c; not -c - 1: Numba keeps -c in int32, and it can overflow
-    return fix_reified(b, decide_leq_c(x, y, c))
+        # x > y + c; not -c - 1: Numba keeps -c in int32, and it can overflow
+        return clear_guards(prop_state, filter_leq_c(y, x, -1 - c))
+    return guard_undecided_leq_c(prop_state, x, y, c, fix_reified(b, decide_leq_c(x, y, c)))
 
 
 @njit(cache=True)

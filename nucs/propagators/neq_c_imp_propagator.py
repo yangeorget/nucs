@@ -14,7 +14,14 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_ENTAILMENT
-from nucs.propagators.comparisons import decide_eq_c, filter_neq_c, fix_implying, negate
+from nucs.propagators.comparisons import (
+    decide_eq_c,
+    filter_neq_c,
+    fix_implying,
+    guard_neq_c,
+    guard_undecided_eq_c,
+    negate,
+)
 
 
 @njit(cache=True)
@@ -28,7 +35,7 @@ def compute_domains_neq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     :type domains: NDArray
     :param parameters: c is the first parameter
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block: the guard of x
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -40,5 +47,5 @@ def compute_domains_neq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     if b[DOMAIN_MAX] == 0:  # the implication is true
         return PROP_ENTAILMENT
     if b[DOMAIN_MIN] == 1:
-        return filter_neq_c(x, c)
-    return fix_implying(b, negate(decide_eq_c(x, c)))
+        return guard_neq_c(prop_state, c, filter_neq_c(x, c))
+    return guard_undecided_eq_c(prop_state, x, c, fix_implying(b, negate(decide_eq_c(x, c))))

@@ -20,11 +20,15 @@ in the queue. Chuffed, Huub and Gecode (advisors) also filter an event before th
 The cells are the last ones of the state block, two for each variable. The engine reserves them for a propagator that is
 registered with guarded=True. They are untrailed, like a watched literal, so a guard can come from a node that the
 search left. A propagator that writes guards must respect this rule: in each node, after its last call, no change that
-the guards accept can make a call useful. Two forms are easy to prove:
+the guards accept can make a call useful. A guard says that the domain of x still has some values, which stays true when
+a backtrack makes the domain larger. So two forms are easy to prove:
 
-- a fact on the constraint alone, which is true in each node;
-- a guard that implies that x is not bound, when only a bound variable can make the propagator filter. When the other
+- the values that the guards of one call keep, one guard for each variable, prove alone that a call changes nothing;
+- a guard implies that x is not bound, when only a bound variable can make the propagator filter. When the other
   variables become bound, their events make a call, and this call writes the guard of x again.
+
+A condition on a bound that a domain does not pass (x_max <= 3) is not of this kind: it can be false after a backtrack.
+When a call changes nothing for such a reason only, clear the guards.
 
 Write the guards only in a call that changes nothing (PROP_CONSISTENCY). PropagatorTest.assert_guards_are_sound checks
 the rule by brute force.
@@ -34,6 +38,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.propagators.explanations import INT32_MAX, INT32_MIN
 
 # The first cell of a guard is stored with its sign bit inverted: a zero cell then reads as the smallest int32, no x_min
 # is below it, and a new state block accepts no change.
@@ -44,6 +49,8 @@ GUARD_BIAS = -(1 << 31)
 def write_guard(prop_state: NDArray, var_nb: int, var_idx: int, below: int, above: int) -> None:
     """
     Writes the guard of a variable: no call while x_min < below and x_max > above.
+
+    A value that is not an int32 becomes the nearest one. The guard then accepts the same changes, or fewer.
 
     :param prop_state: the state block of the propagator
     :type prop_state: NDArray
@@ -57,8 +64,62 @@ def write_guard(prop_state: NDArray, var_nb: int, var_idx: int, below: int, abov
     :type above: int
     """
     cell = len(prop_state) - 2 * (var_nb - var_idx)
-    prop_state[cell] = below ^ GUARD_BIAS
-    prop_state[cell + 1] = above
+    prop_state[cell] = min(max(below, INT32_MIN), INT32_MAX) ^ GUARD_BIAS
+    prop_state[cell + 1] = min(max(above, INT32_MIN), INT32_MAX)
+
+
+@njit(cache=True, inline="always")
+def clear_guard(prop_state: NDArray, var_nb: int, var_idx: int) -> None:
+    """
+    Clears the guard of a variable: each change makes a call.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    """
+    write_guard(prop_state, var_nb, var_idx, INT32_MIN, INT32_MAX)
+
+
+@njit(cache=True, inline="always")
+def guard_value(prop_state: NDArray, var_nb: int, var_idx: int, value: int) -> None:
+    """
+    Writes the guard of a variable that needs a call only when its domain loses a value.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    :param value: the value, which is in the domain now
+    :type value: int
+    """
+    write_guard(prop_state, var_nb, var_idx, value + 1, value - 1)
+
+
+@njit(cache=True, inline="always")
+def guard_value_and_neighbor(prop_state: NDArray, var_nb: int, var_idx: int, x: NDArray, value: int) -> None:
+    """
+    Writes the guard of a variable that needs a call only when its domain loses a value, or becomes this value alone.
+
+    A guard cannot say this exactly. It says that x keeps the value and the one after it, or the one before it.
+
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
+    :param var_nb: the number of variables of the propagator
+    :type var_nb: int
+    :param var_idx: the index of the variable in the variables of the propagator
+    :type var_idx: int
+    :param x: the domain of the variable, which is not bound
+    :type x: NDArray
+    :param value: the value, which is in the domain now
+    :type value: int
+    """
+    low = value if x[DOMAIN_MAX] > value else value - 1
+    write_guard(prop_state, var_nb, var_idx, low + 1, low)
 
 
 @njit(cache=True, inline="always")
