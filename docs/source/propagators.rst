@@ -119,14 +119,19 @@ Register the propagator with :code:`guarded=True`: the solver then adds two cell
 :code:`prop_state` block, and :code:`get_state` does not count them. Write the guards with the functions of
 :mod:`nucs.propagators.guards`, in a call that changes nothing:
 
+- :code:`guard_value`: a call is useful only when the domain loses a value;
+- :code:`guard_value_and_neighbor`: a call is useful only when the domain loses a value, or has only this value;
 - :code:`guard_inner_value`: a call is useful only when a value of the inside of the domain becomes a bound;
 - :code:`guard_unbound`: a call is useful only when the variable becomes bound;
-- :code:`write_guard`: the general form.
+- :code:`write_guard`: the general form;
+- :code:`clear_guard`: each change needs a call. Use it when the propagator goes to a state where the old guards are
+  wrong, for example when the boolean of a reification becomes fixed.
 
 A guard is not restored on backtrack, so it must be true in each node that the search can go to. The documentation of
 the module gives the rule and two forms that respect it. A wrong guard removes a filtering, with no error: the solver
 can then return an assignment that is not a solution.
-:code:`neq` and :code:`linear_neq_c` use guards.
+:code:`neq`, :code:`linear_neq_c`, and the reified and half-reified forms of the comparisons (:code:`eq`, :code:`eq_c`,
+:code:`neq`, :code:`neq_c` and :code:`leq_c`) use guards.
 
 
 ******************

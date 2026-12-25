@@ -26,8 +26,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   2.86 s.
 - **Guards: a propagator can tell the solver which changes of its variables need no call.** Register it with
   `register_propagator(..., guarded=True)`, and write the guards with the functions of `nucs.propagators.guards`. While
-  the guard of a variable holds, the solver does not put the propagator in the queue. `neq` and `linear_neq_c` use them
-  (see "Changed").
+  the guard of a variable holds, the solver does not put the propagator in the queue. `neq`, `linear_neq_c` and the
+  reified and half-reified comparisons use them (see "Changed").
 - **The FlatZinc library keeps `lex_less` and `lex_lesseq` on booleans native.** `fzn-nucs` used the decomposition of
   the standard library for arrays of booleans, a chain of reified constraints with one new variable for each element.
   The library now sends the two arrays to the native `fzn_lex_less_int` and `fzn_lex_lesseq_int`, so they reach the
@@ -95,6 +95,16 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   and with a time limit, the best solution can be better or worse. On the 6 instances of `jp-encoding` (MiniZinc
   Challenge) that get a solution in the time limit with `-f`, it is worse: the first solution comes much earlier, but it
   is much farther from the optimum. With the search of the model, `jp-encoding` is equal or better.
+- **Models with many reified comparisons are faster: up to 1.8 times more choices per second with `BacktrackSolver`.**
+  `b <=> x = c`, `b -> x <= y + c` and the other reified and half-reified forms of `eq`, `neq`, `eq_c`, `neq_c` and
+  `leq_c` were called at each change of a bound, and most calls found the comparison still open. The solver no longer
+  makes most of these calls. On MiniZinc Challenge instances, `BacktrackSolver` makes 1.37 to 1.83 times more choices per
+  second on `jp-encoding`, 1.35 on `rect-euler`, 1.34 on `sdn-chain`, 1.13 on `kitchen`, and 1.00 to 1.09 on 9 others.
+  With `-f`, `LcgSolver` makes 1.13 times more on `rect-euler`, 1.08 on `sdn-chain` and `nside`, and 1.00 to 1.06 on 5
+  others. The filtering is the same. With `-f`, the search can be different, because the order of the propagation queue
+  changes, and with it the explanations. A search with dom/wdeg can be different too, because a half reification can find
+  later that it always holds. A program that calls the `compute_domains` function of one of these
+  propagators directly must give a state block of two cells for each variable (`get_state_sz`).
 - **Breaking: `update_propagators` has a new first parameter, `state`.** It reads there the new bounds of the variable
   and the guards of the propagators (see "Added"). A custom consistency algorithm that calls it must give `state`, after
   the write of the domain. The array `triggers` of a problem now has twice the size: its second half has the index of

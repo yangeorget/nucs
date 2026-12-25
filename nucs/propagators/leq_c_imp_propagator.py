@@ -14,7 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MIN, PROP_ENTAILMENT
-from nucs.propagators.comparisons import decide_leq_c, filter_leq_c, fix_implying
+from nucs.propagators.comparisons import clear_guards, decide_leq_c, filter_leq_c, fix_implying, guard_possible_leq_c
 
 
 @njit(cache=True)
@@ -50,7 +50,7 @@ def compute_domains_leq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     :type domains: NDArray
     :param parameters: the constant a_0 added to y, parameters[0]
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block: the guards of x and y
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -63,5 +63,5 @@ def compute_domains_leq_c_imp(domains: NDArray, parameters: NDArray, prop_state:
     if b[DOMAIN_MAX] == 0:  # the implication is true
         return PROP_ENTAILMENT
     if b[DOMAIN_MIN] == 1:
-        return filter_leq_c(x, y, c)
-    return fix_implying(b, decide_leq_c(x, y, c))
+        return clear_guards(prop_state, filter_leq_c(x, y, c))
+    return guard_possible_leq_c(prop_state, x, y, c, fix_implying(b, decide_leq_c(x, y, c)))

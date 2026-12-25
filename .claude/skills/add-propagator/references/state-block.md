@@ -51,16 +51,21 @@ constant in the module.
 
 A guard removes a call; a change report only makes a call cheaper. Use guards when most calls come from a change of a
 bound that cannot matter: `neq` can filter only when a variable is bound, or when its forbidden value becomes a bound.
+They do not help when each new bound needs a new support (`relation`, `alldifferent`): then each change needs a call.
 The module `nucs/propagators/guards.py` has the functions, the rule and two forms that are easy to prove.
 
 - Register with `guarded=True`. The engine adds two cells for each variable at the end of the block: do not count them
   in `get_state_<name>`, and never write them directly.
 - The triggers must have each event that can make a call useful. The guards then remove the calls that are not useful.
 - Write the guards only in a call that changes nothing. After another call, an old guard stays, so it must be correct
-  too.
+  too. When it is not, for example because the boolean of a reification is now fixed, clear it (`clear_guard`).
+- Write the guards of all the variables in the same call, each time: a new guard of `y` with an old guard of `x` is not a
+  proof. `comparisons.py` has the guard functions of the comparisons: each one gets the status of the call, returns it,
+  and writes nothing when the call decided something.
 - **A wrong guard gives a wrong answer, and nothing tells you.** Check the guards with
   `assert_guards_are_sound(compute_domains_<name>, root, parameters)`, which looks at all the pairs of nested boxes of
-  a small root, also after a backtrack.
+  a small root, also after a backtrack. A small root can miss a case that needs larger domains: break each rule, and
+  add a direct test when no test fails (`test_guards.py::test_guards_after_a_backtrack`).
 - The engine does not use the guards of a propagator that has a variable more than once.
 - A test that calls `compute_domains_<name>` directly must give a block with the cells of the guards (`get_state_sz`):
   with the JIT, a write outside of the block gives no error.

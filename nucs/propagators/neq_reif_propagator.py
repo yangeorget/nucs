@@ -14,7 +14,16 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
-from nucs.propagators.comparisons import decide_eq, filter_eq, filter_neq, fix_reified, negate
+from nucs.propagators.comparisons import (
+    clear_guards,
+    decide_eq,
+    filter_eq,
+    filter_neq,
+    fix_reified,
+    guard_neq,
+    guard_undecided_eq,
+    negate,
+)
 from nucs.propagators.eq_reif_propagator import explain_reified_eq
 
 
@@ -27,7 +36,7 @@ def compute_domains_neq_reif(domains: NDArray, parameters: NDArray, prop_state: 
     :type domains: NDArray
     :param parameters: unused
     :type parameters: NDArray
-    :param prop_state: this propagator's state block (unused)
+    :param prop_state: this propagator's state block: the guards of x and y
     :type prop_state: NDArray
 
     :return: the status of the propagation (consistency, inconsistency or entailment) as an int
@@ -37,10 +46,10 @@ def compute_domains_neq_reif(domains: NDArray, parameters: NDArray, prop_state: 
     x = domains[1]
     y = domains[2]
     if b[DOMAIN_MIN] == 1:
-        return filter_neq(x, y)
+        return guard_neq(prop_state, x, y, filter_neq(x, y))
     if b[DOMAIN_MAX] == 0:
-        return filter_eq(x, y)
-    return fix_reified(b, negate(decide_eq(x, y)))
+        return clear_guards(prop_state, filter_eq(x, y))
+    return guard_undecided_eq(prop_state, x, y, fix_reified(b, negate(decide_eq(x, y))))
 
 
 @njit(cache=True)

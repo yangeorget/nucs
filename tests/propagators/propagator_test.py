@@ -99,7 +99,8 @@ class PropagatorTest:
         For each box of the root and each box below it, it calls the propagator on the first box, then on the second one
         with the same state block, as the engine does in a node and in one of its children. The guards must be correct in
         the child, and in the parent after a backtrack, because they are not trailed. In the two nodes, it takes each box
-        that the guards accept, and calls the propagator with a new state block: the call must narrow nothing.
+        that the guards accept, and calls the propagator with a new state block: the call must narrow nothing. A call
+        that narrows the box and stays active counts too: the engine does not call an idempotent propagator again.
 
         :param compute_domains_fct: the compute_domains function under test
         :type compute_domains_fct: Callable
@@ -113,11 +114,11 @@ class PropagatorTest:
         state_sz = sum(_get_state_sz(compute_domains_fct, np.array(root), parameters))
         useful: dict[tuple[tuple[int, int], ...], bool] = {}
 
-        def call(box: tuple[tuple[int, int], ...], state: np.ndarray) -> bool:
-            """Calls the propagator, and returns whether it changed nothing and is still active."""
+        def call(box: tuple[tuple[int, int], ...], state: np.ndarray) -> tuple[tuple[int, int], ...] | None:
+            """Calls the propagator, and returns the box that it leaves, or None when the engine makes no other call."""
             domains = np.array(box, dtype=np.int32)
             status = compute_domains_fct(domains, parameters_arr, state)
-            return status == PROP_CONSISTENCY and np.array_equal(domains, np.array(box))
+            return tuple((int(lo), int(hi)) for lo, hi in domains) if status == PROP_CONSISTENCY else None
 
         def is_useful(box: tuple[tuple[int, int], ...]) -> bool:
             if box not in useful:
@@ -138,15 +139,17 @@ class PropagatorTest:
             for box in itertools.product(*choices):
                 assert not is_useful(box), f"{label}: the guards accept {box}, but a call is useful"
 
-        for parent in itertools.product(*(_sub_intervals(lo, hi) for lo, hi in root)):
+        for start in itertools.product(*(_sub_intervals(lo, hi) for lo, hi in root)):
             parent_state = np.zeros(state_sz, dtype=np.int32)
-            if not call(parent, parent_state):
-                continue  # entailed or narrowed: the guards are not used, or another call comes
-            check(parent, parent_state, f"after a call on {parent}")
+            parent = call(start, parent_state)
+            if parent is None:
+                continue
+            check(parent, parent_state, f"after a call on {start}")
             for child in itertools.product(*(_sub_intervals(lo, hi) for lo, hi in parent)):
                 state = parent_state.copy()
-                if call(child, state):
-                    check(child, state, f"after calls on {parent} and {child}")
+                node = call(child, state)
+                if node is not None:
+                    check(node, state, f"after calls on {parent} and {child}")
                 check(parent, state, f"after calls on {parent} and {child}, and a backtrack")
 
     def assert_live_set_is_sound(

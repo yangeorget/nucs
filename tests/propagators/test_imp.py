@@ -106,7 +106,7 @@ class TestImp(PropagatorTest):
                         if pred(r, ops, params):
                             feasible.append((r, *ops))
                 domains = np.array([list(b_dom), *[list(d) for d in op_dom]], dtype=np.int32)
-                status = compute_fn(domains, p, np.empty(0, dtype=np.int32))
+                status = compute_fn(domains, p, np.zeros(2 * len(domains), dtype=np.int32))
                 if not feasible:
                     assert status == PROP_INCONSISTENCY, f"expected inconsistency b={b_dom} ops={op_dom} p={params}"
                     continue
@@ -118,7 +118,7 @@ class TestImp(PropagatorTest):
                     )
                 # idempotence: a second call on the projection changes nothing
                 again = domains.copy()
-                compute_fn(again, p, np.empty(0, dtype=np.int32))
+                compute_fn(again, p, np.zeros(2 * len(again), dtype=np.int32))
                 assert np.array_equal(again, domains), f"not idempotent for b={b_dom} ops={op_dom} p={params}"
 
     @pytest.mark.parametrize(
