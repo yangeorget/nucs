@@ -467,6 +467,7 @@ def update_domains_with_reasons(
                     var_idx,
                 )
                 update_propagators(
+                    state,
                     triggered_propagators,
                     entailed,
                     triggers,
@@ -585,6 +586,7 @@ def update_domains_of_copies_with_reasons(
                 var_idx,
             )
             update_propagators(
+                state,
                 triggered_propagators,
                 entailed,
                 triggers,

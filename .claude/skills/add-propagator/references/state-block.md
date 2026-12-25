@@ -1,4 +1,4 @@
-# State block: `get_state_<name>` and `reports_changes`
+# State block: `get_state_<name>`, `reports_changes` and `guarded`
 
 `compute_domains` gets `prop_state`, which is its part of one int32 array that the solver owns. This part is empty,
 unless the propagator declares a size:
@@ -47,6 +47,24 @@ constant in the module.
   lose the time of the scan. Thus, when you are not sure, keep the 1.
 - `assert_compute_domains` checks the report at each call of your test cases.
 
+## Guards: `guarded=True`
+
+A guard removes a call; a change report only makes a call cheaper. Use guards when most calls come from a change of a
+bound that cannot matter: `neq` can filter only when a variable is bound, or when its forbidden value becomes a bound.
+The module `nucs/propagators/guards.py` has the functions, the rule and two forms that are easy to prove.
+
+- Register with `guarded=True`. The engine adds two cells for each variable at the end of the block: do not count them
+  in `get_state_<name>`, and never write them directly.
+- The triggers must have each event that can make a call useful. The guards then remove the calls that are not useful.
+- Write the guards only in a call that changes nothing. After another call, an old guard stays, so it must be correct
+  too.
+- **A wrong guard gives a wrong answer, and nothing tells you.** Check the guards with
+  `assert_guards_are_sound(compute_domains_<name>, root, parameters)`, which looks at all the pairs of nested boxes of
+  a small root, also after a backtrack.
+- The engine does not use the guards of a propagator that has a variable more than once.
+- A test that calls `compute_domains_<name>` directly must give a block with the cells of the guards (`get_state_sz`):
+  with the JIT, a write outside of the block gives no error.
+
 ## Rules
 
 - **When the block is set to 0.** The solver allocates the array with zeros. At each reset to the root (solver
@@ -69,3 +87,4 @@ constant in the module.
   narrowings. With `backtrack=True`, it also restores the trailed prefix. At each step, it makes sure that the warm
   block and a new block give the same status, bounds and change report. See `tests/propagators/test_count_eq.py`.
 - **Change reporting** needs no other test: `assert_compute_domains` checks it.
+- **Guards**: `assert_guards_are_sound`, see above, and `tests/propagators/test_neq.py`.

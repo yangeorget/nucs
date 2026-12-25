@@ -10,7 +10,7 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pytest
 from numba import njit  # type: ignore
@@ -22,11 +22,18 @@ from nucs.constants import (
     EVENT_MASK_MIN_MAX,
     LIVE_SET_MIN_ARITY,
     PROP_CONSISTENCY,
+    PROP_FLAG_GUARDED,
     PROP_FLAG_REPORTS_CHANGES,
     STATE_REPORT,
 )
 from nucs.problems.problem import OFFSETS_STATE, Problem
-from nucs.propagators.propagators import ALG_COUNT_EQ_C, ALGORITHM_FLAGS, get_algorithm_nb, register_propagator
+from nucs.propagators.propagators import (
+    ALG_COUNT_EQ_C,
+    ALGORITHM_FLAGS,
+    get_algorithm_nb,
+    get_state_sz,
+    register_propagator,
+)
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
 
@@ -47,6 +54,45 @@ class TestRegisterPropagator:
         assert len(problem.algorithm_flags) == get_algorithm_nb()  # the problem's copy covers it too
         solutions = [tuple(solution) for solution in solver.find_all()]
         assert sorted(solutions) == [(x, y) for x in range(3) for y in range(3) if x <= y]
+
+
+class TestGuarded:
+    @pytest.mark.parametrize(
+        "reports_changes,get_state_fct,expected",
+        [
+            (False, None, (0, 6)),  # two cells for the guard of each of the 3 variables
+            (True, None, (0, 7)),  # the report cell stays the first one
+            (True, lambda n, parameters: (2, 1 + n), (2, 10)),  # the propagator does not count the cells of the guards
+        ],
+    )
+    def test_the_guards_are_reserved_at_the_end(
+        self,
+        reports_changes: bool,
+        get_state_fct: Callable[[int, Sequence[int]], tuple[int, int]] | None,
+        expected: tuple[int, int],
+    ) -> None:
+        alg = register_propagator(
+            get_triggers_leq,
+            get_complexity_leq,
+            compute_domains_leq,
+            get_state_fct=get_state_fct,
+            reports_changes=reports_changes,
+            guarded=True,
+        )
+        assert ALGORITHM_FLAGS[alg] & PROP_FLAG_GUARDED
+        assert get_state_sz(alg, 3, []) == expected
+
+    def test_the_guards_do_not_replace_the_report_cell(self) -> None:
+        alg = register_propagator(
+            get_triggers_leq,
+            get_complexity_leq,
+            compute_domains_leq,
+            get_state_fct=lambda n, parameters: (0, 0),
+            reports_changes=True,
+            guarded=True,
+        )
+        with pytest.raises(ValueError, match="must reserve one hint cell"):
+            get_state_sz(alg, 3, [])
 
 
 class TestPropagatorStateIsBacktracked:

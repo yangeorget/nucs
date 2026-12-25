@@ -24,6 +24,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   goes from 0.45 s to 0.19 s, 0.51 s to 0.40 s, 5.95 s to 1.71 s and 5.99 s to 1.44 s (median of 5 runs). The propagator
   and its explanation both contribute: with the naive explanation, the same 4 instances take 0.43 s, 0.47 s, 1.91 s and
   2.86 s.
+- **Guards: a propagator can tell the solver which changes of its variables need no call.** Register it with
+  `register_propagator(..., guarded=True)`, and write the guards with the functions of `nucs.propagators.guards`. While
+  the guard of a variable holds, the solver does not put the propagator in the queue. `neq` and `linear_neq_c` use them
+  (see "Changed").
 - **The FlatZinc library keeps `lex_less` and `lex_lesseq` on booleans native.** `fzn-nucs` used the decomposition of
   the standard library for arrays of booleans, a chain of reified constraints with one new variable for each element.
   The library now sends the two arrays to the native `fzn_lex_less_int` and `fzn_lex_lesseq_int`, so they reach the
@@ -81,6 +85,20 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Changed
 
+- **`neq` and `linear_neq_c` filter more: with `BacktrackSolver`, the search makes 12 to 43% fewer choices on the five
+  models of `datasets/fzn` that use them.** They woke only when a variable became bound. With one unbound variable `y`
+  and its forbidden value 5 inside its domain, a later `y >= 5` woke nothing, and the search tried `y = 5`. They now see
+  it. `gcc_roster` takes 4,034 ms instead of 4,750 ms (2,162,276 choices before, 1,529,326 after), `count_shifts` 1,180
+  ms instead of 1,370 ms, and `count_eq_shifts` 1,002 ms instead of 1,130 ms; `nvalue_assign` has no measurable
+  difference. `LcgSolver` has no measurable difference on these models, because its learned clauses already gave it most
+  of this filtering. The solutions are the same, but a search that uses a disequality can find them in another order,
+  and with a time limit, the best solution can be better or worse. On the 6 instances of `jp-encoding` (MiniZinc
+  Challenge) that get a solution in the time limit with `-f`, it is worse: the first solution comes much earlier, but it
+  is much farther from the optimum. With the search of the model, `jp-encoding` is equal or better.
+- **Breaking: `update_propagators` has a new first parameter, `state`.** It reads there the new bounds of the variable
+  and the guards of the propagators (see "Added"). A custom consistency algorithm that calls it must give `state`, after
+  the write of the domain. The array `triggers` of a problem now has twice the size: its second half has the index of
+  the guard of each entry. The slices that `triggers_offsets` gives do not change.
 - **`regular` is 1.2 to 2.5 times faster.** For each position, it looked at all the states of the automaton in its two
   passes; now it looks only at the range of the states that the previous variables can reach. The filtering and the
   search are the same. The gain is large on automata with many states: on `datasets/fzn/nonogram` (a new model, 30 x 30,
@@ -129,6 +147,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Removed
 
+- **`get_triggers_neq` and `get_triggers_linear_neq_c`.** The two propagators now use the shared `get_triggers_min_max`
+  and the `get_triggers_linear_eq_c` of `linear_eq_c`.
 - **`EVENT_MASK_MIN_GROUND` and `EVENT_MASK_MAX_GROUND` in `nucs.constants`.** No propagator, heuristic or test used
   them. A program that used one of them writes `EVENT_MASK_MIN | EVENT_MASK_GROUND` or
   `EVENT_MASK_MAX | EVENT_MASK_GROUND` instead.

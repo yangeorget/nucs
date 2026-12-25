@@ -38,6 +38,7 @@ PROP_FLAG_IDEMPOTENT = 1  # one call reaches the fixpoint of the propagator
 # The propagator writes 0 in the first hint cell of its state block when it wrote no domain, and the engine skips the
 # scan. The engine sets the cell to 1 before each call.
 PROP_FLAG_REPORTS_CHANGES = 2
+PROP_FLAG_GUARDED = 4  # the propagator writes guards (nucs.propagators.guards) in the last cells of its state block
 # The first hint cell of a state block with no trailed cell. A propagator with trailed cells has its own constant.
 STATE_REPORT = 0
 # Below this arity, a propagator has no live set: the two trailed cells cost more than the skipped variables save.

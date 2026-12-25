@@ -319,7 +319,7 @@ def assert_literal(
             itrail, itrail_last, itrail_sz, state, variable, events, choicepoint, reason_kind, reason_data, -1, -1
         )
         update_propagators(
-            triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
+            state, triggered_propagators, entailed, triggers, triggers_offsets, propagator_infos, variable, events, -1
         )
     return True, utrail_sz, itrail_sz
 

@@ -407,10 +407,10 @@ class TestBacktrackSolver:
         "var_heuristic,weight_decay,choice_nb",
         [
             # the easy variables have the smaller domains, so first_fail refutes the core once per assignment
-            (VAR_HEURISTIC_SMALLEST_DOMAIN, 1.0, 395),
+            (VAR_HEURISTIC_SMALLEST_DOMAIN, 1.0, 263),
             # the failures weigh the core down, and the search goes there after a few of them
-            (VAR_HEURISTIC_DOM_WDEG, 1.0, 28),
-            # with a decay, the recent failures count more and the search goes there sooner
+            (VAR_HEURISTIC_DOM_WDEG, 1.0, 17),
+            # with a decay, the recent failures count more: another search, which also goes there early
             (VAR_HEURISTIC_DOM_WDEG, 0.5, 21),
         ],
     )
@@ -486,10 +486,10 @@ class TestBacktrackSolver:
     @pytest.mark.parametrize(
         "last_conflict,choice_nb",
         [
-            (False, 1340),
+            (False, 893),
             # after the core fails on x, the search refutes the easy variables one by one and tries x first after each:
             # the core fails at once
-            (True, 234),
+            (True, 165),
         ],
     )
     def test_find_all_last_conflict_tries_the_conflict_variable_first(
@@ -525,8 +525,8 @@ class TestBacktrackSolver:
         )
 
     def test_find_all_split_grounding_wakes_ground_triggered_propagator(self) -> None:
-        # a split that grounds a variable must report a ground event, else linear_neq_c (woken only on ground) never
-        # fires and a wrong solution passes (indomain_reverse_split + anti_first_fail)
+        # a split that grounds a variable must wake linear_neq_c, else a wrong solution passes (indomain_reverse_split +
+        # anti_first_fail); its guards must not stop this call
         for dom_heuristic in (DOM_HEURISTIC_SPLIT_HIGH, DOM_HEURISTIC_SPLIT_LOW):
             problem = Problem([(1, 5), (4, 5)])
             problem.add_propagator(ALG_LINEAR_NEQ_C, [0, 1], [1, -1, 0])  # x != y

@@ -102,6 +102,7 @@ Read a reference only when its row applies:
 | `is_vacuous_<name>`    | the parameters (and the domains) can make the constraint true for all values  | `references/vacuity.md`     |
 | `get_state_<name>`     | the propagator needs scratch space, a hint between calls, or a state per node | `references/state-block.md` |
 | `reports_changes=True` | many calls narrow nothing, so the engine must not do its write-back scan      | `references/state-block.md` |
+| `guarded=True`         | many calls come from a change of a bound that cannot matter to the constraint | `references/state-block.md` |
 | `explain_<name>`       | `LcgSolver` explains the propagator often, and the naive explanation is long  | `references/explain.md`     |
 
 ## 3. Register
@@ -125,6 +126,7 @@ ALG_<NAME> = register_propagator(
     get_state_fct=get_state_<name>,  # default: no state block, or the change report cell with reports_changes=True
     reports_changes=True,            # default False
     explain_fct=explain_<name>,      # default explain_naive: the bounds of all the variables, correct but long
+    guarded=True,                    # default False
 )
 ```
 

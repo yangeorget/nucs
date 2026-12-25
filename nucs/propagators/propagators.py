@@ -20,6 +20,7 @@ from nucs.constants import (
     EVENT_MASK_MIN_MAX,
     EVENT_MASK_MIN_MAX_GROUND,
     EVENT_NB,
+    PROP_FLAG_GUARDED,
     PROP_FLAG_IDEMPOTENT,
     PROP_FLAG_REPORTS_CHANGES,
 )
@@ -108,7 +109,7 @@ from nucs.propagators.linear_leq_c_propagator import (
     explain_linear_leq_c,
     get_triggers_linear_leq_c,
 )
-from nucs.propagators.linear_neq_c_propagator import compute_domains_linear_neq_c, get_triggers_linear_neq_c
+from nucs.propagators.linear_neq_c_propagator import compute_domains_linear_neq_c
 from nucs.propagators.max_eq_propagator import compute_domains_max_eq, explain_max_eq
 from nucs.propagators.member_imp_propagator import compute_domains_member_imp
 from nucs.propagators.member_propagator import compute_domains_member
@@ -121,7 +122,7 @@ from nucs.propagators.mul_eq_propagator import compute_domains_mul_eq, explain_m
 from nucs.propagators.neq_c_imp_propagator import compute_domains_neq_c_imp
 from nucs.propagators.neq_c_reif_propagator import compute_domains_neq_c_reif, explain_neq_c_reif
 from nucs.propagators.neq_imp_propagator import compute_domains_neq_imp
-from nucs.propagators.neq_propagator import compute_domains_neq, get_triggers_neq
+from nucs.propagators.neq_propagator import compute_domains_neq
 from nucs.propagators.neq_reif_propagator import compute_domains_neq_reif, explain_neq_reif
 from nucs.propagators.nvalue_propagator import compute_domains_nvalue, get_state_nvalue
 from nucs.propagators.regular_propagator import (
@@ -466,6 +467,33 @@ def get_algorithm_names() -> list[str]:
     return [fct.__name__.replace("compute_domains_", "").upper() for fct in COMPUTE_DOMAINS_FCTS]
 
 
+def get_state_sz(algorithm: int, n: int, parameters: Sequence[int]) -> tuple[int, int]:
+    """
+    Returns the size of the state block of a propagator: the cells that its get_state function asks for, then two cells
+    for the guard of each variable when the algorithm is guarded.
+
+    :param algorithm: the algorithm of the propagator
+    :type algorithm: int
+    :param n: the number of variables
+    :type n: int
+    :param parameters: the parameters of the propagator
+    :type parameters: Sequence[int]
+
+    :return: (trailed_nb, hint_nb)
+    :rtype: tuple[int, int]
+    """
+    trailed_nb, hint_nb = GET_STATE_FCTS[algorithm](n, parameters)
+    if hint_nb == 0 and ALGORITHM_FLAGS[algorithm] & PROP_FLAG_REPORTS_CHANGES:
+        # the engine would write the report in the state of the next propagator
+        raise ValueError(
+            f"The propagator {get_algorithm_names()[algorithm]} reports its changes, so its get_state function must "
+            f"reserve one hint cell or more"
+        )
+    if ALGORITHM_FLAGS[algorithm] & PROP_FLAG_GUARDED:
+        hint_nb += 2 * n
+    return trailed_nb, hint_nb
+
+
 def register_propagator(
     get_triggers_fct: Callable,
     get_complexity_fct: Callable,
@@ -475,6 +503,7 @@ def register_propagator(
     get_state_fct: Callable | None = None,
     reports_changes: bool = False,
     explain_fct: Callable = explain_naive,
+    guarded: bool = False,
 ) -> int:
     """
     Registers a propagator by adding its functions to the corresponding lists of functions.
@@ -501,6 +530,10 @@ def register_propagator(
     :param explain_fct: a function that explains, for LcgSolver, why a call of the propagator set a literal or
         failed (see nucs.propagators.explanations); the default explains with the bounds of all the variables
     :type explain_fct: Callable
+    :param guarded: whether the propagator writes guards, so that the engine does not call it for a change that needs no
+        call (see nucs.propagators.guards); the engine adds their cells at the end of the state block, so get_state_fct
+        does not count them
+    :type guarded: bool
 
     :return: the index of the propagator
     :rtype: int
@@ -512,7 +545,9 @@ def register_propagator(
     GET_STATE_FCTS.append(get_state_fct or (get_state_change_report if reports_changes else get_state_default))
     EXPLAIN_FCTS.append(explain_fct)
     ALGORITHM_FLAGS.append(
-        (PROP_FLAG_IDEMPOTENT if idempotent else 0) | (PROP_FLAG_REPORTS_CHANGES if reports_changes else 0)
+        (PROP_FLAG_IDEMPOTENT if idempotent else 0)
+        | (PROP_FLAG_REPORTS_CHANGES if reports_changes else 0)
+        | (PROP_FLAG_GUARDED if guarded else 0)
     )
     return get_algorithm_nb() - 1
 
@@ -557,11 +592,14 @@ ALG_LINEAR_LEQ_C = register_propagator(
     reports_changes=True,
     explain_fct=explain_linear_leq_c,
 )
+# It filters only when at most one variable is unbound, but the forbidden value of this variable can become a bound
+# later. So it watches the bounds, and its guards stop the calls that cannot filter; neq does the same.
 ALG_LINEAR_NEQ_C = register_propagator(
-    get_triggers_linear_neq_c,
+    get_triggers_linear_eq_c,
     get_complexity_linear,
     compute_domains_linear_neq_c,
     reports_changes=True,
+    guarded=True,
 )
 ALG_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
@@ -731,7 +769,7 @@ ALG_MUL_C_EQ = register_propagator(get_triggers_min_max, get_complexity_constant
 ALG_MUL_EQ = register_propagator(
     get_triggers_min_max, get_complexity_constant, compute_domains_mul_eq, explain_fct=explain_mul_eq
 )
-ALG_NEQ = register_propagator(get_triggers_neq, get_complexity_constant, compute_domains_neq)
+ALG_NEQ = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_neq, guarded=True)
 ALG_NEQ_IMP = register_propagator(
     get_triggers_condition_min, get_complexity_constant, compute_domains_neq_imp, explain_fct=explain_neq_reif
 )

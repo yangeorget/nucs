@@ -244,6 +244,7 @@ def golomb_consistency_algorithm(
                 )
                 if events:
                     update_propagators(
+                        state,
                         triggered_propagators,
                         entailed,
                         triggers,

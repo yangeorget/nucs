@@ -119,7 +119,8 @@ class TestComparisons(PropagatorTest):
             for box in _boxes(link, parameter, intervals):
                 domains = np.array(box, dtype=np.int32)
                 parameters = np.array([] if value is None else [value], dtype=np.int32)
-                status = compute_domains_fct(domains, parameters, np.empty(0, dtype=np.int32))
+                # neq writes two guard cells for each variable
+                status = compute_domains_fct(domains, parameters, np.empty(2 * len(domains), dtype=np.int32))
                 if status != PROP_INCONSISTENCY:
                     points = itertools.product(*[range(lo, hi + 1) for lo, hi in domains.tolist()])
                     entailed = all(is_solution(point) for point in points)

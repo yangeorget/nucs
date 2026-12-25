@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_NB
 from nucs.problems.problem import INFO_PRIORITY
+from nucs.propagators.guards import GUARD_BIAS
 from nucs.solvers.buckets import STORAGE_OFFSET, buckets_add
 from nucs.solvers.state import tighten_at, utrail_push, utrail_set
 from nucs.statistics import (
@@ -218,6 +219,7 @@ def update_domains(
             )
             if events:
                 update_propagators(
+                    state,
                     triggered_propagators,
                     entailed,
                     triggers,
@@ -314,6 +316,7 @@ def update_domains_of_copies(
         events, utrail_sz = tighten_at(state, utrail_log, utrail_indices, mark, utrail_sz, variable, new_min, new_max)
         if events:
             update_propagators(
+                state,
                 triggered_propagators,
                 entailed,
                 triggers,
@@ -395,6 +398,7 @@ def schedule_if_copies_disagree(
 
 @njit(cache=True, inline="always")
 def update_propagators(
+    state: NDArray,
     triggered_propagators: NDArray,
     entailed: NDArray,
     triggers: NDArray,
@@ -408,13 +412,16 @@ def update_propagators(
     Schedules the propagators that the events on a variable trigger.
 
     An entailed or queued propagator is not scheduled. Neither is skip_prop_idx: the idempotent propagator that raised
-    the events. The other callers pass -1.
+    the events. The other callers pass -1. Nor is a propagator whose guard of the variable tells that a call would
+    change nothing (see nucs.propagators.guards).
 
+    :param state: the state, which already has the change: the domains, and the guards of the propagators
+    :type state: NDArray
     :param triggered_propagators: the propagation queue
     :type triggered_propagators: NDArray
     :param entailed: whether each propagator is entailed
     :type entailed: NDArray
-    :param triggers: the propagators to wake, grouped by (variable, event mask)
+    :param triggers: the propagators to wake, grouped by (variable, event mask), then the index of the guard of each one
     :type triggers: NDArray
     :param triggers_offsets: the offsets of each (variable, event mask) slice of triggers
     :type triggers_offsets: NDArray
@@ -430,6 +437,13 @@ def update_propagators(
     """
     offset = (variable << EVENT_NB) | events
     membership_offset = STORAGE_OFFSET + len(propagator_infos)
-    for prop_idx in triggers[triggers_offsets[offset] : triggers_offsets[offset + 1]]:
+    guards_offset = len(triggers) >> 1
+    x_min = state[variable << 1]
+    x_max = state[(variable << 1) | 1]
+    for entry in range(triggers_offsets[offset], triggers_offsets[offset + 1]):
+        prop_idx = triggers[entry]
         if not (triggered_propagators[membership_offset + prop_idx] or prop_idx == skip_prop_idx or entailed[prop_idx]):
+            guard = triggers[guards_offset + entry]
+            if guard > 0 and x_min < (state[guard] ^ GUARD_BIAS) and x_max > state[guard + 1]:
+                continue
             buckets_add(triggered_propagators, propagator_infos[prop_idx, INFO_PRIORITY], prop_idx, membership_offset)
