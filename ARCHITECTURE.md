@@ -662,7 +662,8 @@ other branch, where `i` was in another range, accepts a change of the variable t
 each commit in turn), it makes 1.43x more choices per second on `surface-based-tsp`, 1.35x on `orthorio`, 1.17x on
 `tdtsp`, 1.16x on `collaborative-construction`, 1.04x on `sdn-chain` and 1.01x on `multiple-constant-multiplication`. With
 `-f`, `LcgSolver` makes 1.51x, 1.26x, 1.17x, 1.12x, 1.27x and 1.02x more. Three instances with few elements or none stay
-between 0.97x and 1.03x.
+between 0.97x and 1.03x. The models of `datasets/fzn` call no element propagator: four models and `queens_12` stay between
+0.998 and 1.004 (6 runs), with the same trees.
 
 `element_l_eq_alldifferent` and `element_l_eq_c_alldifferent` have no guards. A prototype for the first one removed 20% to
 37% of all the calls of the `quasigroup` example, and the time did not change (71 ms and 72 ms for `quasigroup(5, 11)`):
