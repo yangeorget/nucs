@@ -66,6 +66,9 @@ class TestRegular(PropagatorTest):
             ([(1, 2), (1, 2), (1, 2)], AT_LEAST_ONE_2, PROP_CONSISTENCY, [[1, 2], [1, 2], [1, 2]]),
             # the automaton accepting every word leaves the domains untouched (Q=1, always in the accept state)
             ([(1, 2), (1, 2)], [1, 2, 1, 1, 1, 1], PROP_CONSISTENCY, [[1, 2], [1, 2]]),
+            # the initial state is not a state of the automaton: no word is accepted
+            ([(1, 2)] * 3, [2, 2, 0, 1, 2, 1, 2, 1, 1], PROP_INCONSISTENCY, None),
+            ([(1, 2)] * 3, [2, 2, 3, 1, 2, 1, 2, 1, 1], PROP_INCONSISTENCY, None),
         ],
     )
     def test_compute_domains(

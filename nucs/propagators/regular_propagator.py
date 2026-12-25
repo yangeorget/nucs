@@ -135,6 +135,8 @@ def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: N
     s_nb = parameters[1]
     q0 = parameters[2]
     acc_off = 3 + q_nb * s_nb
+    if q0 < 1 or q0 > q_nb:
+        return PROP_INCONSISTENCY  # the passes start from q0, so it must be a row of the transitions
     if length == 0:
         return PROP_ENTAILMENT if parameters[acc_off + (q0 - 1)] else PROP_INCONSISTENCY
     row = q_nb + 1
