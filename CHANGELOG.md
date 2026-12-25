@@ -102,7 +102,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   second on `jp-encoding`, 1.35 on `rect-euler`, 1.34 on `sdn-chain`, 1.13 on `kitchen`, and 1.00 to 1.09 on 9 others.
   With `-f`, `LcgSolver` makes 1.13 times more on `rect-euler`, 1.08 on `sdn-chain` and `nside`, and 1.00 to 1.06 on 5
   others. The filtering is the same. With `-f`, the search can be different, because the order of the propagation queue
-  changes, and with it the explanations. A program that calls the `compute_domains` function of one of these
+  changes, and with it the explanations. A search with dom/wdeg can be different too, because a half reification can find
+  later that it always holds. A program that calls the `compute_domains` function of one of these
   propagators directly must give a state block of two cells for each variable (`get_state_sz`).
 - **Breaking: `update_propagators` has a new first parameter, `state`.** It reads there the new bounds of the variable
   and the guards of the propagators (see "Added"). A custom consistency algorithm that calls it must give `state`, after

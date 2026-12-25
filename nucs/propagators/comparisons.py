@@ -21,6 +21,8 @@ and fixes b when the bounds decide the comparison.
 A guard function writes the guards of x and y (see nucs.propagators.guards), when the call decided nothing. Its last
 parameter is the status of the call, which it returns. x and y are the last variables of each propagator, so the guard
 functions count them from the end: 0 is x and 1 is y when there is a y. b has no guard: each change of b needs a call.
+The guards of a half reification look only at what can make b false. A change that makes the comparison always hold
+filters nothing, so it needs no call, and the entailment can be found later.
 
 No bound that these functions write can overflow int32: each of them first tests that a value is left.
 """
