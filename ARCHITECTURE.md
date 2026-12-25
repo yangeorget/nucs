@@ -601,11 +601,19 @@ variable (0 for none). A guard is two cells, `below` and `above`: while `x_min <
 functions that write them, and the rule that makes them correct. `register_propagator(guarded=True)` reserves the cells
 at the end of the state block.
 
-- **The guards are not trailed**, for the same reason as the watches of a clause. Each guard of a disequality has two
-  values on the two sides of a gap or on the same value, both strictly inside the domain, so it implies that its
-  variable is not bound. A guard that comes from another node is thus correct while two variables or more are unbound.
-  When only one is unbound, another one became bound, which broke its guard, and the call wrote the guard of the last
-  one again.
+- **The guards are not trailed**, for the same reason as the watches of a clause. A guard says that the domain still has
+  some values, and a backtrack only makes the domains larger, so what was true below stays true above. The guards of the
+  comparisons use this directly: the values that they keep prove, in each node, that the bounds decide nothing. For
+  `b <=> x = y`, x and y keep a common value, and one of them keeps one more value.
+- **`linear_neq_c` has a weaker proof.** Its guards imply only that their variables are not bound, and it filters only
+  when one variable or none is unbound. A guard that comes from another node is thus correct while two variables or more
+  are unbound. When only one is unbound, another one became bound, which broke its guard, and the call wrote the guard
+  of the last one again. This proof is not sufficient when a boolean says if the disequality must hold: with a free `b`,
+  two unbound variables with disjoint domains fix `b`. The first version of the guards of `eq_reif` had this error, and
+  the brute-force check found it.
+- **A condition that can be false after a backtrack cannot be a guard.** `x <= y + c` that must hold filters nothing
+  while `x_max <= y_max + c`, but `x_max` was larger before. So when `b` is true, `leq_c_reif` clears its guards, and
+  each change of a bound makes a call.
 - **A block of zeros accepts no change.** `below` is stored with its sign bit inverted (`GUARD_BIAS`), so that a new
   block reads as the smallest int32. A plain 0 would say "no call while `x_min < 0 < x_max`".
 - **A propagator with a variable more than once has no guard in the map**: one change is then a change of two of its
@@ -620,6 +628,14 @@ per second. With the guards, there are 13.0M calls, for 29% fewer choices. A/B a
 `nvalue_assign`, which makes 12% fewer choices but 31% more calls of `linear_neq_c`. Three models with no disequality
 stay between 0.997 and 1.005 with the same trees, so the test in `update_propagators` costs nothing that this protocol
 can see. `LcgSolver` gains nothing (0.991 to 1.013): its learned clauses already gave it the missing filtering.
+
+*(2026-12-25, #355)* The ten reified and half-reified comparisons (`eq`, `neq`, `eq_c`, `neq_c`, `leq_c`) use guards too.
+Here they add no filtering: they only remove calls that find the comparison still open. On 61 challenge instances, 22%
+of all the calls of `BacktrackSolver` were of this kind, and 20% on 15 instances with `LcgSolver`. `BacktrackSolver` has
+the same domains at each node that does not fail, and on 13 instances (3 s, 2 runs of each commit in turn) it makes 1.83x
+more choices per second on `jp-encoding`, 1.35x on `rect-euler`, 1.34x on `sdn-chain`, 1.13x on `kitchen`, and 1.00x to
+1.09x on the 9 others. On 8 instances with `-f`, `LcgSolver` makes 1.00x to 1.13x more. The models of `datasets/fzn` have
+few such calls, and show no difference (0.996 to 1.009).
 
 ### The propagation loop is compiled without the reference-counting runtime
 
