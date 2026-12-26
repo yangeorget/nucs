@@ -322,9 +322,13 @@ search tree does not change**.
   that are bound there stay bound. So a row has the level of its node. The head of each search loop keeps the lowest
   level since the last choice (`record_level`), and the next choice removes the rows above it. `_reset_to_root` removes
   all the rows, because it gives the initial domains again.
-- **A copy needs a reason.** A list loses half of its variables only after as many variables of the problem were bound.
+- **A look needs a reason.** A list loses half of its variables only after as many variables of the problem were bound.
   The search has the count of the unbound variables, so it reads the list again only when this count is low enough.
   Thus a choice costs at most one more scan, and the lengths n, n/2, n/4... fit in one more array of n cells.
+- **The limit of the next look is also correct only below its node**, so each look adds a row, also when the list stays
+  the same. The first version wrote the limit in the row of the list. After a backtrack above the node, the limit was
+  too low, and a search with many auxiliary variables kept its full list. No test on the answers or on the tree could
+  see it. The test is now on the exact property: more than half of the variables of a list are unbound, at each choice.
 - **A finished search is not called again.** The searches are sequential, so a row for a search says that the earlier
   searches have no unbound variable, and the choices below start at this search.
 - **A heuristic must accept it: `register_var_heuristic(..., ignores_bound=True)`.** `critical_resource` does not: the
@@ -336,14 +340,14 @@ runs, in random order, on MiniZinc Challenge instances):
 
 | instance | `LcgSolver`, `-f` | `BacktrackSolver` |
 |---|---|---|
-| `atp-stage2` | 1.90x (4.23 to 2.23 s) | 1.02x |
-| `sdn-chain` | 1.47x (1.53 to 1.04 s) | 1.12x |
-| `saeling` | 1.32x (3.38 to 2.56 s) | 0.98x |
-| `jp-encoding` | 1.08x | 1.03x |
-| `spot5` | 1.04x | 1.16x (1.05 to 0.91 s) |
-| 7 others with `-f`, 5 others without | 0.99x to 1.03x | 1.00x to 1.01x |
+| `atp-stage2` | 1.89x (4.24 to 2.24 s) | 1.00x |
+| `sdn-chain` | 1.38x (1.49 to 1.08 s) | 1.08x |
+| `saeling` | 1.33x (3.42 to 2.56 s) | 1.01x |
+| `jp-encoding` | 1.07x | 1.02x |
+| `spot5` | 1.03x | 1.18x (1.06 to 0.90 s) |
+| 7 others with `-f`, 5 others without | 0.99x to 1.01x | 0.99x to 1.03x |
 
-`scripts/ab_benchmark.py` gives no result on four small models (1.00 to 1.01), whose lists are short. **Do not compare
+`scripts/ab_benchmark.py` gives no result on four small models (0.98 to 1.03), whose lists are short. **Do not compare
 the choices per second in a fixed time here**: `saeling` gave 1.19x, because the faster solver goes further into the
 search, where each choice costs more.
 

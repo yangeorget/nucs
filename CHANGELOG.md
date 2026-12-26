@@ -126,10 +126,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **Models with many decision variables are faster: up to 1.9 times with `fzn-nucs -f`.** At each choice, the variable
   heuristic scanned all the decision variables of its search, and most of them were bound. The search now gives it a
   shorter list, without most of the bound variables. The search tree does not change. On instances of the MiniZinc
-  Challenge, the time of the same tree with `-f` goes from 4.23 to 2.23 s (`atp-stage2`, 1,452 decision variables), 1.53
-  to 1.04 s (`sdn-chain`) and 3.38 to 2.56 s (`saeling`); with `BacktrackSolver`, `spot5` goes from 1.05 to 0.91 s and
-  `sdn-chain` from 0.96 to 0.86 s. The other instances and the small models do not change (at most 2% slower, 8%
-  faster).
+  Challenge, the time of the same tree with `-f` goes from 4.24 to 2.24 s (`atp-stage2`, 1,452 decision variables), 1.49
+  to 1.08 s (`sdn-chain`) and 3.42 to 2.56 s (`saeling`); with `BacktrackSolver`, `spot5` goes from 1.06 to 0.90 s and
+  `sdn-chain` from 0.93 to 0.86 s. The other instances and the small models change little (2% slower to 7% faster).
 - **The two solvers are faster: 5 to 17% more choices per second with `BacktrackSolver`, up to 12% with `fzn-nucs -f`.**
   For each access `a[i]` with a signed index, Numba tests if `i` is negative, because `a[-1]` is the last cell in Python.
   These tests stayed in the compiled code of the engine (the queue, the triggers, the trails, the learned clauses), and
