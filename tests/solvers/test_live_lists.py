@@ -49,10 +49,10 @@ from nucs.statistics import STATS_IDX_SOLVER_ELAPSED_TIME
 class TestLiveLists:
     def test_live_lists_create(self) -> None:
         decision_variables, live_lists = live_lists_create(
-            np.array([4, 2, 7, 1, 0], dtype=np.uint32), np.array([0, 4, 5, 5], dtype=np.int64)
+            np.array([4, 2, 7, 1, 0], dtype=np.uint32), np.array([0, 4, 5, 5], dtype=np.int64), 10
         )
         assert decision_variables.tolist() == [4, 2, 7, 1, 0, 0, 0, 0, 0, 0]
-        assert live_lists.shape == (4 + 2 + 1, LIVE_LIST_WIDTH)  # lengths 4, 2, 1, 0, then 1, 0, then 0
+        assert live_lists.shape == (2 * 3 + 10, LIVE_LIST_WIDTH)
 
     @pytest.mark.parametrize("level,expected", [(9, 3), (5, 3), (4, 2), (2, 2), (1, 0), (0, 0)])
     def test_live_lists_pop(self, level: int, expected: int) -> None:
@@ -62,13 +62,13 @@ class TestLiveLists:
 
     def test_live_lists_update_along_random_descents(self) -> None:
         """
-        A list has all the unbound variables of its search, in the order of the search, and few bound ones.
+        A list has all the unbound variables of its search, in the order of the search, and less than half of its
+        variables are bound, also after a backtrack.
         """
         rng = random.Random(20261226)
         first, second = rng.sample(range(100), 60), rng.sample(range(100, 180), 40)
         offsets = np.array([0, 60, 100], dtype=np.int64)
-        decision_variables, live_lists = live_lists_create(np.array(first + second, dtype=np.uint32), offsets)
-        shorter_nb = 0
+        decision_variables, live_lists = live_lists_create(np.array(first + second, dtype=np.uint32), offsets, 200)
         for _ in range(20):
             domains = np.array([(0, 1)] * 200, dtype=np.int32)
             saved, live_list_nb = [domains.copy()], 0
@@ -92,7 +92,8 @@ class TestLiveLists:
                 variables = second if search_idx else first
                 expected = [variable for variable in variables if unbound[variable]]
                 assert [variable for variable in live_list if unbound[variable]] == expected
-                shorter_nb += len(live_list) < len(variables)
+                assert len(live_list) < LIVE_LIST_MIN_LENGTH or len(expected) > len(live_list) // 2
+                assert live_list_nb <= len(live_lists)
                 assert decision_variables[:100].tolist() == first + second  # the lists never write on the searches
                 if rng.random() < 0.15 and level > 0 or not unbound[second].any():
                     del saved[rng.randrange(level) + 1 :]  # back to a level, whose choice then binds other variables
@@ -100,9 +101,24 @@ class TestLiveLists:
                     domains[:] = saved[-1]
                 else:
                     saved[-1] = domains.copy()
-                    domains[rng.sample(range(200), 12)] = 1
+                    domains[rng.sample(range(200), rng.choice([1, 5, 50]))] = 1
                     saved.append(domains.copy())
-        assert shorter_nb > 500  # of 3,000 steps
+
+    def test_live_lists_update_has_a_row_for_each_look(self) -> None:
+        # the search has 16 variables and 9 are unbound: it looks at its list again each time that a variable is bound
+        domain_nb = 40
+        domains = np.array([(0, 1)] * domain_nb, dtype=np.int32)
+        domains[:7] = 1
+        offsets = np.array([0, 16], dtype=np.int64)
+        decision_variables, live_lists = live_lists_create(np.arange(16, dtype=np.uint32), offsets, domain_nb)
+        live_list_nb = 0
+        for level, variable in enumerate(range(16, domain_nb)):
+            live_list_nb = live_lists_update(
+                domains, decision_variables, offsets, live_lists, live_list_nb, level, 0, domain_nb - 7 - level
+            )
+            assert live_list_nb == level + 2
+            domains[variable] = 1
+        assert live_list_nb <= len(live_lists)
 
     @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
     @pytest.mark.parametrize("last_conflict", [False, True])

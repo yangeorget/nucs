@@ -197,7 +197,7 @@ class TreeSearchSolver(Solver):
             len(self.flat_searches.var_heuristics),
         )
         self.decision_variables, self.live_lists = live_lists_create(
-            self.flat_searches.decision_variables, self.flat_searches.decision_variables_offsets
+            self.flat_searches.decision_variables, self.flat_searches.decision_variables_offsets, problem.domain_nb
         )
         logger.debug("Initializing choice points")
         self._reset_to_root()

@@ -22,6 +22,10 @@ The lists are a stack. A list stays correct below the node that made it, because
 bound. So each row keeps the level of its node, and the search removes the rows whose level is above the lowest level
 that it came back to since the last choice.
 
+The search does not look at a list at each choice: the count of the variables that are bound at one node tells how many
+more must be bound before the list can lose half of its variables. This is also correct only below that node. So each
+look adds a row, also when the list stays the same.
+
 The searches are sequential: a row for a search also says that all the variables of the earlier searches are bound, so
 the next choices start at this search.
 
@@ -48,7 +52,9 @@ LIVE_LIST_WIDTH = 5
 LIVE_LIST_MIN_LENGTH = 16  # a shorter list is not worth a copy
 
 
-def live_lists_create(decision_variables: NDArray, decision_variables_offsets: NDArray) -> tuple[NDArray, NDArray]:
+def live_lists_create(
+    decision_variables: NDArray, decision_variables_offsets: NDArray, domain_nb: int
+) -> tuple[NDArray, NDArray]:
     """
     Allocates the live lists.
 
@@ -56,12 +62,15 @@ def live_lists_create(decision_variables: NDArray, decision_variables_offsets: N
     :type decision_variables: NDArray
     :param decision_variables_offsets: the CSR offsets delimiting each search's slice of decision_variables
     :type decision_variables_offsets: NDArray
+    :param domain_nb: the number of domains
+    :type domain_nb: int
 
     :return: the decision variables followed by the cells of the live lists, and the rows of the stack
     :rtype: Tuple[NDArray, NDArray]
     """
-    # for each search, a row for its decision variables, and one for each time that the length is divided by 2
-    row_nb = sum(1 + int(length).bit_length() for length in np.diff(decision_variables_offsets))
+    # for each search, a row for its decision variables and a row for the first look; then, on one branch, each look comes
+    # after at least one variable was bound
+    row_nb = 2 * (len(decision_variables_offsets) - 1) + domain_nb
     return (
         np.concatenate((decision_variables, np.zeros_like(decision_variables))),
         np.zeros((row_nb, LIVE_LIST_WIDTH), dtype=np.int64),
@@ -185,9 +194,8 @@ def live_lists_update(
                 decision_variables[new_start + live_nb] = variable
             live_nb += 1
     if live_nb > half:
-        # too long: wait until the difference is bound
-        row[LIVE_LIST_UNBOUND_NB] = unbound_nb - (live_nb - half)
-        return live_list_nb
+        # too long: keep the list, and wait until the difference is bound
+        return live_lists_push(live_lists, live_list_nb, level, search_idx, start, end, unbound_nb - (live_nb - half))
     return live_lists_push(
         live_lists,
         live_list_nb,
