@@ -17,6 +17,7 @@ A new builtin is one entry here; a new propagator also needs the ``/add-propagat
 predicate file in the globals library.
 """
 
+import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -95,6 +96,13 @@ Handler = Callable[["FznModel", list[Term]], None]
 
 # The widest value range of a global_cardinality: the parameters have two capacities per value of the range.
 GCC_MAX_VALUE_NB = 1 << 20
+
+# The largest number of terms of a linear constraint that is posted as one sum: a wider one is split (see _split_sum).
+LINEAR_SPLIT_SIZE = 100
+
+# The largest absolute value in the domain of a partial sum. A domain is an int32, and a solver also computes the
+# neighbors of a bound.
+PARTIAL_SUM_MAX = 1 << 30
 
 
 def _variables(algorithm: int) -> Handler:
@@ -194,7 +202,7 @@ def _post_linear(
 ) -> None:
     """
     Posts sum(a_i * x_i) {=, <=, >=} c. When all the coefficients are 1 (or -1), it is a plain sum: the cheaper sum_pos
-    with c (or sum_neg with -c) is used.
+    with c (or sum_neg with -c) is used. A wide sum is first split into partial sums (see _split_sum).
 
     :param model: the model
     :type model: FznModel
@@ -211,12 +219,56 @@ def _post_linear(
     :param sum_neg: the unit-coefficient propagator id for all coefficients equal to -1
     :type sum_neg: int
     """
+    if len(variables) > LINEAR_SPLIT_SIZE:
+        coeffs, variables = _split_sum(model, coeffs, variables)
     if coeffs and all(a == 1 for a in coeffs):
         model.problem.add_propagator(sum_pos, variables, [c])
     elif coeffs and all(a == -1 for a in coeffs):
         model.problem.add_propagator(sum_neg, variables, [-c])
     else:
         model.problem.add_propagator(alg_general, variables, coeffs + [c])
+
+
+def _split_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> tuple[list[int], list[int]]:
+    """
+    Splits sum(a_i * x_i), of n terms, into about sqrt(n) partial sums of about sqrt(n) terms, with a new variable for
+    each one.
+
+    A propagator of a sum reads all its terms at each call. After the split, a change of one x_i makes the propagators
+    read about 2 * sqrt(n) terms. The filtering is the same or a little stronger, because a partial sum has only its
+    variable in common with the others, and the division below rounds the bounds of this variable.
+
+    LcgSolver learns shorter clauses, because one literal on a partial sum replaces the literals of its terms. To make
+    these literals general, the terms are sorted by coefficient, and each partial sum is divided by the greatest common
+    divisor of its coefficients: with weights of 1000 only, [1000 * s <= 2999] and [1000 * s <= 2000] are the same
+    literal [s <= 2].
+
+    :param model: the model
+    :type model: FznModel
+    :param coeffs: the coefficients
+    :type coeffs: List[int]
+    :param variables: the variable indices
+    :type variables: List[int]
+
+    :return: the coefficients and the variables of the sum of the partial sums, or the sum as it was, when the bounds of
+             a partial sum are too large for a domain
+    :rtype: Tuple[List[int], List[int]]
+    """
+    terms = sorted(zip(coeffs, variables), key=lambda term: term[0])
+    size = math.isqrt(len(terms) - 1) + 1
+    factors = []
+    groups = []
+    for start in range(0, len(terms), size):
+        group_coeffs, group_variables = zip(*terms[start : start + size])
+        factor = math.gcd(*group_coeffs) or 1  # 0 when all the coefficients are 0
+        if group_coeffs[-1] < 0:
+            factor = -factor  # all the coefficients are negative: with -1 only, the partial sum is a plain sum
+        group = [a // factor for a in group_coeffs], list(group_variables)
+        if max(map(abs, _sum_bounds(model, *group))) > PARTIAL_SUM_MAX:
+            return coeffs, variables
+        factors.append(factor)
+        groups.append(group)
+    return factors, [_aux_lin_sum(model, *group) for group in groups]
 
 
 def _linear(alg_general: int, sum_pos: int, sum_neg: int) -> Handler:
@@ -329,9 +381,9 @@ def _int_lin_ne(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_LINEAR_NEQ_C, variables, coeffs + [model.const_of(args[2])])
 
 
-def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> int:
+def _sum_bounds(model: "FznModel", coeffs: list[int], variables: list[int]) -> tuple[int, int]:
     """
-    Creates a variable s = sum(a_i * x_i) and returns its index, to reduce a reified linear constraint to one variable.
+    Returns the smallest and the largest values of sum(a_i * x_i) in the initial domains.
     """
     lo = hi = 0
     for a, v in zip(coeffs, variables):
@@ -342,7 +394,15 @@ def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> 
         else:
             lo += a * v_max
             hi += a * v_min
-    s = model.problem.add_variable((lo, hi))
+    return lo, hi
+
+
+def _aux_lin_sum(model: "FznModel", coeffs: list[int], variables: list[int]) -> int:
+    """
+    Creates a variable s = sum(a_i * x_i) and returns its index: to reduce a reified linear constraint to one variable,
+    or for a partial sum.
+    """
+    s = model.problem.add_variable(_sum_bounds(model, coeffs, variables))
     if all(a == 1 for a in coeffs):
         # a plain sum: the cheaper sum propagator
         model.problem.add_propagator(ALG_SUM_EQ, variables + [s])

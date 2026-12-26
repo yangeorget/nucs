@@ -107,6 +107,17 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   changes, and with it the explanations. A search with dom/wdeg can be different too, because a half reification can find
   later that it always holds. A program that calls the `compute_domains` function of one of these
   propagators directly must give a state block of two cells for each variable (`get_state_sz`).
+- **`fzn-nucs` is faster on models with a wide linear constraint: up to 1.66 times more choices per second.** A linear
+  constraint of more than 100 terms is often the definition of the objective, and its propagator read all the terms at
+  each call. `int_lin_eq`, `int_lin_le`, `int_lin_ge` and `bool_clause` now make about sqrt(n) partial sums of about
+  sqrt(n) terms, and the sum of these. On MiniZinc Challenge instances, `BacktrackSolver` makes 1.66 times more choices
+  per second on `spot5`, 1.58 on `community-detection`, 1.37 on `gbac`, 1.33 on `nside`, 1.11 on `jp-encoding`, 1.04 to
+  1.11 on `sdn-chain`, and 0.99 to 1.04 on 8 others. With `-f`, `LcgSolver` learns shorter clauses, because one literal
+  on a partial sum replaces the literals of its terms. In 15 s, the median objective of 4 runs goes from 9,494 to 2,467
+  on `gbac` and from 284,366 to 267,322 on `spot5` (both minimize), and the optimum of `sdn-chain` is proved in 7.7 s
+  instead of 14.5 s. On 16 instances, 7 are better, 7 have no clear difference and 2 are worse, both of `jp-encoding`
+  (59,413 instead of 49,207, and 128,642 instead of 120,796, minimize). The solutions are the same. A problem that you
+  make in Python does not change: only the FlatZinc adapter splits the sums.
 - **Models with an `element` on an array of variables are faster: up to 1.5 times more choices per second.** `l[i] = v`
   was called at each change of a bound of each variable of `l`, but at most four of them matter while `i` is not fixed.
   The solver no longer makes the other calls. On MiniZinc Challenge instances, `BacktrackSolver` makes 1.43 times more
