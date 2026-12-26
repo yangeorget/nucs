@@ -36,7 +36,7 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   solve loop of `LcgSolver`* below). The base class of both solvers, `TreeSearchSolver`
   (`tree_search_solver.py`), holds the Python part of the search: the state, the restarts, the optimization modes and
   the growth of the arrays; a subclass gives only its compiled loop, in `_run_search_loop`. The same module holds what
-  the two loops share: the statuses that say why a loop returned, the cells of the search control and `get_solution`.
+  the two loops share: the statuses that say why a loop returned and the cells of the search control.
   The two loops also share `search_steps.py` (the steps of one node of the search: the stop checks, the choice of the
   variable, and what the search records after a failure and after a decision), `propagation_steps.py` (the steps of one
   propagator call, with `update_propagators`, which schedules the propagators that a change wakes) and `buckets.py` (the
@@ -721,7 +721,7 @@ between 0.97x and 1.03x. The models of `datasets/fzn` call no element propagator
 their lists are short, and a call costs no more than the guards. They also need more of them, one for each variable
 between the ends of `i`, because a variable of `l` that becomes bound to `v` fixes `i`.
 
-### The propagation loop is compiled without the reference-counting runtime
+### The search is compiled without the reference-counting runtime
 
 *(landed 2026-09-15)* `bc_algorithm` is `@njit(cache=True, _nrt=False)`. NRT is the runtime of Numba that counts the
 references to each array. With the runtime on, an `inline="always"` helper increments the count of every array it
@@ -738,14 +738,15 @@ Two rules come with it, and both are enforced:
 
 - **Nothing in the loop may allocate an array or index a typed list.** Either fails to compile with "NRT required but
   not enabled". That is why a propagator is called through `call_compute_domains` and an `int64` array of compiled
-  addresses, not through a typed list of functions.
-- **Every compiled function that the loop calls must be `inline="always"`.** A function compiled on its own is
-  inlined by LLVM as whichever context first compiled it into the cache left it, and the cache key does not record
-  that context. `buckets_add`, first compiled by a caller with reference counting, brought 4 increfs and 6 decrefs
-  back into the loop on a warm cache, and none on an empty one. That fails nothing; it only makes the speed of the
-  loop depend on the history of the cache. `tests/solvers/backtrack/test_bc_algorithm.py` forces the bad case (it
-  compiles the queue helpers in a reference-counted context first) and fails if the compiled loop holds any refcount
-  call.
+  addresses, not through a typed list of functions. An assignment of a slice (`a[i:j] = b[k:l]`) allocates too: Numba
+  first copies the source. Write a loop.
+- **Every compiled function that the loop calls must be `inline="always"`, or have the option too.** A function
+  compiled on its own is inlined by LLVM as whichever context first compiled it into the cache left it, and the cache
+  key does not record that context. `buckets_add`, first compiled by a caller with reference counting, brought 4
+  increfs and 6 decrefs back into the loop on a warm cache, and none on an empty one. That fails nothing; it only
+  makes the speed of the loop depend on the history of the cache. `tests/solvers/backtrack/test_bc_algorithm.py`
+  forces the bad case (it compiles the queue helpers in a reference-counted context first) and fails if the compiled
+  loop holds any refcount call.
 
 *(2026-12-15)* The conflict analysis of `LcgSolver` (`analyze_conflict`) follows the same rules: it allocates
 nothing, and the functions that it reaches without inlining them are also compiled without the runtime:
@@ -760,8 +761,57 @@ their compiled addresses, as the loop calls the propagators. `tests/solvers/lcg/
 the options, and the compiled bodies of the analysis, of `explain_and_mark` and of `explain_propagator`.
 
 `_nrt` is a private option of Numba. Numba is pinned to an exact version, and the same test pins the option on the
-decorator, so an upgrade that drops or ignores it fails a test, not a benchmark. The propagators keep the runtime:
-`_nrt=False` on the five hottest ones that do not allocate measured only 1.02–1.03× more.
+decorator, so an upgrade that drops or ignores it fails a test, not a benchmark.
+
+*(2026-12-26, #357)* Now the whole search follows the rules: the two `run_search_loop`, the functions that they call
+(`branch`, `backtrack`, `utrail_undo`, `decide`, `learn_and_backjump`...), and `compute_domains` of all the propagators
+except four. In September, `_nrt=False` on the five hottest propagators gave only 1.02 to 1.03 times more. Since then,
+the propagators got many inlined helpers (the guards, the comparisons, the counts), and each one brought counts for its
+arrays: before this change, `neq_reif` had 46 refcount calls, `alldifferent` 126, and the search loop of `LcgSolver`
+1,330.
+
+- **Two decorators say it** (`nucs/numba_helper.py`): `njit_no_refcount`, and `njit_allocating` for a function that
+  makes arrays and that a function without the runtime calls (`argsort_large`, the two checks of the debug mode). The
+  second is necessary: a function with no option gets the one of the first function that calls it.
+- **A loop returns only a status.** It cannot make the array of the solution, so `_next_solution` copies it from the
+  domains when the status is `SOLVER_SOLUTION`.
+- **The heuristics are also called by address**, with `function_at`. The typed lists of functions disappeared.
+- **Four propagators keep the runtime**, because they make arrays at each call: `bin_packing_load`, `cumulative`,
+  `cumulative_var` and `disjunctive`.
+- **The explain functions keep it too: a negative result.** Without the counts in the 25 that do not allocate, `-f` took
+  the same time on six instances (0.999).
+- `tests/test_numba_helper.py` walks through the callees of the loops and of each propagator, and fails on one that is
+  not inlined and has no option.
+
+The time of the same tree, `main` against this change (all the counters are the same at the same restart, median of 3
+runs in random order, MiniZinc Challenge instances):
+
+| instance | `BacktrackSolver` | `LcgSolver`, `-f` |
+|---|---|---|
+| `rect-euler` | 1.24x | 1.10x |
+| `tdtsp` | 1.20x | |
+| `atp-stage2` | 1.20x | 1.60x (2.29 to 1.43 s) |
+| `jp-encoding` | 1.19x | 1.09x |
+| `spot5` | 1.18x | 1.11x |
+| `harmony` | 1.18x | 1.04x |
+| `sdn-chain` | 1.18x | 1.15x |
+| `saeling` | 1.16x | 1.08x |
+| `surface-based-tsp` | 1.12x | 1.06x |
+| `orthorio` | 1.11x | 1.06x |
+| `community-detection` | 1.10x | |
+| `kitchen` | 1.10x | 1.05x |
+| `nside` | 1.05x | |
+| `gcc-benchmark` | | 1.04x |
+| `gbac` | | 1.03x |
+| geometric mean | 1.15x (13) | 1.11x (12) |
+
+`scripts/ab_benchmark.py`, 5 runs: `count_eq_shifts` 1,085 to 625 ms, `gcc_roster` 3,756 to 3,207 ms, `queens_12` 1,008
+to 877 ms, `golomb_10` 115 to 107 ms, no result on `diffn_packing`; control `nonogram` 0.978. The gain on `-f` is mostly in the
+loop (1.12x of 1.17x on six instances), and the gain with `BacktrackSolver` is in the propagators (1.03x for the loop
+alone, 1.16x with them). The start of a process takes at most 17 ms more.
+
+A probe with no count at all (`NRTContext._call_incref_decref` replaced by a function that does nothing) gives no more:
+0.994 with `-f` on six instances, 1.004 with `BacktrackSolver` on three. So nothing is left to win here.
 
 ### The engine reads its arrays with unsigned indices
 
@@ -818,14 +868,14 @@ index test at all, `atp-stage2` gives 6% more. The cause is not known.
 
 The functions that the solver calls by id (the propagators, the heuristics, the consistency algorithms) are *values*,
 not names: each registry compiles its functions against one fixed signature (`SIGN_*`), and the compiled search calls
-them through a function pointer, or, for the propagators, through their compiled address (see the rules above). A
-new propagator or heuristic is therefore one more entry in a table, and the compiled search does not change.
+them through their compiled address (`addresses_from_functions`, then `function_at`; see the rules above). A new
+propagator or heuristic is therefore one more entry in a table, and the compiled search does not change.
 
 ### The pure-Python escape hatch is a hard constraint
 
-Everything must also run under `NUMBA_DISABLE_JIT=1`, which runs the code as plain Python (for debugging, for
-coverage, and for real tracebacks). This is why `nucs/numba_helper.py` degrades the typed lists to plain Python lists.
-Do not introduce a construct that only Numba can run without a non-JIT fallback.
+Everything must also run under `NUMBA_DISABLE_JIT=1`, which runs the code as plain Python (for debugging, for coverage,
+and for real tracebacks). This is why, in this mode, `addresses_from_functions` gives the list of the Python functions,
+which `function_at` reads. Do not introduce a construct that only Numba can run without a non-JIT fallback.
 
 ## Explored, not adopted
 
@@ -903,7 +953,7 @@ asymptotic bound and worse locality.**
 removable items, and both were tested against a stop rule set in advance: **if together they came to under 10%, the
 overhead is diffuse and not worth a specialised engine.**
 
-**Devirtualising the dispatch: 2.5%.** `compute_domains_fcts[algorithm](...)` is a call through a Numba typed list
+**Devirtualising the dispatch: 2.5%.** `compute_domains_fcts[algorithm](...)` was a call through a Numba typed list
 of functions. It cannot be inlined, and it forces live values to memory across the boundary. It looked like the
 largest single item, because real models dispatch over almost nothing: `golomb(11)` posts 101 propagators over
 **3 distinct algorithms**, `queens(12)` posts 3 over **1**. A chain that tests those three before the indirect call,

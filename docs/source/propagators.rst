@@ -155,6 +155,10 @@ The following code registers the :code:`AND` propagator.
 
    ALG_AND = register_propagator(get_triggers_and, get_complexity_and, compute_domains_and)
 
+:code:`compute_domains` is a function compiled with :code:`@njit(cache=True)`. When it makes no array, compile it with
+:code:`@njit_no_refcount` (:code:`nucs.numba_helper`) instead: Numba then does not count the references to its arrays,
+and each call costs less. The functions that it calls must be inlined, or have the same decorator.
+
 :code:`register_propagator` takes more arguments, among them the :code:`is_vacuous` function described above,
 :code:`idempotent`, the :code:`get_state` function described above, and :code:`guarded` or :code:`local_guards` for a propagator with
 guards.

@@ -41,7 +41,7 @@ def get_triggers_<name>(n: int, variable: int, parameters: NDArray) -> int:
     # the EVENT_MASK_* of nucs.constants that starts this propagator when `variable` is narrowed
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_<name>(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     # narrow the domains in place; return PROP_INCONSISTENCY, PROP_CONSISTENCY or PROP_ENTAILMENT
 ```
@@ -68,8 +68,8 @@ Rules for `compute_domains_<name>`:
   `DOMAIN_MAX`.
 - Return `PROP_ENTAILMENT` only when no later narrowing can violate the constraint. `PROP_CONSISTENCY` is always
   safe.
-- Do not allocate. Each `np.empty` or `np.zeros` here costs time at each fixpoint. Get scratch space from a state
-  block.
+- Do not allocate. Each `np.empty` or `np.zeros` here costs time at each fixpoint, and does not compile with
+  `@njit_no_refcount`. Get scratch space from a state block. A helper that is not inlined gets `@njit_no_refcount` too.
 
 ### Decide idempotence (for each propagator)
 

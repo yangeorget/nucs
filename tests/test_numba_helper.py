@@ -83,7 +83,7 @@ class TestNoRefcount:
         if function.py_func.__name__.removeprefix("compute_domains_") in ALLOCATING_PROPAGATORS:
             assert "_nrt" not in function.targetoptions
             return
-        assert function.targetoptions["_nrt"] is False
+        assert function.targetoptions.get("_nrt") is False
         assert unmarked_callees(function) == []
 
     def test_unmarked_callees_finds_a_callee_through_an_inlined_one(self) -> None:
