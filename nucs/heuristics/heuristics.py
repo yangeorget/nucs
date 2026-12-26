@@ -36,6 +36,7 @@ from nucs.heuristics.variable.smallest_domain_var_heuristic import smallest_doma
 from nucs.heuristics.variable.smallest_minimal_value_var_heuristic import smallest_minimal_value_var_heuristic
 
 VAR_HEURISTIC_FCTS: list[Callable] = []
+VAR_HEURISTIC_IGNORES_BOUND: list[bool] = []  # whether the search can leave out the bound variables
 DOM_HEURISTIC_FCTS: list[Callable] = []
 VAR_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
 DOM_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
@@ -67,7 +68,7 @@ SIGN_VAR_HEURISTIC = int64(
 )
 
 
-def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None) -> int:
+def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None, ignores_bound: bool = False) -> int:
     """
     Registers a variable heuristic by adding it function to the corresponding list of functions.
 
@@ -75,11 +76,16 @@ def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None)
     :type var_heuristic_fct: Callable
     :param name: the name of the heuristic, defaults to the function name without its _var_heuristic suffix, uppercased
     :type name: Optional[str]
+    :param ignores_bound: whether the choice does not depend on the bound decision variables, and is -1 only when they
+                          are all bound; the search can then give a list without them, which is faster to scan, defaults
+                          to False
+    :type ignores_bound: bool
 
     :return: the index of the variable heuristic
     :rtype: int
     """
     VAR_HEURISTIC_FCTS.append(var_heuristic_fct)
+    VAR_HEURISTIC_IGNORES_BOUND.append(ignores_bound)
     if name is None:
         name = var_heuristic_fct.__name__.removesuffix("_var_heuristic").upper()
     VAR_HEURISTICS[name] = len(VAR_HEURISTIC_FCTS) - 1
@@ -131,18 +137,21 @@ def get_dom_heuristic_name(dom_heuristic: int) -> str:
     return next((name for name, idx in DOM_HEURISTICS.items() if idx == dom_heuristic), str(dom_heuristic))
 
 
-VAR_HEURISTIC_ACTIVITY = register_var_heuristic(activity_var_heuristic)
+VAR_HEURISTIC_ACTIVITY = register_var_heuristic(activity_var_heuristic, ignores_bound=True)
+# reads the bound start times: they are a part of the load of a resource
 VAR_HEURISTIC_CRITICAL_RESOURCE = register_var_heuristic(critical_resource_var_heuristic)
-VAR_HEURISTIC_DOM_WDEG = register_var_heuristic(dom_wdeg_var_heuristic)
-VAR_HEURISTIC_FIRST_NOT_INSTANTIATED = register_var_heuristic(first_not_instantiated_var_heuristic)
-VAR_HEURISTIC_GREATEST_DOMAIN = register_var_heuristic(greatest_domain_var_heuristic)
-VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE = register_var_heuristic(largest_maximal_value_var_heuristic)
-VAR_HEURISTIC_MAX_DEGREE = register_var_heuristic(max_degree_var_heuristic)
-VAR_HEURISTIC_MAX_REGRET = register_var_heuristic(max_regret_var_heuristic)
-VAR_HEURISTIC_MIN_EARLIEST_START = register_var_heuristic(min_earliest_start_var_heuristic)
-VAR_HEURISTIC_SMALLEST_DOMAIN = register_var_heuristic(smallest_domain_var_heuristic)
-VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE = register_var_heuristic(smallest_domain_max_degree_var_heuristic)
-VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE = register_var_heuristic(smallest_minimal_value_var_heuristic)
+VAR_HEURISTIC_DOM_WDEG = register_var_heuristic(dom_wdeg_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_FIRST_NOT_INSTANTIATED = register_var_heuristic(first_not_instantiated_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_GREATEST_DOMAIN = register_var_heuristic(greatest_domain_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE = register_var_heuristic(largest_maximal_value_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_MAX_DEGREE = register_var_heuristic(max_degree_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_MAX_REGRET = register_var_heuristic(max_regret_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_MIN_EARLIEST_START = register_var_heuristic(min_earliest_start_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_SMALLEST_DOMAIN = register_var_heuristic(smallest_domain_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE = register_var_heuristic(
+    smallest_domain_max_degree_var_heuristic, ignores_bound=True
+)
+VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE = register_var_heuristic(smallest_minimal_value_var_heuristic, ignores_bound=True)
 
 DOM_HEURISTIC_MAX_VALUE = register_dom_heuristic(max_value_dom_heuristic)
 DOM_HEURISTIC_MID_VALUE = register_dom_heuristic(mid_value_dom_heuristic)

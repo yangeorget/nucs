@@ -16,13 +16,14 @@ import pytest
 from nucs.problems.problem import Problem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.interrupter import INTERRUPTION_DEADLINE, INTERRUPTION_EXTERNAL, INTERRUPTION_WIDTH
-from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
+from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
 from nucs.solvers.searches import Search
 from nucs.solvers.tree_search_solver import (
     SEARCH_CONTROL_CONFLICT_VARIABLE,
     SEARCH_CONTROL_DECISION_VARIABLE,
     SEARCH_CONTROL_FAILURE_NB,
     SEARCH_CONTROL_LAST_CONFLICT,
+    SEARCH_CONTROL_LEVEL,
     SEARCH_CONTROL_RESTART_LIMIT,
     SEARCH_CONTROL_WIDTH,
     SOLVER_CHOICEPOINTS_FULL,
@@ -84,6 +85,7 @@ class TestSearchSteps:
         solver.search_control[SEARCH_CONTROL_CONFLICT_VARIABLE] = conflict_variable
         flat = solver.flat_searches
         result = select_variable(
+            solver.state,
             solver.domains,
             solver.entailed,
             solver.problem.offsets,
@@ -94,14 +96,23 @@ class TestSearchSteps:
             solver.variable_activity,
             solver.search_control,
             flat.variable_searches,
-            flat.decision_variables,
+            solver.decision_variables,
             flat.decision_variables_offsets,
+            solver.live_lists,
+            solver.choicepoint_top,
             solver.var_heuristic_fcts,
             flat.var_heuristic_params,
             flat.var_heuristic_params_offsets,
             flat.var_heuristic_params_shapes,
         )
         assert result == expected
+
+    @pytest.mark.parametrize("choicepoint,expected", [(2, 2), (7, 5)])  # a backtrack, then a decision
+    def test_record_level(self, choicepoint: int, expected: int) -> None:
+        search_control = np.full(SEARCH_CONTROL_WIDTH, -1, dtype=np.int64)
+        search_control[SEARCH_CONTROL_LEVEL] = 5
+        record_level(search_control, np.array([choicepoint], dtype=np.uint32))
+        assert search_control[SEARCH_CONTROL_LEVEL] == expected
 
     @pytest.mark.parametrize(
         "decision_variable,expected_conflict_variable",

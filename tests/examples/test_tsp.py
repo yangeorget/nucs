@@ -52,7 +52,7 @@ class TestTSP:
             costs = [row[:city_nb] for row in json.load(json_file)["costs"][:city_nb]]
         problem = TSPProblem(costs)
         costs = costs + costs
-        tsp_var_heuristic_idx = register_var_heuristic(tsp_var_heuristic)
+        tsp_var_heuristic_idx = register_var_heuristic(tsp_var_heuristic, ignores_bound=True)
         solver = BacktrackSolver(
             problem,
             searches=[

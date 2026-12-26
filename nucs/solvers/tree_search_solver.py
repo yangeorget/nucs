@@ -29,7 +29,13 @@ from nucs.constants import (
     LOG_LEVEL_INFO,
     SAVED_VALUE_NONE,
 )
-from nucs.heuristics.heuristics import DOM_HEURISTIC_FCTS, SIGN_DOM_HEURISTIC, SIGN_VAR_HEURISTIC, VAR_HEURISTIC_FCTS
+from nucs.heuristics.heuristics import (
+    DOM_HEURISTIC_FCTS,
+    SIGN_DOM_HEURISTIC,
+    SIGN_VAR_HEURISTIC,
+    VAR_HEURISTIC_FCTS,
+    VAR_HEURISTIC_IGNORES_BOUND,
+)
 from nucs.numba_helper import (
     addresses_from_functions,
     build_function_ptrs,
@@ -45,6 +51,7 @@ from nucs.propagators.propagators import (
 from nucs.solvers.buckets import buckets_create, buckets_init
 from nucs.solvers.choicepoints import CHOICEPOINT_WIDTH, choicepoint_init, tighten_objective
 from nucs.solvers.interrupter import INTERRUPTION_EXTERNAL, Interrupter
+from nucs.solvers.live_lists import live_lists_create
 from nucs.solvers.neighborhoods import RandomNeighborhood, fix_at_root
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search, flatten_searches
@@ -68,13 +75,17 @@ SOLVER_CHOICEPOINTS_FULL = 2  # the choice point stack is full
 SOLVER_INTERRUPTED = 3  # interrupt() stopped the search
 SOLVER_RESTART = 4  # the descent reached its failure limit
 
-# The cells of search_control: the state of the restarts and of last-conflict. This is solver state: it is not trailed.
+# The cells of search_control: the state of the restarts, of last-conflict and of the live lists. This is solver state: it is not trailed.
 SEARCH_CONTROL_RESTART_LIMIT = 0  # -1 for no restart
 SEARCH_CONTROL_FAILURE_NB = 1  # the failures since the last start from the root
 SEARCH_CONTROL_LAST_CONFLICT = 2
 SEARCH_CONTROL_CONFLICT_VARIABLE = 3  # -1 when none
 SEARCH_CONTROL_DECISION_VARIABLE = 4  # -1 after a refutation
-SEARCH_CONTROL_WIDTH = 5
+SEARCH_CONTROL_LEVEL = 5  # the lowest choice point since the last choice
+SEARCH_CONTROL_LIVE_LIST_NB = 6  # the rows of the live lists in use
+# the live lists serve the searches before this one: the first whose heuristic reads the bound variables, or the end
+SEARCH_CONTROL_LIVE_SEARCH_NB = 7
+SEARCH_CONTROL_WIDTH = 8
 
 # The undo trail entries that a step needs in addition to one per cell of the state. The barrier trails each cell at
 # most once per choice point, but the tightenings around the fixpoint write at a new mark, so all their writes are
@@ -181,6 +192,13 @@ class TreeSearchSolver(Solver):
         # each search draws the restart limit; _reset_to_root resets the other cells
         self.search_control = np.full(SEARCH_CONTROL_WIDTH, -1, dtype=np.int64)
         self.search_control[SEARCH_CONTROL_LAST_CONFLICT] = last_conflict
+        self.search_control[SEARCH_CONTROL_LIVE_SEARCH_NB] = next(
+            (idx for idx, h in enumerate(self.flat_searches.var_heuristics) if not VAR_HEURISTIC_IGNORES_BOUND[h]),
+            len(self.flat_searches.var_heuristics),
+        )
+        self.decision_variables, self.live_lists = live_lists_create(
+            self.flat_searches.decision_variables, self.flat_searches.decision_variables_offsets
+        )
         logger.debug("Initializing choice points")
         self._reset_to_root()
         logger.debug("Choice points initialized")
@@ -395,6 +413,9 @@ class TreeSearchSolver(Solver):
         self.search_control[SEARCH_CONTROL_FAILURE_NB] = 0
         self.search_control[SEARCH_CONTROL_CONFLICT_VARIABLE] = -1
         self.search_control[SEARCH_CONTROL_DECISION_VARIABLE] = -1
+        # the live lists of the last descent leave out variables that are unbound again
+        self.search_control[SEARCH_CONTROL_LEVEL] = 0
+        self.search_control[SEARCH_CONTROL_LIVE_LIST_NB] = 0
         self.neighborhood_fixed_nb = 0
         choicepoint_init(
             self.state,

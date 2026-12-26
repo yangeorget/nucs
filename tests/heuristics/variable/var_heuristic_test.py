@@ -27,6 +27,7 @@ def call_var_heuristic(
     weights: Sequence[float] | None = None,
     activities: Sequence[float] | None = None,
     algorithms: Sequence[tuple[int, Sequence[int]]] | None = None,
+    params: Sequence[Sequence[int]] = ((),),
 ) -> int:
     """
     Calls a variable heuristic on a network built from its description, as the solver would.
@@ -48,6 +49,8 @@ def call_var_heuristic(
     :param algorithms: the algorithm and the parameters of each propagator, defaults to a dummy propagator, which
                        watches all its variables
     :type algorithms: Optional[Sequence[Tuple[int, Sequence[int]]]]
+    :param params: the parameters of the heuristic, defaults to none
+    :type params: Sequence[Sequence[int]]
 
     :return: the variable the heuristic chooses
     :rtype: int
@@ -77,6 +80,6 @@ def call_var_heuristic(
             problem.triggers_offsets,
             propagator_weights,
             variable_activity,
-            np.empty((1, 0), dtype=np.int64),
+            np.array(params, dtype=np.int64),
         )
     )
