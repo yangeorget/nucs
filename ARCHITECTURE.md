@@ -282,7 +282,8 @@ not entailed and has an unbound variable other than `x`.
 
 Both live in `search_control`, a small `int64` array that `run_search_loop` reads and writes, and that the
 undo trail never records. It holds: the failure limit of the current descent, the number of failures since the last
-start from the root, whether last-conflict is on, the conflict variable, and the variable of the last decision.
+start from the root, whether last-conflict is on, the conflict variable, the variable of the last decision, and the
+three cells of the live lists (next section).
 
 - **A restart is the reset of `OPTIM_RESET`, triggered by a failure limit.** At the top of its loop,
   `run_search_loop` returns `SOLVER_RESTART` when the failures reach the limit. It does this before it starts
@@ -306,6 +307,52 @@ start from the root, whether last-conflict is on, the conflict variable, and the
 - **The conflict variable keeps the order of the searches.** `variable_searches` gives the search that owns each
   variable, and the conflict variable only takes the decision of that search. The searches before it have no unbound
   variable left when the loop reaches it, so the sequential order holds.
+
+### Live lists: a variable heuristic does not scan the bound variables
+
+*(landed 2026-12-26, #357)* A variable heuristic scans the decision variables of its search at each choice, and deep in
+the search most of them are bound. With `fzn-nucs -f`, `atp-stage2` scanned 1,407 variables for 110 unbound ones,
+`saeling` 10,378 for 517, and one scan took 45 to 59% of the time on three instances.
+
+When at least half of the variables of a list are bound, the search copies the others into a new list, in the same
+order, and the heuristic gets this one (`nucs/solvers/live_lists.py`). The heuristic makes the same choice, so **the
+search tree does not change**.
+
+- **The lists are a stack, and nothing is trailed.** A list made at a node stays correct below it, because the variables
+  that are bound there stay bound. So a row has the level of its node. The head of each search loop keeps the lowest
+  level since the last choice (`record_level`), and the next choice removes the rows above it. `_reset_to_root` removes
+  all the rows, because it gives the initial domains again.
+- **A copy needs a reason.** A list loses half of its variables only after as many variables of the problem were bound.
+  The search has the count of the unbound variables, so it reads the list again only when this count is low enough.
+  Thus a choice costs at most one more scan, and the lengths n, n/2, n/4... fit in one more array of n cells.
+- **A finished search is not called again.** The searches are sequential, so a row for a search says that the earlier
+  searches have no unbound variable, and the choices below start at this search.
+- **A heuristic must accept it: `register_var_heuristic(..., ignores_bound=True)`.** `critical_resource` does not: the
+  bound start times are a part of the load of a resource. The default is `False`, because a custom heuristic can read
+  the bound variables too.
+
+All the counters are the same at the same restart. The time of the same tree, `main` against the live lists (median of 3
+runs, in random order, on MiniZinc Challenge instances):
+
+| instance | `LcgSolver`, `-f` | `BacktrackSolver` |
+|---|---|---|
+| `atp-stage2` | 1.90x (4.23 to 2.23 s) | 1.02x |
+| `sdn-chain` | 1.47x (1.53 to 1.04 s) | 1.12x |
+| `saeling` | 1.32x (3.38 to 2.56 s) | 0.98x |
+| `jp-encoding` | 1.08x | 1.03x |
+| `spot5` | 1.04x | 1.16x (1.05 to 0.91 s) |
+| 7 others with `-f`, 5 others without | 0.99x to 1.03x | 1.00x to 1.01x |
+
+`scripts/ab_benchmark.py` gives no result on four small models (1.00 to 1.01), whose lists are short. **Do not compare
+the choices per second in a fixed time here**: `saeling` gave 1.19x, because the faster solver goes further into the
+search, where each choice costs more.
+
+**A heap ordered by activity was the first plan.** It is not necessary. The rule for equal activities is "the smallest
+domain", and the search needs it: without it, `nside` and `spot5` found no solution. A heap can keep this rule with a
+walk over the elements equal to the maximum, but on `atp-stage2` all the 110 unbound variables have the same activity,
+so this walk is as long as the scan of a live list. With the live lists, one scan is 14% of the time on `atp-stage2`,
+15% on `sdn-chain` and 2 to 4% on three others. The live lists also serve all the heuristics and the two solvers, and
+need nothing in the conflict analysis.
 
 ### Backtrackable state is trailed, not copied
 

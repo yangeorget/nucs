@@ -30,6 +30,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   are valid only below the node of the call that wrote them, for a propagator whose guards depend on the domain of
   another variable. `neq`, `linear_neq_c`, the reified and half-reified comparisons, and `element_l_eq` and
   `element_l_eq_c` (local guards) use them (see "Changed").
+- **`register_var_heuristic(..., ignores_bound=True)`: the solver can leave out bound variables from the list that a
+  custom variable heuristic scans.** Use it when the choice does not depend on the bound variables, and is -1 only when
+  all of them are bound. By default, the heuristic still gets all the decision variables of its search. The variable
+  heuristics of NuCS use it, except `VAR_HEURISTIC_CRITICAL_RESOURCE`, which reads the bound start times (see
+  "Changed").
 - **The FlatZinc library keeps `lex_less` and `lex_lesseq` on booleans native.** `fzn-nucs` used the decomposition of
   the standard library for arrays of booleans, a chain of reified constraints with one new variable for each element.
   The library now sends the two arrays to the native `fzn_lex_less_int` and `fzn_lex_lesseq_int`, so they reach the
@@ -118,6 +123,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   instead of 14.5 s. On 16 instances, 7 are better, 7 have no clear difference and 2 are worse, both of `jp-encoding`
   (59,413 instead of 49,207, and 128,642 instead of 120,796, minimize). The solutions are the same. A problem that you
   make in Python does not change: only the FlatZinc adapter splits the sums.
+- **Models with many decision variables are faster: up to 1.9 times with `fzn-nucs -f`.** At each choice, the variable
+  heuristic scanned all the decision variables of its search, and most of them were bound. The search now gives it a
+  shorter list, without most of the bound variables. The search tree does not change. On instances of the MiniZinc
+  Challenge, the time of the same tree with `-f` goes from 4.23 to 2.23 s (`atp-stage2`, 1,452 decision variables), 1.53
+  to 1.04 s (`sdn-chain`) and 3.38 to 2.56 s (`saeling`); with `BacktrackSolver`, `spot5` goes from 1.05 to 0.91 s and
+  `sdn-chain` from 0.96 to 0.86 s. The other instances and the small models do not change (at most 2% slower, 8%
+  faster).
 - **The two solvers are faster: 5 to 17% more choices per second with `BacktrackSolver`, up to 12% with `fzn-nucs -f`.**
   For each access `a[i]` with a signed index, Numba tests if `i` is negative, because `a[-1]` is the last cell in Python.
   These tests stayed in the compiled code of the engine (the queue, the triggers, the trails, the learned clauses), and
