@@ -420,11 +420,11 @@ def propagate_clauses(
     """
     row = clause_head[0]
     while row < itrail_sz:
-        bound = itrail[row, ITRAIL_VAR_SIDE]
-        key = bound_key(bound & 1, itrail[row, ITRAIL_VALUE])
-        previous_row = itrail[row, ITRAIL_PREV]
+        bound = itrail[np.uint64(row), ITRAIL_VAR_SIDE]
+        key = bound_key(bound & 1, itrail[np.uint64(row), ITRAIL_VALUE])
+        previous_row = itrail[np.uint64(row), ITRAIL_PREV]
         last_node = itrail[previous_row, ITRAIL_NODE] if previous_row >= 0 else -1
-        node = bound_head[bound] if last_node < 0 else nodes[last_node, NODE_NEXT]
+        node = bound_head[np.uint64(bound)] if last_node < 0 else nodes[last_node, NODE_NEXT]
         while node >= 0 and nodes[node, NODE_KEY] < key:
             previous = -1
             watch = nodes[node, NODE_WATCH]
@@ -433,7 +433,7 @@ def propagate_clauses(
                 clause = watch >> 1
                 slot = watch & 1
                 start = clause_start[clause]
-                other = start + 1 - slot
+                other = np.uint64(start + 1 - slot)
                 if lit_is_true(state, clause_lits[other, LIT_VAR_SIDE], clause_lits[other, LIT_VALUE]):
                     previous = watch
                     watch = next_watch
@@ -442,7 +442,9 @@ def propagate_clauses(
                 replacement = start + 2
                 end = clause_start[clause + 1]
                 while replacement < end and lit_is_false(
-                    state, clause_lits[replacement, LIT_VAR_SIDE], clause_lits[replacement, LIT_VALUE]
+                    state,
+                    clause_lits[np.uint64(replacement), LIT_VAR_SIDE],
+                    clause_lits[np.uint64(replacement), LIT_VALUE],
                 ):
                     replacement += 1
                 if replacement < end:
@@ -487,7 +489,7 @@ def propagate_clauses(
                 watch = next_watch
             last_node = node
             node = nodes[node, NODE_NEXT]
-        itrail[row, ITRAIL_NODE] = last_node
+        itrail[np.uint64(row), ITRAIL_NODE] = last_node
         row += 1
     clause_head[0] = row
     return CLAUSES_PROPAGATED, utrail_sz, itrail_sz

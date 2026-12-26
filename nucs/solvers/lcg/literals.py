@@ -22,6 +22,7 @@ var_side is also the index of the bound in the state. A literal is true when the
 they make its negation true, and unassigned otherwise.
 """
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -68,8 +69,8 @@ def lit_is_true(state: NDArray, var_side: int, value: int) -> bool:
     :rtype: bool
     """
     if (var_side & 1) == DOMAIN_MIN:
-        return state[var_side] >= value
-    return state[var_side] <= value
+        return state[np.uint64(var_side)] >= value
+    return state[np.uint64(var_side)] <= value
 
 
 @njit(cache=True, inline="always")
@@ -90,8 +91,8 @@ def lit_is_false(state: NDArray, var_side: int, value: int) -> bool:
     :rtype: bool
     """
     if (var_side & 1) == DOMAIN_MIN:
-        return state[var_side ^ 1] < value
-    return state[var_side ^ 1] > value
+        return state[np.uint64(var_side ^ 1)] < value
+    return state[np.uint64(var_side ^ 1)] > value
 
 
 @njit(cache=True, inline="always")

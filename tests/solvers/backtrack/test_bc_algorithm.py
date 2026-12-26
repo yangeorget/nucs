@@ -50,6 +50,73 @@ class TestBcAlgorithmCompilation:
         """
         assert_compiled_without_refcounts(bc_algorithm, "bc_algorithm")
 
+    def test_compiled_body_has_no_test_for_a_negative_index(self) -> None:
+        """
+        Checks that the compiled loop does not test if an index is negative, to count it from the end of the array.
+
+        When this fails, a new index of the loop is signed, and LLVM does not know that it is not negative. Cast it at
+        the access: a[np.uint64(i)] (see ARCHITECTURE.md).
+        """
+
+        def read_at_a_signed_index(values: NDArray, indices: NDArray) -> int:
+            return values[indices[0]]
+
+        # first, one such test in a small function: without it, a new version of Numba can make this check empty
+        signature = int32(int32[::1], int32[::1])
+        control_nb = negative_index_test_nb(read_at_a_signed_index, "read_at_a_signed_index", signature)
+        assert control_nb == 1
+        # the end of the slice of domain_buffer is a difference, whose sign LLVM does not know: one test for each call
+        test_nb = negative_index_test_nb(bc_algorithm.py_func, "bc_algorithm", SIGN_CONSISTENCY_ALG)
+        assert test_nb == 1
+
+
+def negative_index_test_nb(function: Callable, name: str, signature: Any) -> int:
+    """
+    Counts the tests for a negative index in the optimized code of a function: index < 0 selects the size of the array
+    or 0, and the result is added to the index.
+
+    :param function: the Python function
+    :type function: Callable
+    :param name: its name, to find it in the IR
+    :type name: str
+    :param signature: the signature to compile it with
+    :type signature: Any
+
+    :return: the number of these tests
+    :rtype: int
+    """
+    body = compiled_body(function, name, signature)
+    signs = re.findall(r"(%[\w.]+) = icmp slt i(?:32|64) %[\w.]+, 0\n", body)
+    return sum(len(re.findall(rf"select i1 {re.escape(sign)}, i64 %[\w.]+, i64 0\n", body)) for sign in signs)
+
+
+def compiled_body(function: Callable, name: str, signature: Any) -> str:
+    """
+    Compiles a function without the refcount runtime, and returns its optimized LLVM code.
+
+    The compilation is new: a cached dispatcher has no IR.
+
+    :param function: the Python function
+    :type function: Callable
+    :param name: its name, to find it in the IR
+    :type name: str
+    :param signature: the signature to compile it with
+    :type signature: Any
+
+    :return: the code of the function itself, not of the cpython and cfunc wrappers that Numba also emits around it
+    :rtype: str
+    """
+    fresh = njit(_nrt=False)(function)  # type: ignore[call-overload]
+    fresh.compile(signature)
+    ir = fresh.inspect_llvm(fresh.signatures[0])
+    starts = [
+        match.start()
+        for match in re.finditer(rf"^define [^\n]*{name}[^\n]*$", ir, re.MULTILINE)
+        if "cpython" not in match.group(0) and "cfunc" not in match.group(0)
+    ]
+    assert starts
+    return ir[starts[0] : ir.index("\n}\n", starts[0])]
+
 
 def assert_compiled_without_refcounts(
     consistency_algorithm: Callable, name: str, signature: Any = SIGN_CONSISTENCY_ALG
@@ -57,8 +124,8 @@ def assert_compiled_without_refcounts(
     """
     Checks that a propagation loop compiled without the refcount runtime has no refcount call.
 
-    The compilation is new (a cached dispatcher has no IR). The queue helpers are first compiled in a refcounted context
-    with the same argument types, so that a non-inlined helper would bring refcounts in, whatever the cache holds.
+    The queue helpers are first compiled in a refcounted context with the same argument types, so that a non-inlined
+    helper would bring refcounts in, whatever the cache holds.
 
     :param consistency_algorithm: the jitted propagation loop
     :type consistency_algorithm: Callable
@@ -73,17 +140,7 @@ def assert_compiled_without_refcounts(
         buckets_add(buckets, bucket, idx, membership_offset)
         return buckets_pop(buckets, membership_offset)
 
-    fresh = njit(_nrt=False)(consistency_algorithm.py_func)  # type: ignore[attr-defined, call-overload]
-    fresh.compile(signature)
-    ir = fresh.inspect_llvm(fresh.signatures[0])
-    # the function itself, not the cpython and cfunc wrappers Numba also emits around it
-    starts = [
-        match.start()
-        for match in re.finditer(rf"^define [^\n]*{name}[^\n]*$", ir, re.MULTILINE)
-        if "cpython" not in match.group(0) and "cfunc" not in match.group(0)
-    ]
-    assert starts
-    body = ir[starts[0] : ir.index("\n}\n", starts[0])]
+    body = compiled_body(consistency_algorithm.py_func, name, signature)  # type: ignore[attr-defined]
     assert "@NRT_incref" not in body
     assert "@NRT_decref" not in body
 

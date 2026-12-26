@@ -17,6 +17,7 @@ propagators that a decision or a backtrack wakes.
 Each step is inlined: the two loops are compiled without the refcount runtime (see bc_algorithm).
 """
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -99,7 +100,7 @@ def utrail_state_prefix(
     :rtype: int
     """
     if flags & PROP_FLAG_LOCAL_GUARDS:
-        state[prop_state_hint - 1] = 0
+        state[np.uint64(prop_state_hint - 1)] = 0
     for cell in range(prop_state_start, prop_state_hint):
         utrail_sz = utrail_set(state, utrail_log, utrail_indices, mark, utrail_sz, cell, state[cell], state[cell])
     return utrail_sz
@@ -449,13 +450,18 @@ def update_propagators(
     entry_nb = triggers_offsets[len(triggers_offsets) - 1]
     x_min = state[variable << 1]
     x_max = state[(variable << 1) | 1]
-    for entry in range(triggers_offsets[offset], triggers_offsets[offset + 1]):
-        prop_idx = triggers[entry]
-        if not (triggered_propagators[membership_offset + prop_idx] or prop_idx == skip_prop_idx or entailed[prop_idx]):
-            guard = triggers[entry_nb + entry]
+    for entry in range(triggers_offsets[np.uint64(offset)], triggers_offsets[np.uint64(offset + 1)]):
+        prop_idx = triggers[np.uint64(entry)]
+        if not (
+            triggered_propagators[np.uint64(membership_offset + prop_idx)]
+            or prop_idx == skip_prop_idx
+            or entailed[np.uint64(prop_idx)]
+        ):
+            guard = triggers[np.uint64(entry_nb + entry)]
             if guard < 0:
                 # a local guard: the third part of triggers has the index of the cell that tells if it is valid
-                guard = -guard if state[triggers[2 * entry_nb + entry]] else 0
-            if guard > 0 and x_min < (state[guard] ^ GUARD_BIAS) and x_max > state[guard + 1]:
+                guard = -guard if state[np.uint64(triggers[np.uint64(2 * entry_nb + entry)])] else 0
+            if guard > 0 and x_min < (state[np.uint64(guard)] ^ GUARD_BIAS) and x_max > state[np.uint64(guard + 1)]:
                 continue
-            buckets_add(triggered_propagators, propagator_infos[prop_idx, INFO_PRIORITY], prop_idx, membership_offset)
+            priority = propagator_infos[np.uint64(prop_idx), INFO_PRIORITY]
+            buckets_add(triggered_propagators, priority, prop_idx, membership_offset)

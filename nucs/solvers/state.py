@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -59,9 +60,10 @@ def utrail_push(utrail_log: NDArray, utrail_indices: NDArray, utrail_sz: int, ce
     :return: the new undo trail size
     :rtype: int
     """
-    utrail_log[utrail_sz, 0] = cell_idx
-    utrail_log[utrail_sz, 1] = old
-    utrail_indices[cell_idx] = utrail_sz
+    entry = np.uint64(utrail_sz)
+    utrail_log[entry, 0] = cell_idx
+    utrail_log[entry, 1] = old
+    utrail_indices[np.uint64(cell_idx)] = utrail_sz
     return utrail_sz + 1
 
 
@@ -109,10 +111,10 @@ def utrail_set(
     :return: the new undo trail size
     :rtype: int
     """
-    entry = utrail_indices[cell_idx]
+    entry = utrail_indices[np.uint64(cell_idx)]
     if not mark <= entry < utrail_sz:  # no entry for this cell at this choice point
         utrail_sz = utrail_push(utrail_log, utrail_indices, utrail_sz, cell_idx, old)
-    state[cell_idx] = value
+    state[np.uint64(cell_idx)] = value
     return utrail_sz
 
 
@@ -138,8 +140,9 @@ def utrail_undo(state: NDArray, utrail_log: NDArray, utrail_indices: NDArray, ut
     idx = utrail_top[0]
     while idx > mark:
         idx -= 1
-        cell_idx = utrail_log[idx, 0]
-        state[cell_idx] = utrail_log[idx, 1]
+        entry = np.uint64(idx)
+        cell_idx = np.uint64(utrail_log[entry, 0])
+        state[cell_idx] = utrail_log[entry, 1]
         utrail_indices[cell_idx] = -1
     utrail_top[0] = mark
 
@@ -201,7 +204,7 @@ def tighten_at(
     if events != EVENT_MASK_NONE and old_min != old_max and new_min == new_max:
         events |= EVENT_MASK_GROUND
         unbound_idx = unbound_index(state)
-        old_unbound = state[unbound_idx]
+        old_unbound = state[np.uint64(unbound_idx)]
         utrail_sz = utrail_set(
             state, utrail_log, utrail_indices, mark, utrail_sz, unbound_idx, old_unbound, old_unbound - 1
         )

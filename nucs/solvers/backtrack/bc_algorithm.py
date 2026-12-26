@@ -150,7 +150,7 @@ def bc_algorithm(
     membership_offset = STORAGE_OFFSET + len(propagator_infos)
     while True:
         prop_idx = buckets_pop(triggered_propagators, membership_offset)
-        if prop_idx == -1:
+        if prop_idx < 0:
             utrail_top[0] = utrail_sz
             return PROBLEM_BOUND if state[unbound_idx] == 0 else PROBLEM_UNBOUND
         statistics[STATS_IDX_PROPAGATOR_FILTER_NB] += 1

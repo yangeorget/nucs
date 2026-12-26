@@ -165,7 +165,7 @@ def first_row(itrail: NDArray, itrail_last: NDArray, var_side: int, value: int) 
     :rtype: int
     """
     found = -1
-    row = itrail_last[var_side]
+    row = itrail_last[np.uint64(var_side)]
     while row >= 0 and not is_stronger(var_side, value, itrail[row, ITRAIL_VALUE]):
         found = row
         jump = itrail[row, ITRAIL_JUMP]
@@ -227,17 +227,18 @@ def mark_literal(
     if itrail[row, ITRAIL_CHOICEPOINT] == 0 or itrail[row, ITRAIL_REASON_KIND] == REASON_ROOT:
         return marked_nb, 0, True
     level_delta = 0
-    old_row = marks[var_side, MARK_ROW]
+    bound = np.uint64(var_side)
+    old_row = marks[bound, MARK_ROW]
     if old_row >= 0:
-        if not is_stronger(var_side, value, marks[var_side, MARK_VALUE]):
+        if not is_stronger(var_side, value, marks[bound, MARK_VALUE]):
             return marked_nb, 0, True
         if itrail[old_row, ITRAIL_CHOICEPOINT] == level:
             level_delta = -1
     elif old_row == MARK_NONE:
-        marked[marked_nb] = var_side
+        marked[np.uint64(marked_nb)] = var_side
         marked_nb += 1
-    marks[var_side, MARK_ROW] = row
-    marks[var_side, MARK_VALUE] = value
+    marks[bound, MARK_ROW] = row
+    marks[bound, MARK_VALUE] = value
     if itrail[row, ITRAIL_CHOICEPOINT] == level:
         level_delta += 1
     return marked_nb, level_delta, True
@@ -417,12 +418,12 @@ def explain_clause_and_mark(
     """
     lcg_statistics[STATS_LCG_IDX_CLAUSE_EXPLANATION_NB] += 1
     level_delta = 0
-    for lit in range(clause_start[clause], clause_start[clause + 1]):
-        lit_var_side = clause_lits[lit, LIT_VAR_SIDE]
+    for lit in range(clause_start[np.uint64(clause)], clause_start[np.uint64(clause + 1)]):
+        lit_var_side = clause_lits[np.uint64(lit), LIT_VAR_SIDE]
         if lit_var_side == var_side:
             continue
-        negation_var_side, negation_value = lit_negate(lit_var_side, clause_lits[lit, LIT_VALUE])
-        root_value = initial_domains[negation_var_side >> 1, negation_var_side & 1]
+        negation_var_side, negation_value = lit_negate(lit_var_side, clause_lits[np.uint64(lit), LIT_VALUE])
+        root_value = initial_domains[np.uint64(negation_var_side >> 1), negation_var_side & 1]
         if not is_stronger(negation_var_side, negation_value, root_value):
             continue
         marked_nb, delta, is_true = mark_literal(
@@ -783,7 +784,7 @@ def analyze_conflict(
     level = 0
     level_lit_nb = 0
     for idx in range(marked_nb):
-        lit_level = itrail[marks[marked[idx], MARK_ROW], ITRAIL_CHOICEPOINT]
+        lit_level = itrail[np.uint64(marks[np.uint64(marked[idx]), MARK_ROW]), ITRAIL_CHOICEPOINT]
         if lit_level > level:
             level = lit_level
             level_lit_nb = 1
@@ -797,7 +798,7 @@ def analyze_conflict(
     # lower level
     while level_lit_nb > 0 and row >= 0 and itrail[row, ITRAIL_CHOICEPOINT] >= level:
         var_side = itrail[row, ITRAIL_VAR_SIDE]
-        if marks[var_side, MARK_ROW] == row:
+        if marks[np.uint64(var_side), MARK_ROW] == row:
             if level_lit_nb == 1 and kept_nb == 0:
                 uip = var_side
                 break
