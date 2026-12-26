@@ -110,7 +110,7 @@ from nucs.solvers.lcg.lcg_algorithm import (
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, lit_negate
 from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
-from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
+from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.state import utrail_undo
 from nucs.solvers.tree_search_solver import (
@@ -489,8 +489,9 @@ class LcgSolver(TreeSearchSolver):
                 self.choicepoints,
                 self.choicepoint_top,
                 self.triggered_propagators,
-                self.flat_searches.decision_variables,
+                self.decision_variables,
                 self.flat_searches.decision_variables_offsets,
+                self.live_lists,
                 self.var_heuristic_fcts,
                 self.flat_searches.var_heuristic_params,
                 self.flat_searches.var_heuristic_params_offsets,
@@ -603,6 +604,7 @@ def run_search_loop(
     triggered_propagators: NDArray,
     decision_variables: NDArray,
     decision_variables_offsets: NDArray,
+    live_lists: NDArray,
     var_heuristic_fcts: VariableHeuristicFunctions,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
@@ -713,10 +715,13 @@ def run_search_loop(
     :type choicepoint_top: NDArray
     :param triggered_propagators: the Numpy array of triggered propagators
     :type triggered_propagators: NDArray
-    :param decision_variables: the concatenation of the per-search decision variable arrays
+    :param decision_variables: the concatenation of the per-search decision variable arrays, followed by the cells of
+                               the live lists
     :type decision_variables: NDArray
     :param decision_variables_offsets: the CSR offsets delimiting each search's slice of decision_variables
     :type decision_variables_offsets: NDArray
+    :param live_lists: the rows of the live lists, see nucs.solvers.live_lists
+    :type live_lists: NDArray
     :param var_heuristic_fcts: the typed list of variable heuristic functions, one per search
     :type var_heuristic_fcts: VariableHeuristicFunctions
     :param var_heuristic_params: the flattened concatenation of the per-search variable heuristic parameter arrays
@@ -902,6 +907,7 @@ def run_search_loop(
         # between two conflicts, no pending conflict names a clause, so the reduction can renumber them
         if lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] >= store_top[STORE_REDUCTION_CONFLICT_NB]:
             return SOLVER_REDUCE_CLAUSES, None
+        record_level(search_control, choicepoint_top)
         status = stop_status(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
@@ -1022,6 +1028,7 @@ def run_search_loop(
                 variable = var_side >> 1
             else:
                 search_idx, variable = select_variable(
+                    state,
                     domains,
                     entailed,
                     offsets,
@@ -1034,6 +1041,8 @@ def run_search_loop(
                     variable_searches,
                     decision_variables,
                     decision_variables_offsets,
+                    live_lists,
+                    choicepoint_top,
                     var_heuristic_fcts,
                     var_heuristic_params,
                     var_heuristic_params_offsets,

@@ -39,7 +39,7 @@ from nucs.solvers.choicepoints import backtrack, branch
 from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
-from nucs.solvers.search_steps import record_decision, record_failure, select_variable, stop_status
+from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.tree_search_solver import (
     SOLVER_RUNNING,
@@ -158,8 +158,9 @@ class BacktrackSolver(TreeSearchSolver):
             self.choicepoint_top,
             self.triggered_propagators,
             self.consistency_alg_fcts,
-            self.flat_searches.decision_variables,
+            self.decision_variables,
             self.flat_searches.decision_variables_offsets,
+            self.live_lists,
             self.var_heuristic_fcts,
             self.flat_searches.var_heuristic_params,
             self.flat_searches.var_heuristic_params_offsets,
@@ -203,6 +204,7 @@ def run_search_loop(
     consistency_alg_fcts: ConsistencyAlgorithmFunctions,
     decision_variables: NDArray,
     decision_variables_offsets: NDArray,
+    live_lists: NDArray,
     var_heuristic_fcts: VariableHeuristicFunctions,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
@@ -269,10 +271,13 @@ def run_search_loop(
     :type triggered_propagators: NDArray
     :param consistency_alg_fcts: a 1-element list holding the consistency algorithm function
     :type consistency_alg_fcts: ConsistencyAlgorithmFunctions
-    :param decision_variables: the concatenation of the per-search decision variable arrays
+    :param decision_variables: the concatenation of the per-search decision variable arrays, followed by the cells of
+                               the live lists
     :type decision_variables: NDArray
     :param decision_variables_offsets: the CSR offsets delimiting each search's slice of decision_variables
     :type decision_variables_offsets: NDArray
+    :param live_lists: the rows of the live lists, see nucs.solvers.live_lists
+    :type live_lists: NDArray
     :param var_heuristic_fcts: the typed list of variable heuristic functions, one per search
     :type var_heuristic_fcts: VariableHeuristicFunctions
     :param var_heuristic_params: the flattened concatenation of the per-search variable heuristic parameter arrays
@@ -323,6 +328,7 @@ def run_search_loop(
     consistency_alg_fct = consistency_alg_fcts[0]
     max_choicepoint = len(choicepoints) - 3  # a ternary split pushes two choice points and marks a third
     while True:
+        record_level(search_control, choicepoint_top)
         status = stop_status(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
@@ -358,6 +364,7 @@ def run_search_loop(
         variable = -1
         if problem_status == PROBLEM_UNBOUND:
             search_idx, variable = select_variable(
+                state,
                 domains,
                 entailed,
                 offsets,
@@ -370,6 +377,8 @@ def run_search_loop(
                 variable_searches,
                 decision_variables,
                 decision_variables_offsets,
+                live_lists,
+                choicepoint_top,
                 var_heuristic_fcts,
                 var_heuristic_params,
                 var_heuristic_params_offsets,

@@ -63,6 +63,16 @@ conflicts, for a heuristic that needs them:
 
 A heuristic must only read them.
 
+Deep in the search, most of the decision variables are bound. When the choice does not depend on the bound variables, and
+is :code:`-1` only when all of them are bound, register the heuristic with :code:`ignores_bound=True`: the solver can
+then leave out bound variables from :code:`decision_variables`, in the same order, and the scan is shorter. By default,
+the heuristic gets all the decision variables of its search.
+
+.. code-block:: python
+   :linenos:
+
+   MY_VAR_HEURISTIC = register_var_heuristic(my_var_heuristic, ignores_bound=True)
+
 Failure-count search
 ####################
 

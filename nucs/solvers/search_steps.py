@@ -19,17 +19,29 @@ and a decision. The loops differ only in how they decide, propagate and backtrac
 Each step is inlined, so that each loop compiles as one function.
 """
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.numba_helper import VariableHeuristicFunctions
 from nucs.solvers.interrupter import INTERRUPTION_DEADLINE, INTERRUPTION_EXTERNAL
+from nucs.solvers.live_lists import (
+    LIVE_LIST_END,
+    LIVE_LIST_SEARCH,
+    LIVE_LIST_START,
+    live_lists_pop,
+    live_lists_update,
+)
+from nucs.solvers.state import unbound_index
 from nucs.solvers.tree_search_solver import (
     SEARCH_CONTROL_CONFLICT_VARIABLE,
     SEARCH_CONTROL_DECISION_VARIABLE,
     SEARCH_CONTROL_FAILURE_NB,
     SEARCH_CONTROL_LAST_CONFLICT,
+    SEARCH_CONTROL_LEVEL,
+    SEARCH_CONTROL_LIVE_LIST_NB,
+    SEARCH_CONTROL_LIVE_SEARCH_NB,
     SEARCH_CONTROL_RESTART_LIMIT,
     SOLVER_CHOICEPOINTS_FULL,
     SOLVER_INTERRUPTED,
@@ -88,6 +100,7 @@ def stop_status(
 
 @njit(cache=True, inline="always")
 def select_variable(
+    state: NDArray,
     domains: NDArray,
     entailed: NDArray,
     offsets: NDArray,
@@ -100,6 +113,8 @@ def select_variable(
     variable_searches: NDArray,
     decision_variables: NDArray,
     decision_variables_offsets: NDArray,
+    live_lists: NDArray,
+    choicepoint_top: NDArray,
     var_heuristic_fcts: VariableHeuristicFunctions,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
@@ -112,6 +127,11 @@ def select_variable(
     last-conflict (Lecoutre et al. 2009), the variable of the last refuted decision, while unbound, takes the decision
     of the search that owns it; the earlier searches have no unbound variable, so the order of the searches stays.
 
+    A heuristic that ignores the bound variables gets a live list (nucs.solvers.live_lists), and its search is not
+    called again below the node where all its variables are bound.
+
+    :param state: the state of the search, whose last cell is the number of unbound variables
+    :type state: NDArray
     :param domains: the domains of the variables
     :type domains: NDArray
     :param entailed: the entailment flags of the propagators
@@ -136,6 +156,10 @@ def select_variable(
     :type decision_variables: NDArray
     :param decision_variables_offsets: the offsets of the decision variables of each search
     :type decision_variables_offsets: NDArray
+    :param live_lists: the rows of the live lists
+    :type live_lists: NDArray
+    :param choicepoint_top: the index of the top of the choice points as a Numpy array
+    :type choicepoint_top: NDArray
     :param var_heuristic_fcts: the variable heuristic of each search
     :type var_heuristic_fcts: VariableHeuristicFunctions
     :param var_heuristic_params: the parameters of the variable heuristics, one after the other
@@ -148,10 +172,17 @@ def select_variable(
     :return: the search that owns the decision, and the variable, -1 when no search has an unbound variable
     :rtype: Tuple[int, int]
     """
+    level = choicepoint_top[0]
+    live_list_nb = live_lists_pop(
+        live_lists, search_control[SEARCH_CONTROL_LIVE_LIST_NB], search_control[SEARCH_CONTROL_LEVEL]
+    )
+    search_control[SEARCH_CONTROL_LEVEL] = level
+    # the earlier searches have no unbound variable
+    first_search_idx = live_lists[live_list_nb - 1, LIVE_LIST_SEARCH] if live_list_nb > 0 else 0
     search_idx = 0
     variable = -1
     conflict_variable = search_control[SEARCH_CONTROL_CONFLICT_VARIABLE]
-    for search_idx in range(len(decision_variables_offsets) - 1):
+    for search_idx in range(first_search_idx, len(decision_variables_offsets) - 1):
         if (
             conflict_variable >= 0
             and variable_searches[conflict_variable] == search_idx
@@ -159,8 +190,23 @@ def select_variable(
         ):
             variable = conflict_variable
         else:
+            start = decision_variables_offsets[search_idx]
+            end = decision_variables_offsets[search_idx + 1]
+            if search_idx < search_control[SEARCH_CONTROL_LIVE_SEARCH_NB]:
+                live_list_nb = live_lists_update(
+                    domains,
+                    decision_variables,
+                    decision_variables_offsets,
+                    live_lists,
+                    live_list_nb,
+                    level,
+                    search_idx,
+                    state[unbound_index(state)],
+                )
+                start = live_lists[live_list_nb - 1, LIVE_LIST_START]
+                end = live_lists[live_list_nb - 1, LIVE_LIST_END]
             variable = var_heuristic_fcts[search_idx](
-                decision_variables[decision_variables_offsets[search_idx] : decision_variables_offsets[search_idx + 1]],
+                decision_variables[start:end],
                 domains,
                 entailed,
                 offsets,
@@ -175,7 +221,21 @@ def select_variable(
             )
         if variable != -1:
             break
+    search_control[SEARCH_CONTROL_LIVE_LIST_NB] = live_list_nb
     return search_idx, variable
+
+
+@njit(cache=True, inline="always")
+def record_level(search_control: NDArray, choicepoint_top: NDArray) -> None:
+    """
+    Keeps the lowest level since the last choice, for the live lists. Each node calls it, before its choice.
+
+    :param search_control: the control of the search, see SEARCH_CONTROL_*
+    :type search_control: NDArray
+    :param choicepoint_top: the index of the top of the choice points as a Numpy array
+    :type choicepoint_top: NDArray
+    """
+    search_control[SEARCH_CONTROL_LEVEL] = min(search_control[SEARCH_CONTROL_LEVEL], np.int64(choicepoint_top[0]))
 
 
 @njit(cache=True, inline="always")

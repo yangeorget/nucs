@@ -36,7 +36,7 @@ if __name__ == "__main__":
         decision_variables = list(range(2 * n))
         problem = TSPProblem(costs)
         costs = costs + costs
-        tsp_var_heuristic_idx = register_var_heuristic(tsp_var_heuristic)
+        tsp_var_heuristic_idx = register_var_heuristic(tsp_var_heuristic, ignores_bound=True)
         solver = BacktrackSolver(
             problem,
             **solver_kwargs_from_args(
