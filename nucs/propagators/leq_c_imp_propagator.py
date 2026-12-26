@@ -14,6 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MIN, PROP_ENTAILMENT
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import clear_guards, decide_leq_c, filter_leq_c, fix_implying, guard_possible_leq_c
 
 
@@ -38,7 +39,7 @@ def get_triggers_leq_c_imp(n: int, variable: int, parameters: NDArray) -> int:
     return EVENT_MASK_MAX if variable == 2 else EVENT_MASK_MIN
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_leq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements the half reification :math:`b \\rightarrow x \\leq y + a_0`.

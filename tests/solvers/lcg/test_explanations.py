@@ -69,6 +69,7 @@ from nucs.solvers.lcg.implication_trail import (
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE
+from nucs.solvers.tree_search_solver import SOLVER_SOLUTION
 from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_LCG_MAX
 from tests.solvers.lcg.test_implication_trail import random_trails
 
@@ -279,8 +280,8 @@ class TestExplanations:
 
     def test_a_row_records_the_copy_that_the_call_narrowed(self) -> None:
         solver = LcgSolver(count_with_its_count_in_the_list(), debug=True)
-        _, solution = solver._run_search_loop()
-        assert solution is not None and solution.tolist() == [1, 2, 1]
+        assert solver._run_search_loop() == SOLVER_SOLUTION
+        assert solver.domains[:, DOMAIN_MIN].tolist() == [1, 2, 1]
         # the columns of the reason: the node of the clause propagation is not part of it
         rows = solver.itrail[: solver.itrail_top[0], :ITRAIL_NODE].tolist()
         # [x1 >= 1] at the root, by the propagator 0, in a call that starts at row 0, through the copy at index 3

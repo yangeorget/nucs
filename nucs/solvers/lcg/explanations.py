@@ -29,6 +29,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.numba_helper import njit_allocating, njit_no_refcount
 from nucs.problems.problem import INFO_ALGORITHM, OFFSETS_PARAM, OFFSETS_STATE, OFFSETS_VARIABLE
 from nucs.propagators.explanations import EXPLAIN_SIDE, EXPLAIN_VALUE, EXPLAIN_VAR_IDX
 from nucs.propagators.propagators import call_compute_domains, call_explain
@@ -112,7 +113,7 @@ def prop_variable_range(offsets: NDArray, prop_idx: int) -> tuple[int, int]:
 
 
 # no refcount runtime: explain_and_mark calls it (see analyze_conflict)
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def explain_propagator(
     explain_addrs: NDArray,
     propagator_infos: NDArray,
@@ -195,7 +196,7 @@ def explain_propagator(
 
 
 # no refcount runtime: explain_and_mark calls it (see analyze_conflict)
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def explanation_literals(
     explanation: NDArray,
     row_nb: int,
@@ -344,7 +345,7 @@ def first_copies(variables: NDArray) -> NDArray:
     return first_copy
 
 
-@njit(cache=True)
+@njit_allocating
 def check_explanations(
     compute_domains_addrs: NDArray,
     explain_addrs: NDArray,

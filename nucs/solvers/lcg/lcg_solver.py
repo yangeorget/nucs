@@ -22,7 +22,8 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import BB_BOUND, BB_VALUE, BB_VARIABLE, DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_INFO
-from nucs.numba_helper import DomainHeuristicFunctions, VariableHeuristicFunctions, addresses_from_functions
+from nucs.heuristics.heuristics import TYPE_DOM_HEURISTIC
+from nucs.numba_helper import addresses_from_functions, function_at, njit_no_refcount
 from nucs.problems.problem import INFO_ALGORITHM, PROBLEM_BOUND, PROBLEM_INCONSISTENT, PROBLEM_UNBOUND, Problem
 from nucs.propagators.propagators import (
     ALG_DUMMY,
@@ -114,11 +115,12 @@ from nucs.solvers.search_steps import record_decision, record_failure, record_le
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.state import utrail_undo
 from nucs.solvers.tree_search_solver import (
+    SOLVER_NO_SOLUTION,
     SOLVER_RESTART,
     SOLVER_RUNNING,
+    SOLVER_SOLUTION,
     TreeSearchSolver,
     double_rows,
-    get_solution,
 )
 from nucs.statistics import (
     STATS_IDX_SOLUTION_NB,
@@ -137,13 +139,12 @@ logger = logging.getLogger(__name__)
 
 # Why the search loop of LcgSolver, or learn_and_backjump, returned, in addition to the SOLVER_* statuses. LcgSolver
 # handles these itself.
-SOLVER_ITRAIL_FULL = 5
-SOLVER_ITRAIL_INVALID = 6  # debug mode: the implication trail does not agree with the state
-SOLVER_EXPLANATION_INVALID = 7  # debug mode: an explanation is not proven correct
-SOLVER_CLAUSES_FULL = 8  # the clause store, or the clause log, is full: the conflict stays pending
-SOLVER_NO_UIP = 9  # a nogood of the decisions has no UIP: a level has two decisions, which the search never does
-SOLVER_REDUCE_CLAUSES = 10  # the conflicts reached the limit of the next reduction
-SOLVER_NO_SOLUTION = 11  # only from learn_and_backjump: the clause is empty or false at level 0
+SOLVER_ITRAIL_FULL = 7
+SOLVER_ITRAIL_INVALID = 8  # debug mode: the implication trail does not agree with the state
+SOLVER_EXPLANATION_INVALID = 9  # debug mode: an explanation is not proven correct
+SOLVER_CLAUSES_FULL = 10  # the clause store, or the clause log, is full: the conflict stays pending
+SOLVER_NO_UIP = 11  # a nogood of the decisions has no UIP: a level has two decisions, which the search never does
+SOLVER_REDUCE_CLAUSES = 12  # the conflicts reached the limit of the next reduction
 
 # The LBD of the clause of a conflict with no UIP at the level of the assumptions: its literals are on that level and
 # below
@@ -460,18 +461,18 @@ class LcgSolver(TreeSearchSolver):
             set_conflict(self.pending_conflict, CONFLICT_DECISIONS, -1, 0, self.itrail_top[0])
         return True
 
-    def _run_search_loop(self) -> tuple[int, NDArray | None]:
+    def _run_search_loop(self) -> int:
         """
         Runs the compiled search loop until it returns.
 
         It grows the implication trail and the clause store (and the log in debug mode), reduces the store when the loop
         asks, and calls the loop again.
 
-        :return: why the loop returned, and the solution when it found one
-        :rtype: Tuple[int, Optional[NDArray]]
+        :return: why the loop returned
+        :rtype: int
         """
         while True:
-            status, solution = run_search_loop(
+            status = run_search_loop(
                 self.statistics,
                 self.lcg_statistics,
                 self.problem.propagator_infos,
@@ -492,11 +493,11 @@ class LcgSolver(TreeSearchSolver):
                 self.decision_variables,
                 self.flat_searches.decision_variables_offsets,
                 self.live_lists,
-                self.var_heuristic_fcts,
+                self.var_heuristic_addrs,
                 self.flat_searches.var_heuristic_params,
                 self.flat_searches.var_heuristic_params_offsets,
                 self.flat_searches.var_heuristic_params_shapes,
-                self.dom_heuristic_fcts,
+                self.dom_heuristic_addrs,
                 self.flat_searches.dom_heuristic_params,
                 self.flat_searches.dom_heuristic_params_offsets,
                 self.flat_searches.dom_heuristic_params_shapes,
@@ -580,10 +581,10 @@ class LcgSolver(TreeSearchSolver):
                     " (EXPLANATION_* in nucs/solvers/lcg/explanations.py)"
                 )
             else:
-                return status, solution
+                return status
 
 
-@njit(cache=True, nogil=True)
+@njit(cache=True, nogil=True, _nrt=False)  # type: ignore[call-overload]
 def run_search_loop(
     statistics: NDArray,
     lcg_statistics: NDArray,
@@ -605,11 +606,11 @@ def run_search_loop(
     decision_variables: NDArray,
     decision_variables_offsets: NDArray,
     live_lists: NDArray,
-    var_heuristic_fcts: VariableHeuristicFunctions,
+    var_heuristic_addrs: NDArray,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
     var_heuristic_params_shapes: NDArray,
-    dom_heuristic_fcts: DomainHeuristicFunctions,
+    dom_heuristic_addrs: NDArray,
     dom_heuristic_params: NDArray,
     dom_heuristic_params_offsets: NDArray,
     dom_heuristic_params_shapes: NDArray,
@@ -656,7 +657,7 @@ def run_search_loop(
     pending_conflict: NDArray,
     assumptions: NDArray,
     assumption_level: NDArray,
-) -> tuple[int, NDArray | None]:
+) -> int:
     """
     The search loop of LcgSolver: searches for one solution, as the run_search_loop of BacktrackSolver.
 
@@ -722,16 +723,16 @@ def run_search_loop(
     :type decision_variables_offsets: NDArray
     :param live_lists: the rows of the live lists, see nucs.solvers.live_lists
     :type live_lists: NDArray
-    :param var_heuristic_fcts: the typed list of variable heuristic functions, one per search
-    :type var_heuristic_fcts: VariableHeuristicFunctions
+    :param var_heuristic_addrs: the compiled address of the variable heuristic of each search
+    :type var_heuristic_addrs: NDArray
     :param var_heuristic_params: the flattened concatenation of the per-search variable heuristic parameter arrays
     :type var_heuristic_params: NDArray
     :param var_heuristic_params_offsets: the CSR offsets delimiting each search's slice of var_heuristic_params
     :type var_heuristic_params_offsets: NDArray
     :param var_heuristic_params_shapes: the 2d shape of each search's variable heuristic parameter array
     :type var_heuristic_params_shapes: NDArray
-    :param dom_heuristic_fcts: the typed list of domain heuristic functions, one per search
-    :type dom_heuristic_fcts: DomainHeuristicFunctions
+    :param dom_heuristic_addrs: the compiled address of the domain heuristic of each search
+    :type dom_heuristic_addrs: NDArray
     :param dom_heuristic_params: the flattened concatenation of the per-search domain heuristic parameter arrays
     :type dom_heuristic_params: NDArray
     :param dom_heuristic_params_offsets: the CSR offsets delimiting each search's slice of dom_heuristic_params
@@ -837,12 +838,12 @@ def run_search_loop(
     :param assumption_level: the level of the assumptions, 0 when no level holds them, as a one-cell array
     :type assumption_level: NDArray
 
-    :return: why the loop returned, and the solution when it found one
-    :rtype: Tuple[int, Optional[NDArray]]
+    :return: why the loop returned
+    :rtype: int
     """
     max_choicepoint = len(choicepoints) - 2  # a decision pushes one choice point and marks a second
     if root_failed[0]:
-        return SOLVER_RUNNING, None
+        return SOLVER_NO_SOLUTION
     while True:
         # the nogood of a solution, or a conflict whose clause had no room in the store, which has grown since
         if pending_conflict[CONFLICT_KIND] != CONFLICT_NONE:
@@ -900,13 +901,11 @@ def run_search_loop(
             )
             if status == SOLVER_RESTART:
                 return restart_status(state, itrail, itrail_top, choicepoints, choicepoint_top, saved_values)
-            if status == SOLVER_NO_SOLUTION:
-                return SOLVER_RUNNING, None
             if status != SOLVER_RUNNING:
-                return status, None
+                return status
         # between two conflicts, no pending conflict names a clause, so the reduction can renumber them
         if lcg_statistics[STATS_LCG_IDX_CONFLICT_NB] >= store_top[STORE_REDUCTION_CONFLICT_NB]:
-            return SOLVER_REDUCE_CLAUSES, None
+            return SOLVER_REDUCE_CLAUSES
         record_level(search_control, choicepoint_top)
         status = stop_status(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
@@ -914,12 +913,12 @@ def run_search_loop(
         if status != SOLVER_RUNNING:
             if status == SOLVER_RESTART:
                 return restart_status(state, itrail, itrail_top, choicepoints, choicepoint_top, saved_values)
-            return status, None
+            return status
         # lcg_algorithm makes sure that the rows of each call and of the next step fit
         if debug and not is_itrail_valid(
             state, initial_domains, itrail, itrail_top, itrail_last, choicepoints, choicepoint_top
         ):
-            return SOLVER_ITRAIL_INVALID, None
+            return SOLVER_ITRAIL_INVALID
         first_row = itrail_top[0]
         problem_status = lcg_algorithm(
             statistics,
@@ -979,16 +978,16 @@ def run_search_loop(
             if row != EXPLANATIONS_VALID:
                 explanation_report[0] = row
                 explanation_report[1] = verdict
-                return SOLVER_EXPLANATION_INVALID, None
+                return SOLVER_EXPLANATION_INVALID
         if problem_status == PROBLEM_ITRAIL_FULL:
-            return SOLVER_ITRAIL_FULL, None
+            return SOLVER_ITRAIL_FULL
         if debug and not is_itrail_valid(
             state, initial_domains, itrail, itrail_top, itrail_last, choicepoints, choicepoint_top
         ):
-            return SOLVER_ITRAIL_INVALID, None
+            return SOLVER_ITRAIL_INVALID
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
-            return SOLVER_RUNNING, get_solution(domains)
+            return SOLVER_SOLUTION
         # -1 when there is no variable to branch on; var_side is the bound of the pending literal of an interior EQ, -1
         # when the heuristics choose
         search_idx = 0
@@ -1019,9 +1018,9 @@ def run_search_loop(
                 continue
             if assumption_status == ASSUMPTIONS_FALSE:
                 # the clauses refute the neighborhood at level 0
-                return SOLVER_RESTART, None
+                return SOLVER_RESTART
             if assumption_status == ASSUMPTIONS_ROOM:
-                return SOLVER_ITRAIL_FULL, None
+                return SOLVER_ITRAIL_FULL
         if problem_status == PROBLEM_UNBOUND:
             var_side, value = take_pending_lit(state, pending_lit)
             if var_side >= 0:
@@ -1043,7 +1042,7 @@ def run_search_loop(
                     decision_variables_offsets,
                     live_lists,
                     choicepoint_top,
-                    var_heuristic_fcts,
+                    var_heuristic_addrs,
                     var_heuristic_params,
                     var_heuristic_params_offsets,
                     var_heuristic_params_shapes,
@@ -1058,7 +1057,7 @@ def run_search_loop(
         if var_side < 0:
             # decision_literal gives the literal to apply now, and puts the second literal of an interior EQ in
             # pending_lit
-            kind, split_value = dom_heuristic_fcts[search_idx](
+            kind, split_value = function_at(dom_heuristic_addrs, search_idx, TYPE_DOM_HEURISTIC)(
                 domains,
                 variable,
                 saved_values,
@@ -1243,7 +1242,7 @@ def restart_status(
     choicepoints: NDArray,
     choicepoint_top: NDArray,
     saved_values: NDArray,
-) -> tuple[int, NDArray | None]:
+) -> int:
     """
     Saves the values that a restart unbinds, and returns the status of a restart.
 
@@ -1262,15 +1261,15 @@ def restart_status(
     :param saved_values: the saved value of each variable
     :type saved_values: NDArray
 
-    :return: SOLVER_RESTART and no solution
-    :rtype: Tuple[int, Optional[NDArray]]
+    :return: SOLVER_RESTART
+    :rtype: int
     """
     if choicepoint_top[0] > 0:
         save_bound_values(state, itrail, itrail_top, choicepoints[0, CHOICEPOINT_ITRAIL_MARK], saved_values)
-    return SOLVER_RESTART, None
+    return SOLVER_RESTART
 
 
-@njit(cache=True)
+@njit_no_refcount
 def learn_and_backjump(
     statistics: NDArray,
     lcg_statistics: NDArray,

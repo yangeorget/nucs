@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_by_deletion, write_literal
 
 # what scan_fixed_successors finds
@@ -51,7 +52,7 @@ def get_state_circuit_chains(n: int, parameters: Sequence[int]) -> tuple[int, in
     return 0, 3 * n
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces that the successors form one circuit, in O(n), from what the fixed successors rule out.
@@ -118,7 +119,7 @@ def compute_domains_circuit_chains(domains: NDArray, parameters: NDArray, prop_s
             return PROP_CONSISTENCY
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _excluded(i: int, j: int, fixed_pred: NDArray, chain_start: NDArray) -> bool:
     """
     Returns whether the fixed successors rule out node j as the successor of node i.

@@ -100,7 +100,7 @@ class TestSearchSteps:
             flat.decision_variables_offsets,
             solver.live_lists,
             solver.choicepoint_top,
-            solver.var_heuristic_fcts,
+            solver.var_heuristic_addrs,
             flat.var_heuristic_params,
             flat.var_heuristic_params_offsets,
             flat.var_heuristic_params_shapes,

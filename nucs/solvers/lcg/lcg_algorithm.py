@@ -26,6 +26,7 @@ from nucs.constants import (
     PROP_FLAG_REPORTS_CHANGES,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.problems.problem import (
     INFO_ALGORITHM,
     INFO_COPIES,
@@ -69,7 +70,7 @@ PROBLEM_ITRAIL_FULL = 3
 
 
 # compiled without the refcount runtime, with the two rules of bc_algorithm; test_lcg_algorithm.py checks both
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def lcg_algorithm(
     statistics: NDArray,
     propagator_weights: NDArray,

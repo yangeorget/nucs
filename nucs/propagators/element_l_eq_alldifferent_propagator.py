@@ -12,7 +12,6 @@
 ###############################################################################
 import sys
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -23,9 +22,10 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces :math:`l_i = v` when alldifferent(l).
@@ -107,7 +107,8 @@ def compute_domains_element_l_eq_alldifferent(domains: NDArray, parameters: NDAr
     if i[DOMAIN_MIN] == i[DOMAIN_MAX]:
         idx = i[DOMAIN_MIN]
         if l[idx, DOMAIN_MIN] != v[DOMAIN_MIN] or l[idx, DOMAIN_MAX] != v[DOMAIN_MAX]:
-            l[idx] = v
+            l[idx, DOMAIN_MIN] = v[DOMAIN_MIN]
+            l[idx, DOMAIN_MAX] = v[DOMAIN_MAX]
             l_changed = True
         if v[DOMAIN_MIN] == v[DOMAIN_MAX]:
             return PROP_ENTAILMENT

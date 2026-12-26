@@ -22,12 +22,13 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_by_deletion
 
 # The bounds of the int32 domains: a bound widened to one of them says nothing, since every value lies between them.
 
 
-@njit(cache=True)
+@njit_no_refcount
 def prod_hull(xl: int, xu: int, yl: int, yu: int) -> tuple[int, int]:
     """
     Returns the (min, max) hull of x * y over [xl, xu] x [yl, yu] (the bilinear extrema are at the corners).
@@ -42,7 +43,7 @@ def prod_hull(xl: int, xu: int, yl: int, yu: int) -> tuple[int, int]:
     return min(min(p1, p2), min(p3, p4)), max(max(p1, p2), max(p3, p4))
 
 
-@njit(cache=True)
+@njit_no_refcount
 def div_lo(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     """
     Returns ceil(min(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a denominator interval
@@ -57,7 +58,7 @@ def div_lo(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     )
 
 
-@njit(cache=True)
+@njit_no_refcount
 def div_hi(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     """
     Returns floor(max(num / den)) over the corners of [num_min, num_max] x [den_min, den_max], for a denominator
@@ -72,7 +73,7 @@ def div_hi(num_min: int, num_max: int, den_min: int, den_max: int) -> int:
     )
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_mul_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x * y = z`.

@@ -12,7 +12,6 @@
 ###############################################################################
 from collections.abc import Sequence
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -23,6 +22,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
 def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
@@ -43,7 +43,7 @@ def value_precede_chain_parameters(chain: Sequence[int]) -> list[int]:
     return [len(chain), base, *chain, *table]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_value_precede_chain(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements value_precede_chain: the first occurrences of c[0], ..., c[k-1] in x come in this order (a value can be

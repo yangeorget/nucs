@@ -36,6 +36,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DECISION_EQ, DECISION_LE, DOMAIN_MAX, DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK, CHOICEPOINT_UTRAIL_MARK
 from nucs.solvers.lcg.clause_store import assert_literal
 from nucs.solvers.lcg.implication_trail import ITRAIL_STEP_ROW_NB, REASON_DECISION, itrail_push_events
@@ -150,7 +151,7 @@ def open_choicepoint(utrail_top: NDArray, choicepoints: NDArray, choicepoint_top
     return choicepoint
 
 
-@njit(cache=True)
+@njit_no_refcount
 def decide(
     state: NDArray,
     utrail_log: NDArray,
@@ -232,7 +233,7 @@ def decide(
     itrail_top[0] = itrail_sz
 
 
-@njit(cache=True)
+@njit_no_refcount
 def decide_assumptions(
     state: NDArray,
     utrail_log: NDArray,

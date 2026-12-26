@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_naive, write_literal
 from nucs.propagators.guards import clear_guard, guard_nothing, tighten_guard
 
@@ -103,7 +104,7 @@ def guard_element(
     prop_state[STATE_ELEMENT_GUARDS] = 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces :math:`l_i = v`.
@@ -163,7 +164,8 @@ def compute_domains_element_l_eq(domains: NDArray, parameters: NDArray, prop_sta
     if i[DOMAIN_MIN] == i[DOMAIN_MAX]:
         idx = i[DOMAIN_MIN]
         if l[idx, DOMAIN_MIN] != v[DOMAIN_MIN] or l[idx, DOMAIN_MAX] != v[DOMAIN_MAX]:
-            l[idx] = v
+            l[idx, DOMAIN_MIN] = v[DOMAIN_MIN]
+            l[idx, DOMAIN_MAX] = v[DOMAIN_MAX]
             l_changed = True
         if v[DOMAIN_MIN] == v[DOMAIN_MAX]:
             return PROP_ENTAILMENT

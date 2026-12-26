@@ -16,7 +16,6 @@ from abc import abstractmethod
 from collections.abc import Callable, Iterator, Sequence
 
 import numpy as np
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -38,7 +37,6 @@ from nucs.heuristics.heuristics import (
 )
 from nucs.numba_helper import (
     addresses_from_functions,
-    build_function_ptrs,
 )
 from nucs.problems.problem import INFO_ALGORITHM, INFO_PRIORITY, OFFSETS_VARIABLE, Problem
 from nucs.propagators.propagators import (
@@ -69,13 +67,16 @@ logger = logging.getLogger(__name__)
 
 # Why a search loop returned. The undo trail and the choice point stack cannot grow inside @njit: when one is full, the
 # search stops, the solver grows it and the search resumes with no loss.
-SOLVER_RUNNING = 0  # a solution, or the search is over
-SOLVER_UTRAIL_FULL = 1  # the undo trail is full
-SOLVER_CHOICEPOINTS_FULL = 2  # the choice point stack is full
-SOLVER_INTERRUPTED = 3  # interrupt() stopped the search
-SOLVER_RESTART = 4  # the descent reached its failure limit
+SOLVER_RUNNING = 0  # no reason to return: the steps of a loop give it, never a loop
+SOLVER_SOLUTION = 1  # the domains are a solution, which the caller copies: a loop cannot make an array
+SOLVER_NO_SOLUTION = 2  # no solution is left
+SOLVER_UTRAIL_FULL = 3  # the undo trail is full
+SOLVER_CHOICEPOINTS_FULL = 4  # the choice point stack is full
+SOLVER_INTERRUPTED = 5  # interrupt() stopped the search
+SOLVER_RESTART = 6  # the descent reached its failure limit
 
-# The cells of search_control: the state of the restarts, of last-conflict and of the live lists. This is solver state: it is not trailed.
+# The cells of search_control: the state of the restarts, of last-conflict and of the live lists. This is solver state:
+# it is not trailed.
 SEARCH_CONTROL_RESTART_LIMIT = 0  # -1 for no restart
 SEARCH_CONTROL_FAILURE_NB = 1  # the failures since the last start from the root
 SEARCH_CONTROL_LAST_CONFLICT = 2
@@ -220,11 +221,10 @@ class TreeSearchSolver(Solver):
             np.unique(self.problem.propagator_infos[:, INFO_ALGORITHM]),
             ALG_DUMMY,
         )
-        # Numba typed lists under the JIT, Python lists without it
-        self.var_heuristic_fcts = build_function_ptrs(
+        self.var_heuristic_addrs = addresses_from_functions(
             [VAR_HEURISTIC_FCTS[h] for h in self.flat_searches.var_heuristics], SIGN_VAR_HEURISTIC
         )
-        self.dom_heuristic_fcts = build_function_ptrs(
+        self.dom_heuristic_addrs = addresses_from_functions(
             [DOM_HEURISTIC_FCTS[h] for h in self.flat_searches.dom_heuristics], SIGN_DOM_HEURISTIC
         )
         logger.debug(f"{type(self).__name__} initialized")
@@ -316,13 +316,14 @@ class TreeSearchSolver(Solver):
         while True:
             # the compiled search reads the cell at its first node
             self.interrupter.check_deadline()
-            status, solution = self._run_search_loop()
-            if status == SOLVER_RUNNING:
-                if solution is not None:
-                    self.saved_values[:] = solution
-                    if self.neighborhood is not None:
-                        self.neighborhood_values[:] = solution[self.neighborhood.variable_array]
-                    return solution
+            status = self._run_search_loop()
+            if status == SOLVER_SOLUTION:
+                solution = self.domains[:, DOMAIN_MIN].copy()  # a copy, which the search does not overwrite
+                self.saved_values[:] = solution
+                if self.neighborhood is not None:
+                    self.neighborhood_values[:] = solution[self.neighborhood.variable_array]
+                return solution
+            if status == SOLVER_NO_SOLUTION:
                 if self.neighborhood_fixed_nb == 0:
                     # a proof: the descent searched all the space under the objective bound
                     return None
@@ -487,12 +488,12 @@ class TreeSearchSolver(Solver):
         ...
 
     @abstractmethod
-    def _run_search_loop(self) -> tuple[int, NDArray | None]:
+    def _run_search_loop(self) -> int:
         """
         Runs the compiled search loop of the solver until it returns, by forwarding the solver state to it.
 
-        :return: why the loop returned, and the solution when it found one
-        :rtype: Tuple[int, Optional[NDArray]]
+        :return: why the loop returned
+        :rtype: int
         """
         ...
 
@@ -657,17 +658,3 @@ def allocate_domain_buffer(offsets: NDArray) -> NDArray:
     """
     max_arity = int(np.diff(offsets[:, OFFSETS_VARIABLE]).max(initial=0))
     return np.empty((max_arity, 2), dtype=np.int32)
-
-
-@njit(cache=True)
-def get_solution(domains: NDArray) -> NDArray:
-    """
-    Returns the solution to the problem.
-
-    :param domains: the domains, every one of them ground
-    :type domains: NDArray
-
-    :return: a Numpy array
-    :rtype: NDArray
-    """
-    return domains[:, DOMAIN_MIN].copy()

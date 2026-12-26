@@ -11,26 +11,51 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numba import njit, types  # type: ignore
 from numba.core import cgutils, config
 from numba.experimental.function_type import _get_wrapper_address
 from numba.extending import intrinsic
-from numba.typed import List as NumbaList  # type: ignore
 from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    from numba.core.dispatcher import Dispatcher
 
 # Numba's parse of the setting: the raw variable "0" would read as true
 NUMBA_DISABLE_JIT = bool(config.DISABLE_JIT)  # type: ignore[attr-defined]  # set dynamically by Numba
 
-# Numba typed lists under the JIT, Python lists without it: typed as read-only sequences. The signatures mirror
-# SIGN_VAR_HEURISTIC and SIGN_DOM_HEURISTIC.
-VariableHeuristicFunctions = Sequence[
-    Callable[[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray], int]
-]
-DomainHeuristicFunctions = Sequence[Callable[[NDArray, int, NDArray, NDArray], tuple[int, int]]]
-ConsistencyAlgorithmFunctions = Sequence[Callable[..., int]]
+
+def njit_no_refcount[F: Callable[..., Any]](function: F) -> "Dispatcher[F]":
+    """
+    Compiles a function without the runtime of Numba that counts the references to the arrays (NRT).
+
+    It is for the functions that the search calls and that are not inlined. Such a function cannot make an array. It can
+    call only functions that are inlined, or that also have this decorator (see ARCHITECTURE.md).
+
+    :param function: the Python function
+    :type function: Callable
+
+    :return: the compiled function
+    :rtype: Dispatcher
+    """
+    return njit(cache=True, _nrt=False)(function)  # type: ignore[call-overload, no-any-return]
+
+
+def njit_allocating[F: Callable[..., Any]](function: F) -> "Dispatcher[F]":
+    """
+    Compiles a function that makes arrays, and that a function without NRT calls (see :func:`njit_no_refcount`).
+
+    Without an option of its own, a function gets the one of the first function that calls it, and does not compile.
+
+    :param function: the Python function
+    :type function: Callable
+
+    :return: the compiled function
+    :rtype: Dispatcher
+    """
+    return njit(cache=True, _nrt=True)(function)  # type: ignore[call-overload, no-any-return]
 
 
 @intrinsic
@@ -49,16 +74,18 @@ def function_ptr_from_address(typingctx, func_type_ref: types.FunctionType, addr
 
 
 def addresses_from_functions(
-    functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
-) -> NDArray:
+    functions: Sequence[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
+) -> Any:
     """
-    Returns the compiled-wrapper addresses of the functions.
+    Returns the compiled-wrapper addresses of the functions, or the list of the functions without the JIT.
+
+    :func:`function_at` reads the result.
 
     Resolving an address compiles the code, which costs: with used, only these indices are resolved, and the others get
     the address of the filler function, which is never called.
 
     :param functions: the functions
-    :type functions: List[Callable]
+    :type functions: Sequence[Callable]
     :param signature: the Numba signature of the functions
     :type signature: Any
     :param used: the indices of the functions to resolve, all of them if None
@@ -67,11 +94,11 @@ def addresses_from_functions(
                          if None all the functions are resolved
     :type filler_index: Optional[int]
 
-    :return: the addresses
-    :rtype: NDArray
+    :return: the addresses, or the functions without the JIT
+    :rtype: Union[NDArray, list[Callable]]
     """
     if NUMBA_DISABLE_JIT:
-        return np.array([0])
+        return list(functions)
     if used is None or filler_index is None:
         return np.array([_get_wrapper_address(function, signature) for function in functions])
     addresses = np.full(len(functions), _get_wrapper_address(functions[filler_index], signature), dtype=np.int64)
@@ -80,29 +107,41 @@ def addresses_from_functions(
     return addresses
 
 
-def build_function_ptrs(
-    functions: list[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
-) -> Any:
+@njit(cache=True, inline="always")
+def _function_at_address(addresses: NDArray, idx: int, function_type: Any) -> Any:
     """
-    Builds a typed list of function pointers of a Numba FunctionType.
+    Returns the function whose compiled address is in a cell.
 
-    The addresses are resolved in Python, then the jitted :func:`build_function_ptrs_from_addresses` makes the pointers,
-    once at solver init. With used, only these indices are resolved (see :func:`addresses_from_functions`). Under
-    NUMBA_DISABLE_JIT, the table is a list of the Python functions.
+    :param addresses: the addresses of the functions
+    :type addresses: NDArray
+    :param idx: the index of the function
+    :type idx: int
+    :param function_type: the Numba type of the function
+    :type function_type: types.FunctionType
+
+    :return: the function
+    :rtype: Callable
     """
-    if NUMBA_DISABLE_JIT:
-        return list(functions)
-    return build_function_ptrs_from_addresses(
-        addresses_from_functions(functions, signature, used, filler_index), types.FunctionType(signature)
-    )
+    return function_ptr_from_address(function_type, addresses[idx])  # type: ignore[call-arg, arg-type]
 
 
-@njit(cache=True)
-def build_function_ptrs_from_addresses(addrs: NDArray, function_type: Any) -> NumbaList:
+def _function_in_list(functions: Any, idx: int, function_type: Any) -> Any:
     """
-    Rebuilds, in nopython mode, the typed list of first-class function pointers from their addresses.
+    Returns a function of a list, without the JIT.
+
+    :param functions: the Python functions
+    :type functions: list[Callable]
+    :param idx: the index of the function
+    :type idx: int
+    :param function_type: the Numba type of the function, unused
+    :type function_type: types.FunctionType
+
+    :return: the function
+    :rtype: Callable
     """
-    function_ptrs = NumbaList.empty_list(function_type)
-    for addr in addrs:
-        function_ptrs.append(function_ptr_from_address(function_type, addr))  # type: ignore[call-arg, arg-type]
-    return function_ptrs
+    return functions[idx]
+
+
+# Reads the result of addresses_from_functions. An array of addresses, not a typed list of functions: a typed list needs
+# the runtime that counts the references. Inlined, so it adds no cache load.
+function_at = _function_in_list if NUMBA_DISABLE_JIT else _function_at_address

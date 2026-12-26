@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_by_deletion, explain_naive, opposite_side, write_literal
 
 # The earliest completion of an empty set: a sum with durations stays below any real time and does not overflow.
@@ -82,7 +83,7 @@ def get_state_disjunctive(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     return 0, 1 + 2 * PERM_NB * n
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _sort(perm: NDArray, keys: NDArray, n: int) -> None:
     """
     Sorts the tasks by key then index, by insertion from the permutation's current order.
@@ -104,7 +105,7 @@ def _sort(perm: NDArray, keys: NDArray, n: int) -> None:
         perm[b + 1] = task
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _rank(est: NDArray, n: int, perm: NDArray, keys: NDArray, rank: NDArray) -> None:
     """
     Sorts the tasks by earliest start and records each task's position, which is its leaf in the trees below.
@@ -127,7 +128,7 @@ def _rank(est: NDArray, n: int, perm: NDArray, keys: NDArray, rank: NDArray) -> 
         rank[perm[r]] = r
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _theta_set(size: int, leaf: int, sp: NDArray, ect: NDArray, duration: int, completion: int) -> None:
     """
     Sets a leaf of a Theta-tree and updates its ancestors: a node holds the total duration of its tasks and their
@@ -158,7 +159,7 @@ def _theta_set(size: int, leaf: int, sp: NDArray, ect: NDArray, duration: int, c
         k >>= 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _theta_clear(size: int, sp: NDArray, ect: NDArray) -> None:
     """
     Empties a Theta-tree.
@@ -175,7 +176,7 @@ def _theta_clear(size: int, sp: NDArray, ect: NDArray) -> None:
         ect[k] = NEG
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _lambda_pull(k: int, sp: NDArray, ect: NDArray, spb: NDArray, ectb: NDArray, rsp: NDArray, rect: NDArray) -> None:
     """
     Updates a node of a Theta-Lambda tree from its children: the Theta part, and the largest duration and earliest
@@ -222,7 +223,7 @@ def _lambda_pull(k: int, sp: NDArray, ect: NDArray, spb: NDArray, ectb: NDArray,
         rect[k] = rect[left]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _lambda_set(
     size: int,
     leaf: int,
@@ -275,7 +276,7 @@ def _lambda_set(
         k >>= 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _edge_finding(
     est: NDArray,
     lct: NDArray,
@@ -365,7 +366,7 @@ def _edge_finding(
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _not_last(
     est: NDArray,
     lct: NDArray,
@@ -448,7 +449,7 @@ def _not_last(
         lct[i] = new[i]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _detectable_precedences(
     est: NDArray,
     lct: NDArray,

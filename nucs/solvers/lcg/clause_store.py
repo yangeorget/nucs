@@ -34,6 +34,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import INT32_MIN
 from nucs.solvers.choicepoints import bounds_after_tightening
 from nucs.solvers.lcg.conflict_analysis import first_row
@@ -534,8 +535,11 @@ def store_clause(
     """
     clause = store_top[STORE_CLAUSE_NB]
     start = store_top[STORE_LIT_NB]
-    clause_lits[start : start + lit_nb, :LIT_WIDTH] = learned[:lit_nb]
-    clause_lits[start : start + lit_nb, LIT_NODE] = -1
+    # a loop: in an assignment of a slice, Numba first copies the source to a new array
+    for lit in range(lit_nb):
+        clause_lits[start + lit, LIT_VAR_SIDE] = learned[lit, LIT_VAR_SIDE]
+        clause_lits[start + lit, LIT_VALUE] = learned[lit, LIT_VALUE]
+        clause_lits[start + lit, LIT_NODE] = -1
     clause_start[clause + 1] = start + lit_nb
     clause_lbd[clause] = lbd
     clause_used[clause] = 0  # the assertion at the backjump is not a use
@@ -567,7 +571,7 @@ def store_unit(unit_lits: NDArray, store_top: NDArray, var_side: int, value: int
     store_top[STORE_UNIT_NB] = unit + 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def attach_clause(
     clause: int,
     clause_lits: NDArray,

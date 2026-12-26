@@ -10,13 +10,13 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.increasing_propagator import _compute_domains_increasing_with_gap
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_strictly_increasing(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x_i < x_{i+1}` for all i.

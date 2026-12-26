@@ -25,6 +25,7 @@ from nucs.constants import (
     DOMAIN_MIN,
     EVENT_MASK_NONE,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.problems.problem import OFFSETS_STATE, OFFSETS_STATE_HINT
 from nucs.solvers.propagation_steps import update_propagators
 from nucs.solvers.state import tighten_at, unbound_index, utrail_undo
@@ -142,7 +143,7 @@ def bounds_after_tightening(domain_min: int, domain_max: int, bound: int, value:
     return domain_min, min(value, domain_max)
 
 
-@njit(cache=True)
+@njit_no_refcount
 def branch(
     state: NDArray,
     utrail_log: NDArray,
@@ -290,7 +291,7 @@ def tighten_objective(
     return events
 
 
-@njit(cache=True)
+@njit_no_refcount
 def backtrack(
     statistics: NDArray,
     state: NDArray,

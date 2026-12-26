@@ -11,13 +11,13 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY, STATE_REPORT
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Channels two inverse arrays next and prev of equal length: prev[j] = i iff next[i] = j.
@@ -57,7 +57,7 @@ def compute_domains_inverse(domains: NDArray, parameters: NDArray, prop_state: N
     )
 
 
-@njit(cache=True)
+@njit_no_refcount
 def trim_domains_inverse(n: int, variables: NDArray, offset: int, prop_state: NDArray) -> bool:
     # an inverse array takes only the labels offset..offset + n - 1
     for i in range(n):
@@ -73,7 +73,7 @@ def trim_domains_inverse(n: int, variables: NDArray, offset: int, prop_state: ND
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_domains_inverse(
     n: int, next: NDArray, prev: NDArray, next_offset: int, prev_offset: int, prop_state: NDArray
 ) -> bool:

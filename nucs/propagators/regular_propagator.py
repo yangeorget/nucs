@@ -24,6 +24,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import INT32_MAX, explain_naive, write_literal
 
 
@@ -107,7 +108,7 @@ def is_vacuous_regular(n: int, parameters: Sequence[int], domains: Sequence[tupl
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_regular(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements the regular constraint: a deterministic finite automaton accepts the sequence of variables.

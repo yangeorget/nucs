@@ -13,10 +13,11 @@
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.arg_max_propagator import compute_domains_arg_extremum, explain_arg_extremum
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_arg_min(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements arg_min: the index is the position of the first minimum of x_0, ..., x_{n-1}.

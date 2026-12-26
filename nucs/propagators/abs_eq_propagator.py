@@ -22,6 +22,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import filter_eq
 
 
@@ -45,7 +46,7 @@ def get_triggers_abs_eq(n: int, variable: int, parameters: NDArray) -> int:
     return EVENT_MASK_MAX
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_abs_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`abs(y)=x`.

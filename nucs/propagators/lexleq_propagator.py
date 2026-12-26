@@ -16,6 +16,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import filter_leq_c
 
 # The state block: the two resumable positions of the automaton, then the change report.
@@ -130,7 +131,7 @@ def compute_domains_1(x: NDArray, y: NDArray, n: int, q: int, r: int, prop_state
     return compute_domains_2(x, y, n, r, q, prop_state)
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_lexleq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements lexicographic leq: :math:`x <_leq y`.

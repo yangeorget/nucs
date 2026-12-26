@@ -20,10 +20,11 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_add_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x + c = y`.

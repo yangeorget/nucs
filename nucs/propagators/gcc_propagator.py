@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm, path_max, path_min, path_set
 from nucs.propagators.explanations import explain_naive, write_literal
 
@@ -66,7 +67,7 @@ def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     return 0, 2 + 2 * psum_nb + 6 * bounds_nb + 5 * n + 2 * m + 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def init_partial_sum_into(partial_sum: NDArray, first_value: int, m: int, values: NDArray) -> None:
     """
     Inits the partial_sum data structure: --------------------- | sm | first_value | --------------------- | ds  |
@@ -106,7 +107,7 @@ def init_partial_sum_into(partial_sum: NDArray, first_value: int, m: int, values
     ds[j] = 0
 
 
-@njit(cache=True)
+@njit_no_refcount
 def get_sum(psum: NDArray, start: int, end: int) -> int:
     fv = psum[0, -1]
     sum = psum[0, :-1]
@@ -120,31 +121,31 @@ def get_sum(psum: NDArray, start: int, end: int) -> int:
         return sum[np.uint64(end - fv - 1)] - sum[np.uint64(start - fv)]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def get_min_value(psum: NDArray) -> int:
     return psum[0, -1] + 3
 
 
-@njit(cache=True)
+@njit_no_refcount
 def get_max_value(psum: NDArray) -> int:
     return psum[1, -1] - 2
 
 
-@njit(cache=True)
+@njit_no_refcount
 def skip_non_null_elements_right(psum: NDArray, value: int) -> int:
     value -= psum[0, -1]
     ps = psum[1, value]
     return (max(ps, value)) + psum[0, -1]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def skip_non_null_elements_left(psum: NDArray, value: int) -> int:
     value -= psum[0, -1]
     ps = psum[1, value]
     return (psum[1, ps] if ps > value else value) + psum[0, -1]
 
 
-@njit(cache=True)
+@njit_no_refcount
 def update_bounds(
     bounds: NDArray,
     n: int,
@@ -181,7 +182,7 @@ def update_bounds(
     return nb
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_lower_max(
     n: int,
     nb: int,
@@ -231,7 +232,7 @@ def filter_lower_max(
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_upper_max(
     n: int,
     nb: int,
@@ -279,7 +280,7 @@ def filter_upper_max(
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_lower_min(
     n: int,
     nb: int,
@@ -373,7 +374,7 @@ def filter_lower_min(
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_upper_min(
     n: int,
     nb: int,
@@ -479,7 +480,7 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
     return False
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _is_entailed(domains: NDArray, parameters: NDArray, m: int, possible: NDArray, fixed: NDArray) -> bool:
     """
     Returns whether each assignment of the domains satisfies the constraint: for each value, the variables that can take
@@ -534,7 +535,7 @@ def _is_entailed(domains: NDArray, parameters: NDArray, m: int, possible: NDArra
     return True
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     r"""
     Enforces :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j (the global cardinality constraint). Adapted from
@@ -650,7 +651,7 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
         prop_state[STATE_REPORT] = 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def skip_zero_capacities(domains: NDArray, parameters: NDArray, m: int) -> int:
     """
     Moves every bound off the values whose capacity (upper bound) is 0.

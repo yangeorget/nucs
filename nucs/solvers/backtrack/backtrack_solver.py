@@ -22,17 +22,14 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import LOG_LEVEL_INFO
-from nucs.numba_helper import (
-    ConsistencyAlgorithmFunctions,
-    DomainHeuristicFunctions,
-    VariableHeuristicFunctions,
-    build_function_ptrs,
-)
+from nucs.heuristics.heuristics import TYPE_DOM_HEURISTIC
+from nucs.numba_helper import addresses_from_functions, function_at
 from nucs.problems.problem import PROBLEM_BOUND, PROBLEM_UNBOUND, Problem
 from nucs.solvers.backtrack.consistency_algorithms import (
     CONSISTENCY_ALG_BC,
     CONSISTENCY_ALG_FCTS,
     SIGN_CONSISTENCY_ALG,
+    TYPE_CONSISTENCY_ALG,
     get_consistency_algorithm_name,
 )
 from nucs.solvers.choicepoints import backtrack, branch
@@ -42,9 +39,10 @@ from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.tree_search_solver import (
+    SOLVER_NO_SOLUTION,
     SOLVER_RUNNING,
+    SOLVER_SOLUTION,
     TreeSearchSolver,
-    get_solution,
 )
 from nucs.statistics import STATS_IDX_SOLUTION_NB
 
@@ -105,8 +103,7 @@ class BacktrackSolver(TreeSearchSolver):
         logger.info(
             f"BacktrackSolver uses consistency algorithm {get_consistency_algorithm_name(consistency_algorithm)}"
         )
-        # a typed list under the JIT, a Python list without it
-        self.consistency_alg_fcts = build_function_ptrs(
+        self.consistency_alg_addrs = addresses_from_functions(
             [CONSISTENCY_ALG_FCTS[consistency_algorithm]], SIGN_CONSISTENCY_ALG
         )
 
@@ -133,12 +130,12 @@ class BacktrackSolver(TreeSearchSolver):
             self.bb,
         )
 
-    def _run_search_loop(self) -> tuple[int, NDArray | None]:
+    def _run_search_loop(self) -> int:
         """
         Runs the compiled search loop until it returns, by forwarding the solver state to the jitted run_search_loop.
 
-        :return: why the loop returned, and the solution when it found one
-        :rtype: Tuple[int, Optional[NDArray]]
+        :return: why the loop returned
+        :rtype: int
         """
         return run_search_loop(
             self.statistics,
@@ -157,15 +154,15 @@ class BacktrackSolver(TreeSearchSolver):
             self.choicepoints,
             self.choicepoint_top,
             self.triggered_propagators,
-            self.consistency_alg_fcts,
+            self.consistency_alg_addrs,
             self.decision_variables,
             self.flat_searches.decision_variables_offsets,
             self.live_lists,
-            self.var_heuristic_fcts,
+            self.var_heuristic_addrs,
             self.flat_searches.var_heuristic_params,
             self.flat_searches.var_heuristic_params_offsets,
             self.flat_searches.var_heuristic_params_shapes,
-            self.dom_heuristic_fcts,
+            self.dom_heuristic_addrs,
             self.flat_searches.dom_heuristic_params,
             self.flat_searches.dom_heuristic_params_offsets,
             self.flat_searches.dom_heuristic_params_shapes,
@@ -183,7 +180,7 @@ class BacktrackSolver(TreeSearchSolver):
         )
 
 
-@njit(cache=True, nogil=True)
+@njit(cache=True, nogil=True, _nrt=False)  # type: ignore[call-overload]
 def run_search_loop(
     statistics: NDArray,
     propagator_infos: NDArray,
@@ -201,15 +198,15 @@ def run_search_loop(
     choicepoints: NDArray,
     choicepoint_top: NDArray,
     triggered_propagators: NDArray,
-    consistency_alg_fcts: ConsistencyAlgorithmFunctions,
+    consistency_alg_addrs: NDArray,
     decision_variables: NDArray,
     decision_variables_offsets: NDArray,
     live_lists: NDArray,
-    var_heuristic_fcts: VariableHeuristicFunctions,
+    var_heuristic_addrs: NDArray,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
     var_heuristic_params_shapes: NDArray,
-    dom_heuristic_fcts: DomainHeuristicFunctions,
+    dom_heuristic_addrs: NDArray,
     dom_heuristic_params: NDArray,
     dom_heuristic_params_offsets: NDArray,
     dom_heuristic_params_shapes: NDArray,
@@ -224,7 +221,7 @@ def run_search_loop(
     saved_values: NDArray,
     search_control: NDArray,
     variable_searches: NDArray,
-) -> tuple[int, NDArray | None]:
+) -> int:
     """
     Searches for one solution, and stops early when an array that it cannot grow is full.
 
@@ -269,8 +266,8 @@ def run_search_loop(
     :type choicepoint_top: NDArray
     :param triggered_propagators: the Numpy array of triggered propagators
     :type triggered_propagators: NDArray
-    :param consistency_alg_fcts: a 1-element list holding the consistency algorithm function
-    :type consistency_alg_fcts: ConsistencyAlgorithmFunctions
+    :param consistency_alg_addrs: the compiled address of the consistency algorithm, as a one-cell array
+    :type consistency_alg_addrs: NDArray
     :param decision_variables: the concatenation of the per-search decision variable arrays, followed by the cells of
                                the live lists
     :type decision_variables: NDArray
@@ -278,16 +275,16 @@ def run_search_loop(
     :type decision_variables_offsets: NDArray
     :param live_lists: the rows of the live lists, see nucs.solvers.live_lists
     :type live_lists: NDArray
-    :param var_heuristic_fcts: the typed list of variable heuristic functions, one per search
-    :type var_heuristic_fcts: VariableHeuristicFunctions
+    :param var_heuristic_addrs: the compiled address of the variable heuristic of each search
+    :type var_heuristic_addrs: NDArray
     :param var_heuristic_params: the flattened concatenation of the per-search variable heuristic parameter arrays
     :type var_heuristic_params: NDArray
     :param var_heuristic_params_offsets: the CSR offsets delimiting each search's slice of var_heuristic_params
     :type var_heuristic_params_offsets: NDArray
     :param var_heuristic_params_shapes: the 2d shape of each search's variable heuristic parameter array
     :type var_heuristic_params_shapes: NDArray
-    :param dom_heuristic_fcts: the typed list of domain heuristic functions, one per search
-    :type dom_heuristic_fcts: DomainHeuristicFunctions
+    :param dom_heuristic_addrs: the compiled address of the domain heuristic of each search
+    :type dom_heuristic_addrs: NDArray
     :param dom_heuristic_params: the flattened concatenation of the per-search domain heuristic parameter arrays
     :type dom_heuristic_params: NDArray
     :param dom_heuristic_params_offsets: the CSR offsets delimiting each search's slice of dom_heuristic_params
@@ -322,10 +319,10 @@ def run_search_loop(
     :param variable_searches: the search that owns each variable, -1 for a variable no search branches on
     :type variable_searches: NDArray
 
-    :return: why the loop returned, and the solution when it found one
-    :rtype: Tuple[int, Optional[NDArray]]
+    :return: why the loop returned
+    :rtype: int
     """
-    consistency_alg_fct = consistency_alg_fcts[0]
+    consistency_alg_fct = function_at(consistency_alg_addrs, 0, TYPE_CONSISTENCY_ALG)
     max_choicepoint = len(choicepoints) - 3  # a ternary split pushes two choice points and marks a third
     while True:
         record_level(search_control, choicepoint_top)
@@ -333,7 +330,7 @@ def run_search_loop(
             interruption, search_control, utrail_log, utrail_top, utrail_headroom, choicepoint_top, max_choicepoint
         )
         if status != SOLVER_RUNNING:
-            return status, None
+            return status
         problem_status = consistency_alg_fct(
             statistics,
             propagator_weights,
@@ -358,7 +355,7 @@ def run_search_loop(
         )
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
-            return SOLVER_RUNNING, get_solution(domains)
+            return SOLVER_SOLUTION
         # -1 when there is no variable to branch on
         search_idx = 0
         variable = -1
@@ -379,7 +376,7 @@ def run_search_loop(
                 decision_variables_offsets,
                 live_lists,
                 choicepoint_top,
-                var_heuristic_fcts,
+                var_heuristic_addrs,
                 var_heuristic_params,
                 var_heuristic_params_offsets,
                 var_heuristic_params_shapes,
@@ -402,10 +399,10 @@ def run_search_loop(
                 propagator_infos,
                 bb,
             ):
-                return SOLVER_RUNNING, None
+                return SOLVER_NO_SOLUTION
             continue
         # the heuristic gives the split; branch pushes the choice points
-        kind, value = dom_heuristic_fcts[search_idx](
+        kind, value = function_at(dom_heuristic_addrs, search_idx, TYPE_DOM_HEURISTIC)(
             domains,
             variable,
             saved_values,

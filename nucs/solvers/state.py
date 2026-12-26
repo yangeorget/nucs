@@ -16,6 +16,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import EVENT_MASK_GROUND, EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_NONE
+from nucs.numba_helper import njit_no_refcount
 
 # The undo trail entries that one call of tighten_at can write: the two bounds and the unbound count. The solver sizes
 # the undo trail from it: keep it in step with tighten_at.
@@ -118,7 +119,7 @@ def utrail_set(
     return utrail_sz
 
 
-@njit(cache=True)
+@njit_no_refcount
 def utrail_undo(state: NDArray, utrail_log: NDArray, utrail_indices: NDArray, utrail_top: NDArray, mark: int) -> None:
     """
     Restores each cell that the undo trail recorded since a mark, and clears their positions.

@@ -10,13 +10,13 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import filter_neq, guard_neq
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_neq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x \\neq y`.

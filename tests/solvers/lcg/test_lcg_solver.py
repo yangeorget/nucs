@@ -63,7 +63,7 @@ from nucs.solvers.tree_search_solver import (
     SEARCH_CONTROL_RESTART_LIMIT,
     SOLVER_INTERRUPTED,
     SOLVER_RESTART,
-    SOLVER_RUNNING,
+    SOLVER_SOLUTION,
     TreeSearchSolver,
 )
 from nucs.statistics import (
@@ -173,8 +173,7 @@ class TestLcgSolver:
         problem = QueensProblem(8)
         solver = LcgSolver(problem, log_level=LOG_LEVEL_ERROR)
         solver.search_control[SEARCH_CONTROL_RESTART_LIMIT] = 1
-        status, _ = solver._run_search_loop()
-        assert status == SOLVER_RESTART
+        assert solver._run_search_loop() == SOLVER_RESTART
         domains = solver.domains
         bound = domains[:, DOMAIN_MIN] == domains[:, DOMAIN_MAX]
         assert bound.any()
@@ -185,10 +184,8 @@ class TestLcgSolver:
         problem = Problem([(0, 1), (0, 1)])
         problem.add_propagator(ALG_ALLDIFFERENT, range(2))
         solver = LcgSolver(problem, debug=True)
-        status, solution = solver._run_search_loop()
-        assert status == SOLVER_RUNNING
-        assert solution is not None
-        assert solution.tolist() == [0, 1]
+        assert solver._run_search_loop() == SOLVER_SOLUTION
+        assert solver.domains[:, DOMAIN_MIN].tolist() == [0, 1]
         # choice point 0 branches on [x0 <= 0] at row 0; at choice point 1, alldifferent sets [x1 >= 1] in a call that
         # starts at row 1
         assert solver.itrail_top.tolist() == [2]
@@ -199,7 +196,7 @@ class TestLcgSolver:
         assert solver.choicepoints[0, CHOICEPOINT_ITRAIL_MARK] == 0
         assert solver._backtrack()
         solver.interrupt()  # the loop stops after the analysis of the nogood of the solution, before it propagates
-        assert solver._run_search_loop() == (SOLVER_INTERRUPTED, None)
+        assert solver._run_search_loop() == SOLVER_INTERRUPTED
         # the nogood [x0 <= 0] gives the unit clause [x0 >= 1]: the search jumps back to level 0, where the clause sets
         # it for the rest of the search
         assert solver.choicepoint_top.tolist() == [0]
@@ -258,10 +255,8 @@ class TestLcgSolver:
         problem = Problem([(0, 2)])
         searches = [Search(dom_heuristic=DOM_HEURISTIC_MID_VALUE)]
         solver = LcgSolver(problem, searches=searches, debug=True)
-        status, solution = solver._run_search_loop()
-        assert status == SOLVER_RUNNING
-        assert solution is not None
-        assert solution.tolist() == [1]
+        assert solver._run_search_loop() == SOLVER_SOLUTION
+        assert solver.domains[:, DOMAIN_MIN].tolist() == [1]
         # x0 = 1 is [x0 <= 1] at choice point 1, then [x0 >= 1] at choice point 2
         assert solver.itrail_top.tolist() == [2]
         assert solver.itrail[:2, :ITRAIL_NODE].tolist() == [
@@ -281,10 +276,8 @@ class TestLcgSolver:
         problem.add_propagator(ALG_ALLDIFFERENT, range(2))
         searches = [Search(decision_variables=[0], dom_heuristic=DOM_HEURISTIC_MID_VALUE)]
         solver = LcgSolver(problem, searches=searches, debug=True)
-        status, solution = solver._run_search_loop()
-        assert status == SOLVER_RUNNING
-        assert solution is not None
-        assert solution.tolist() == [0, 2]
+        assert solver._run_search_loop() == SOLVER_SOLUTION
+        assert solver.domains[:, DOMAIN_MIN].tolist() == [0, 2]
         # [x0 <= 2] at choice point 1; alldifferent sets [x0 <= 1], so [x0 >= 2] is false and opens no choice point;
         # then [x0 <= 0] at choice point 2
         assert solver.itrail_top.tolist() == [3]

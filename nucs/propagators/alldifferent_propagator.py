@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_allocating, njit_no_refcount
 from nucs.propagators.explanations import EXPLAIN_VAR_IDX, explain_naive, opposite_side, write_literal
 
 SORT_MAX_N = 64  # above this arity, np.argsort is faster than the insertion sort
@@ -70,7 +71,7 @@ def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]
     return 0, 2 + 4 * n + 4 * bounds_nb
 
 
-@njit(cache=True)
+@njit_no_refcount
 def path_set(t: NDArray, start: int, end: int, value: int) -> None:
     """
     Sets t[start], t[t[start]], ..., a[idx] to value until a[idx] = end.
@@ -89,7 +90,7 @@ def path_set(t: NDArray, start: int, end: int, value: int) -> None:
         t[p] = value
 
 
-@njit(cache=True)
+@njit_no_refcount
 def path_min(t: NDArray, i: int) -> int:
     """
     Follows i, t[i], t[t[i], ... until it stops decreasing.
@@ -107,7 +108,7 @@ def path_min(t: NDArray, i: int) -> int:
     return i
 
 
-@njit(cache=True)
+@njit_no_refcount
 def path_max(t: NDArray, i: int) -> int:
     """
     Follows i, t[i], t[t[i], ... until it stops increasing.
@@ -125,7 +126,7 @@ def path_max(t: NDArray, i: int) -> int:
     return i
 
 
-@njit(cache=True)
+@njit_no_refcount
 def update_bounds(
     bounds: NDArray,
     n: int,
@@ -160,7 +161,7 @@ def update_bounds(
     return nb
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_lower(
     n: int,
     nb: int,
@@ -206,7 +207,7 @@ def filter_lower(
     return True, changed
 
 
-@njit(cache=True)
+@njit_no_refcount
 def filter_upper(
     n: int,
     nb: int,
@@ -251,6 +252,23 @@ def filter_upper(
     return True, changed
 
 
+@njit_allocating
+def argsort_large(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
+    """
+    Sorts many variables by a bound, into sorted_vars, with np.argsort.
+
+    Not inlined: np.argsort makes arrays, and the propagators that call it are compiled without NRT.
+
+    :param sorted_vars: the array of variables to sort, modified in place
+    :type sorted_vars: NDArray
+    :param domains: the domains of the variables
+    :type domains: NDArray
+    :param bound: DOMAIN_MIN or DOMAIN_MAX, the bound to sort on
+    :type bound: int
+    """
+    sorted_vars[:] = np.argsort(domains[:, bound])
+
+
 @njit(cache=True, inline="always")
 def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
@@ -268,7 +286,7 @@ def argsort_into(sorted_vars: NDArray, domains: NDArray, bound: int) -> None:
     """
     n = len(sorted_vars)
     if n > SORT_MAX_N:
-        sorted_vars[:] = np.argsort(domains[:, bound])
+        argsort_large(sorted_vars, domains, bound)
         return
     for i in range(n):
         sorted_vars[i] = i
@@ -324,11 +342,11 @@ def argsort_into_warm(sorted_vars: NDArray, domains: NDArray, bound: int) -> Non
         shifts += i - 1 - j
         if shifts > budget:
             # an insertion sort only permutes sorted_vars, so np.argsort can replace it at any time
-            sorted_vars[:] = np.argsort(domains[:, bound])
+            argsort_large(sorted_vars, domains, bound)
             return
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces that :math:`x_i<>x_j\\ when\\ i<>j`.

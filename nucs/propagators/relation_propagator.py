@@ -12,7 +12,6 @@
 ###############################################################################
 from collections.abc import Sequence
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -22,6 +21,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 # The state block: the tuples ruled out (trailed), the change report, then the permutation of the live tuples (hints).
 STATE_DEAD_NB = 0
@@ -54,7 +54,7 @@ def get_state_relation(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     return 1, 2 + tuple_nb + 2 * n
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements a relation over n variables defined by its allowed tuples.

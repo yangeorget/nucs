@@ -47,7 +47,7 @@ from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 from nucs.solvers.searches import Search
 from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
 from nucs.solvers.state import TIGHTENING_UTRAIL_ENTRY_NB, tighten_at
-from nucs.solvers.tree_search_solver import SOLVER_RUNNING, STEP_TIGHTENING_NB
+from nucs.solvers.tree_search_solver import SOLVER_SOLUTION, STEP_TIGHTENING_NB
 from nucs.statistics import (
     STATS_IDX_PROPAGATOR_INCONSISTENCY_NB,
     STATS_IDX_SOLUTION_NB,
@@ -210,10 +210,8 @@ class TestBacktrackSolver:
         problem = Problem([(0, 1), (0, 1)])
         solver = BacktrackSolver(problem)
         buckets_empty(solver.triggered_propagators, problem.propagator_nb)
-        status, solution = solver._run_search_loop()
-        assert status == SOLVER_RUNNING
-        assert solution is not None
-        assert solution.tolist() == [0, 0]
+        assert solver._run_search_loop() == SOLVER_SOLUTION
+        assert solver.domains[:, DOMAIN_MIN].tolist() == [0, 0]
         assert solver.choicepoint_top == 2
         # two min_value decisions, so both variables are ground at [0, 0]
         assert solver.domains[0].tolist() == [0, 0]

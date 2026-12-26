@@ -129,6 +129,16 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   Challenge, the time of the same tree with `-f` goes from 4.24 to 2.24 s (`atp-stage2`, 1,452 decision variables), 1.49
   to 1.08 s (`sdn-chain`) and 3.42 to 2.56 s (`saeling`); with `BacktrackSolver`, `spot5` goes from 1.06 to 0.90 s and
   `sdn-chain` from 0.93 to 0.86 s. The other instances and the small models change little (2% slower to 7% faster).
+- **The two solvers are faster: 5 to 24% with `BacktrackSolver`, 3 to 60% with `fzn-nucs -f`.** Numba counts the
+  references to each array, and these counts stayed in the compiled code of the search loops and of the propagators. Now
+  the two search loops, and all the propagators except `bin_packing_load`, `cumulative`, `cumulative_var` and
+  `disjunctive`, are compiled without them. The search does not change. On instances of the MiniZinc Challenge, the same
+  tree is found 1.05 (`nside`) to 1.24 (`rect-euler`) times faster with `BacktrackSolver`, 1.15 on average on 13
+  instances, and 1.03 (`gbac`) to 1.60 (`atp-stage2`) times faster with `-f`, 1.11 on average on 12 instances.
+  `count_eq_shifts` takes 625 ms instead of 1,085 ms, `gcc_roster` 3,207 instead of 3,756, and `queens_12` 877 instead
+  of 1,008 (median of 5 runs). A custom propagator gets the same gain with the decorator `njit_no_refcount` of
+  `nucs.numba_helper`. The two compiled `run_search_loop` now return only a status, and `build_function_ptrs` and
+  `get_solution` do not exist any more: the solver copies the solution from its domains.
 - **The two solvers are faster: 5 to 17% more choices per second with `BacktrackSolver`, up to 12% with `fzn-nucs -f`.**
   For each access `a[i]` with a signed index, Numba tests if `i` is negative, because `a[-1]` is the last cell in Python.
   These tests stayed in the compiled code of the engine (the queue, the triggers, the trails, the learned clauses), and

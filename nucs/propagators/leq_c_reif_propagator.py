@@ -14,11 +14,12 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import clear_guards, decide_leq_c, filter_leq_c, fix_reified, guard_undecided_leq_c
 from nucs.propagators.explanations import explain_naive, write_clamped_literal, write_literal
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_leq_c_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`b <=> x \\leq y + a_0`.

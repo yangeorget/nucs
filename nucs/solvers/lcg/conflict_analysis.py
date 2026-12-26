@@ -38,6 +38,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.problems.problem import INFO_ALGORITHM
 from nucs.propagators.explanations import EXPLAIN_WIDTH
 from nucs.solvers.lcg.explanations import explain_propagator, explanation_literals, prop_variable_range
@@ -245,7 +246,7 @@ def mark_literal(
 
 
 # no refcount runtime, as analyze_conflict, its only caller
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def explain_and_mark(
     lcg_statistics: NDArray,
     explain_addrs: NDArray,
@@ -600,7 +601,7 @@ def mark_decisions(
 # time of community-detection -f. Thus no code here may allocate or use a typed list, and each jitted callee is
 # inline="always" or also has _nrt=False (explain_and_mark, explain_propagator, explanation_literals). The explain
 # functions keep the runtime: explain_propagator calls them by their addresses. test_conflict_analysis.py checks this.
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def analyze_conflict(
     lcg_statistics: NDArray,
     explain_addrs: NDArray,
@@ -950,7 +951,10 @@ def clause_log_add(
     """
     clause = clause_log_top[CLAUSE_LOG_TOP_CLAUSE_NB]
     start = clause_log_top[CLAUSE_LOG_TOP_LIT_NB]
-    clause_log[start : start + lit_nb] = learned[:lit_nb]
+    # a loop: in an assignment of a slice, Numba first copies the source to a new array
+    for lit in range(lit_nb):
+        clause_log[start + lit, LIT_VAR_SIDE] = learned[lit, LIT_VAR_SIDE]
+        clause_log[start + lit, LIT_VALUE] = learned[lit, LIT_VALUE]
     clause_log_info[clause, CLAUSE_LOG_START] = start
     clause_log_info[clause, CLAUSE_LOG_LIT_NB] = lit_nb
     clause_log_info[clause, CLAUSE_LOG_LEVEL] = level

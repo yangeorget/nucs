@@ -249,7 +249,7 @@ def _run_optimize(
             _print_optimization_solution(model, solution, objective_var, out, output_mode, output_objective)
             printed = True
         else:
-            best = solution  # get_solution gives a copy, which the search does not overwrite
+            best = solution  # a copy, which the search does not overwrite
     # the solver stops the iteration when the budget runs out
     proven = not solver.interrupted
     if best is not None:
