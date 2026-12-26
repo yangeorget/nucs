@@ -88,18 +88,19 @@ def buckets_add(buckets: NDArray, bucket: int, idx: int, membership_offset: int)
     :param membership_offset: where the membership flags start in the queue, STORAGE_OFFSET + capacity
     :type membership_offset: int
     """
-    membership_idx = membership_offset + idx
+    membership_idx = np.uint64(membership_offset + idx)
     if buckets[membership_idx]:
         return
     if bucket >= BUCKET_NB:
         bucket = BUCKET_NB - 1
-    buckets[STORAGE_OFFSET + idx] = -1
-    old_tail = buckets[BUCKET_NB + bucket]
-    if old_tail == -1:
-        buckets[bucket] = idx  # the bucket was empty
+    buckets[np.uint64(STORAGE_OFFSET + idx)] = -1
+    tail_idx = np.uint64(BUCKET_NB + bucket)
+    old_tail = buckets[tail_idx]
+    if old_tail < 0:
+        buckets[np.uint64(bucket)] = idx  # the bucket was empty
     else:
-        buckets[STORAGE_OFFSET + old_tail] = idx
-    buckets[BUCKET_NB + bucket] = idx
+        buckets[np.uint64(STORAGE_OFFSET + old_tail)] = idx
+    buckets[tail_idx] = idx
     buckets[membership_idx] = 1
     buckets[-1] = min(buckets[-1], bucket)
 
@@ -113,16 +114,16 @@ def buckets_pop(buckets: NDArray, membership_offset: int) -> int:
     :rtype: int
     """
     bucket = buckets[-1]
-    while bucket < BUCKET_NB and buckets[bucket] == -1:
+    while bucket < BUCKET_NB and buckets[np.uint64(bucket)] < 0:
         bucket += 1
     if bucket == BUCKET_NB:
         buckets[-1] = BUCKET_NB
         return -1
-    idx = buckets[bucket]
-    new_head = buckets[STORAGE_OFFSET + idx]
-    buckets[bucket] = new_head
-    if new_head == -1:
-        buckets[BUCKET_NB + bucket] = -1  # the bucket is empty
-    buckets[membership_offset + idx] = 0
+    idx = buckets[np.uint64(bucket)]
+    new_head = buckets[np.uint64(STORAGE_OFFSET + idx)]
+    buckets[np.uint64(bucket)] = new_head
+    if new_head < 0:
+        buckets[np.uint64(BUCKET_NB + bucket)] = -1  # the bucket is empty
+    buckets[np.uint64(membership_offset + idx)] = 0
     buckets[-1] = bucket
     return idx

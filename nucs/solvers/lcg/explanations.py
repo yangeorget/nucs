@@ -82,12 +82,12 @@ def bound_at(itrail: NDArray, itrail_last: NDArray, initial_domains: NDArray, va
     :return: the value of the bound
     :rtype: int
     """
-    row = itrail_last[var_side]
+    row = itrail_last[np.uint64(var_side)]
     while row >= pos:
-        jump = itrail[row, ITRAIL_JUMP]
-        row = jump if jump >= pos else itrail[row, ITRAIL_PREV]
+        jump = itrail[np.uint64(row), ITRAIL_JUMP]
+        row = jump if jump >= pos else itrail[np.uint64(row), ITRAIL_PREV]
     if row < 0:
-        return initial_domains[var_side >> 1, var_side & 1]
+        return initial_domains[np.uint64(var_side >> 1), var_side & 1]
     return itrail[row, ITRAIL_VALUE]
 
 
@@ -107,8 +107,8 @@ def prop_variable_range(offsets: NDArray, prop_idx: int) -> tuple[int, int]:
     :return: the first index of the variables of the propagator in propagator_variables, and their number
     :rtype: Tuple[int, int]
     """
-    prop_var_start = int(np.int64(offsets[prop_idx, OFFSETS_VARIABLE]))
-    return prop_var_start, int(np.int64(offsets[prop_idx + 1, OFFSETS_VARIABLE])) - prop_var_start
+    prop_var_start = int(np.int64(offsets[np.uint64(prop_idx), OFFSETS_VARIABLE]))
+    return prop_var_start, int(np.int64(offsets[np.uint64(prop_idx + 1), OFFSETS_VARIABLE])) - prop_var_start
 
 
 # no refcount runtime: explain_and_mark calls it (see analyze_conflict)

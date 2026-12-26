@@ -13,6 +13,11 @@ Most of `nucs/` runs under `@njit`. In that code:
 - **Use only typed NDArrays and scalars.** No `dict`, no exceptions, no `isinstance`, no strings other than literals.
 - **Write array cells in place** (`domains[i, DOMAIN_MIN] = ...`). Never rebind a slot (`domains[i] = ...`): Numba
   cannot always type it.
+- **In the engine, cast an index that comes from an `int32` array: `a[np.uint64(i)]`.** For a signed index, Numba adds a
+  test for a negative index, and LLVM cannot remove it. Cast at the access only: `uint64 + int64` gives a `float64`.
+  Do not cast the variable of a `range`, or an index that was tested with `i >= 0`: LLVM knows the sign. A propagator
+  that stores indices in its state block gets an unsigned view of it instead: `prop_state.view(np.uint32)`, as in
+  `alldifferent`. See ARCHITECTURE.md, "The engine reads its arrays with unsigned indices".
 - **Pass functions as addresses.** `addresses_from_functions` in `nucs/numba_helper.py` turns functions into addresses
   with `_get_wrapper_address`, and `function_ptr_from_address` recovers a typed callable at run time. Use this
   mechanism for any new callable-typed parameter.

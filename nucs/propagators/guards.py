@@ -46,6 +46,7 @@ guards are valid:
   makes a call, which writes the guards again.
 """
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -76,8 +77,8 @@ def write_guard(prop_state: NDArray, var_nb: int, var_idx: int, below: int, abov
     :type above: int
     """
     cell = len(prop_state) - 2 * (var_nb - var_idx)
-    prop_state[cell] = min(max(below, INT32_MIN), INT32_MAX) ^ GUARD_BIAS
-    prop_state[cell + 1] = min(max(above, INT32_MIN), INT32_MAX)
+    prop_state[np.uint64(cell)] = min(max(below, INT32_MIN), INT32_MAX) ^ GUARD_BIAS
+    prop_state[np.uint64(cell + 1)] = min(max(above, INT32_MIN), INT32_MAX)
 
 
 @njit(cache=True, inline="always")

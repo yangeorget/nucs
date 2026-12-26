@@ -353,14 +353,17 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
         domains += offsets
     bounds_nb = 2 * (n + 1)
     # cell 0 is the change report; the state of the propagator follows
-    min_sorted_vars = prop_state[2 : 2 + n]
-    max_sorted_vars = prop_state[2 + n : 2 + 2 * n]
-    scratch = prop_state[2 + 2 * n :]
-    bounds = scratch[:bounds_nb]
-    t = scratch[bounds_nb : 2 * bounds_nb]  # critical capacity pointers
-    d = scratch[2 * bounds_nb : 3 * bounds_nb]  # differences between critical capacities
-    h = scratch[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
-    ranks = scratch[4 * bounds_nb :].reshape(n, 2)
+    # The indices have an unsigned view of the block: LLVM then knows that they are not negative (see ARCHITECTURE.md,
+    # "The engine reads its arrays with unsigned indices"). The bounds and the differences are signed.
+    indices = prop_state.view(np.uint32)
+    min_sorted_vars = indices[2 : 2 + n]
+    max_sorted_vars = indices[2 + n : 2 + 2 * n]
+    scratch = 2 + 2 * n
+    bounds = prop_state[scratch : scratch + bounds_nb]
+    t = indices[scratch + bounds_nb : scratch + 2 * bounds_nb]  # critical capacity pointers
+    d = prop_state[scratch + 2 * bounds_nb : scratch + 3 * bounds_nb]  # differences between critical capacities
+    h = indices[scratch + 3 * bounds_nb : scratch + 4 * bounds_nb]  # Hall interval pointers
+    ranks = indices[scratch + 4 * bounds_nb :].reshape(n, 2)
     if prop_state[1] == 0:  # cold: the block is zero at init
         prop_state[1] = 1
         argsort_into(min_sorted_vars, domains, DOMAIN_MIN)

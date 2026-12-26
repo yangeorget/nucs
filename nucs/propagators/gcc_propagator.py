@@ -13,6 +13,7 @@
 import math
 from collections.abc import Sequence
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -112,11 +113,11 @@ def get_sum(psum: NDArray, start: int, end: int) -> int:
     if start <= end:
         # assert fv <= start
         # assert end <= psum[1, -1]
-        return sum[end - fv] - sum[start - fv - 1]
+        return sum[np.uint64(end - fv)] - sum[np.uint64(start - fv - 1)]
     else:
         # assert fv <= end
         # assert start <= psum[1, -1]
-        return sum[end - fv - 1] - sum[start - fv]
+        return sum[np.uint64(end - fv - 1)] - sum[np.uint64(start - fv)]
 
 
 @njit(cache=True)
@@ -448,24 +449,34 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
     so, the constraint is not posted. MiniZinc makes many of these: global_cardinality_low_up leaves the values outside
     its cover free.
 
+    It also raises a ValueError for a constraint that is not vacuous and has a domain outside its values:
+    compute_domains_gcc would read and write outside its state block. The domains only become smaller during a search, so
+    one check, when the constraint is posted, is enough.
+
     :param n: the number of variables
     :type n: int
     :param parameters: the domain offset, then the lower capacities, then the upper capacities
     :type parameters: Sequence[int]
-    :param domains: the initial domains, unused here
+    :param domains: the initial domains, which must be inside the values when the constraint is not vacuous
     :type domains: Sequence[tuple[int, int]]
 
     :return: True when no assignment can violate the constraint
     :rtype: bool
     """
     m = (len(parameters) - 1) >> 1  # the number of values
-    for j in range(m):
-        if parameters[1 + m + j] < n:
-            return False
-    for j in range(m):
-        if parameters[1 + j] != 0:
-            return False
-    return True
+    if all(capacity == 0 for capacity in parameters[1 : 1 + m]) and all(
+        capacity >= n for capacity in parameters[1 + m : 1 + 2 * m]
+    ):
+        return True
+    first_value = parameters[0]
+    last_value = first_value + m - 1
+    for domain_min, domain_max in domains:
+        if domain_min < first_value or domain_max > last_value:
+            raise ValueError(
+                f"gcc needs each domain inside its values {first_value}..{last_value}, not {domain_min}..{domain_max}; "
+                f"to leave a value free, include it with the bounds 0 and {n}"
+            )
+    return False
 
 
 @njit(cache=True)
@@ -529,7 +540,10 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     Enforces :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j (the global cardinality constraint). Adapted from
     "An efficient bounds consistency algorithm for the global cardinality constraint".
 
-    :param domains: the domains of the variables
+    Each domain must be inside the m values: the partial sums have cells only for these values. Problem.add_propagator
+    raises a ValueError for a domain outside them. To leave a value free, include it with the bounds 0 and n.
+
+    :param domains: the domains of the variables, inside the m values
     :type domains: NDArray
     :param parameters: there are 1 + 2 * m parameters:
                        the first domain value (v_0), then the m lower bounds, then the m upper bounds (capacities)
@@ -550,16 +564,19 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     l = psum_buffer[:psum_nb].reshape(2, m + 6)
     u = psum_buffer[psum_nb:].reshape(2, m + 6)
     scratch = prop_state[2 + 2 * psum_nb :]
+    # The indices have an unsigned view of the block: LLVM then knows that they are not negative (see ARCHITECTURE.md,
+    # "The engine reads its arrays with unsigned indices"). The other arrays are signed.
+    indices = scratch.view(np.uint32)
     bounds = scratch[:bounds_nb]
-    t = scratch[bounds_nb : 2 * bounds_nb]  # critical capacity pointers
+    t = indices[bounds_nb : 2 * bounds_nb]  # critical capacity pointers
     d = scratch[2 * bounds_nb : 3 * bounds_nb]  # differences between critical capacities
-    h = scratch[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
-    min_sorted_vars = scratch[4 * bounds_nb : 4 * bounds_nb + n]
-    max_sorted_vars = scratch[4 * bounds_nb + n : 4 * bounds_nb + 2 * n]
-    ranks = scratch[4 * bounds_nb + 2 * n : 4 * bounds_nb + 4 * n].reshape(n, 2)
+    h = indices[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
+    min_sorted_vars = indices[4 * bounds_nb : 4 * bounds_nb + n]
+    max_sorted_vars = indices[4 * bounds_nb + n : 4 * bounds_nb + 2 * n]
+    ranks = indices[4 * bounds_nb + 2 * n : 4 * bounds_nb + 4 * n].reshape(n, 2)
     zero_start = 4 * bounds_nb + 4 * n
-    stable_intervals = scratch[zero_start : zero_start + bounds_nb]
-    stable_sets = scratch[zero_start + bounds_nb : zero_start + 2 * bounds_nb]
+    stable_intervals = indices[zero_start : zero_start + bounds_nb]
+    stable_sets = indices[zero_start + bounds_nb : zero_start + 2 * bounds_nb]
     new_mins = scratch[zero_start + 2 * bounds_nb : zero_start + 2 * bounds_nb + n]
     counts_start = zero_start + 2 * bounds_nb + n
     possible = scratch[counts_start : counts_start + m + 1]

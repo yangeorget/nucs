@@ -255,7 +255,7 @@ def lcg_algorithm(
             itrail_top[0] = itrail_sz
             return PROBLEM_ITRAIL_FULL
         prop_idx = buckets_pop(triggered_propagators, membership_offset)
-        if prop_idx == -1:
+        if prop_idx < 0:
             utrail_top[0] = utrail_sz
             itrail_top[0] = itrail_sz
             return PROBLEM_BOUND if state[unbound_idx] == 0 else PROBLEM_UNBOUND

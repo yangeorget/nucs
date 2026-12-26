@@ -99,6 +99,29 @@ class TestGCC(PropagatorTest):
         problem.add_propagator(ALG_GCC, range(n), parameters)
         assert problem.propagator_nb == 1
 
+    @pytest.mark.parametrize(
+        "domains,parameters",
+        [
+            ([(-1, 1), (-1, 0), (0, 1)], [0, 0, 0]),  # stopped the process with a segmentation fault
+            ([(0, 1), (-1, 1)], [0, 0, 0, 1, 1]),  # below the first value
+            ([(0, 2), (0, 1)], [0, 0, 0, 1, 1]),  # above the last value
+        ],
+    )
+    def test_a_domain_outside_the_values_is_an_error(
+        self, domains: list[tuple[int, int]], parameters: list[int]
+    ) -> None:
+        """
+        The propagator has no cells for a value outside its parameters: it would read and write outside its state block.
+        """
+        problem = Problem(domains)
+        with pytest.raises(ValueError, match="inside its values"):
+            problem.add_propagator(ALG_GCC, range(len(domains)), parameters)
+
+    def test_a_vacuous_gcc_accepts_a_domain_outside_the_values(self) -> None:
+        problem = Problem([(-1, 3)] * 2)
+        problem.add_propagator(ALG_GCC, range(2), [0, 0, 0, 2, 2])
+        assert problem.propagator_nb == 0
+
     def test_a_binding_capacity_is_not_treated_as_vacuous(self) -> None:
         """
         An upper capacity below the number of variables binds: the constraint is posted and filters.

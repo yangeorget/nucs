@@ -130,19 +130,21 @@ def itrail_push(
     :return: the new number of rows in use
     :rtype: int
     """
-    itrail[itrail_sz, ITRAIL_VAR_SIDE] = var_side
-    itrail[itrail_sz, ITRAIL_VALUE] = value
-    prev = itrail_last[var_side]
-    itrail[itrail_sz, ITRAIL_PREV] = prev
+    row = np.uint64(itrail_sz)
+    bound = np.uint64(var_side)
+    itrail[row, ITRAIL_VAR_SIDE] = var_side
+    itrail[row, ITRAIL_VALUE] = value
+    prev = itrail_last[bound]
+    itrail[row, ITRAIL_PREV] = prev
     jump, span = jump_after(itrail, prev)
-    itrail[itrail_sz, ITRAIL_JUMP] = jump
-    itrail[itrail_sz, ITRAIL_SPAN] = span
-    itrail[itrail_sz, ITRAIL_CHOICEPOINT] = choicepoint
-    itrail[itrail_sz, ITRAIL_REASON_KIND] = reason_kind
-    itrail[itrail_sz, ITRAIL_REASON_DATA] = reason_data
-    itrail[itrail_sz, ITRAIL_REASON_POS] = reason_pos
-    itrail[itrail_sz, ITRAIL_REASON_VAR_IDX] = reason_var_idx
-    itrail_last[var_side] = itrail_sz
+    itrail[row, ITRAIL_JUMP] = jump
+    itrail[row, ITRAIL_SPAN] = span
+    itrail[row, ITRAIL_CHOICEPOINT] = choicepoint
+    itrail[row, ITRAIL_REASON_KIND] = reason_kind
+    itrail[row, ITRAIL_REASON_DATA] = reason_data
+    itrail[row, ITRAIL_REASON_POS] = reason_pos
+    itrail[row, ITRAIL_REASON_VAR_IDX] = reason_var_idx
+    itrail_last[bound] = itrail_sz
     return itrail_sz + 1
 
 
