@@ -449,24 +449,34 @@ def is_vacuous_gcc(n: int, parameters: Sequence[int], domains: Sequence[tuple[in
     so, the constraint is not posted. MiniZinc makes many of these: global_cardinality_low_up leaves the values outside
     its cover free.
 
+    It also raises a ValueError for a constraint that is not vacuous and has a domain outside its values:
+    compute_domains_gcc would read and write outside its state block. The domains only become smaller during a search, so
+    one check, when the constraint is posted, is enough.
+
     :param n: the number of variables
     :type n: int
     :param parameters: the domain offset, then the lower capacities, then the upper capacities
     :type parameters: Sequence[int]
-    :param domains: the initial domains, unused here
+    :param domains: the initial domains, which must be inside the values when the constraint is not vacuous
     :type domains: Sequence[tuple[int, int]]
 
     :return: True when no assignment can violate the constraint
     :rtype: bool
     """
     m = (len(parameters) - 1) >> 1  # the number of values
-    for j in range(m):
-        if parameters[1 + m + j] < n:
-            return False
-    for j in range(m):
-        if parameters[1 + j] != 0:
-            return False
-    return True
+    if all(capacity == 0 for capacity in parameters[1 : 1 + m]) and all(
+        capacity >= n for capacity in parameters[1 + m : 1 + 2 * m]
+    ):
+        return True
+    first_value = parameters[0]
+    last_value = first_value + m - 1
+    for domain_min, domain_max in domains:
+        if domain_min < first_value or domain_max > last_value:
+            raise ValueError(
+                f"gcc needs each domain inside its values {first_value}..{last_value}, not {domain_min}..{domain_max}; "
+                f"to leave a value free, include it with the bounds 0 and {n}"
+            )
+    return False
 
 
 @njit(cache=True)
@@ -530,8 +540,8 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     Enforces :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j (the global cardinality constraint). Adapted from
     "An efficient bounds consistency algorithm for the global cardinality constraint".
 
-    Each domain must be inside the m values, else the result is not defined: the partial sums have cells only for these
-    values, and nothing checks it. To leave a value free, include it with the bounds 0 and n.
+    Each domain must be inside the m values: the partial sums have cells only for these values. Problem.add_propagator
+    raises a ValueError for a domain outside them. To leave a value free, include it with the bounds 0 and n.
 
     :param domains: the domains of the variables, inside the m values
     :type domains: NDArray

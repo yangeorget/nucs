@@ -125,8 +125,7 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   on 13 instances of the MiniZinc Challenge, the solver makes 1.05 (`nside`) to 1.17 (`tdtsp`) times more choices per
   second, 1.11 on average. With `-f`, on 9 of them, it makes 1.00 (`atp-stage2`) to 1.12 (`surface-based-tsp`) times
   more, 1.05 on average. The time of `queens_12` goes from 1,106 to 995 ms, and that of `gcc_roster` from 4,424 to
-  3,682 ms (median of 6 runs). The documentation of `ALG_GCC` now says that each domain must be inside the values of the
-  parameters: outside them, the propagator gave wrong solutions, and it can now also loop without end.
+  3,682 ms (median of 6 runs).
 - **Models with an `element` on an array of variables are faster: up to 1.5 times more choices per second.** `l[i] = v`
   was called at each change of a bound of each variable of `l`, but at most four of them matter while `i` is not fixed.
   The solver no longer makes the other calls. On MiniZinc Challenge instances, `BacktrackSolver` makes 1.43 times more
@@ -196,6 +195,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`ALG_GCC` gave wrong solutions when a domain was not inside the values of the parameters.** The parameters are the
+  first value, then the bounds of m consecutive values. With `Problem([(-1, 1)] * 2)` and the parameters
+  `[0, 0, 0, 1, 1]` (the values 0 and 1, each at most once), the solutions `(0, 1)` and `(1, 0)` were lost, with no
+  error: the propagator has no cells for the value -1, and read those of another value. `add_propagator` now raises a
+  `ValueError` for such a domain. To leave a value free, include it with the bounds 0 and n, the number of variables, as
+  `fzn-nucs` does. Tests of the change to unsigned indices (see "Changed") found it.
 - **`regular` could lose solutions after 2^31 calls of one propagator.** Each call marks the states with the next number
   of a counter, which must start again at the end of the int32 range. The jitted code computed the next number in 64
   bits and did not see the end of the range, so one call reported a failure for a constraint that has solutions. At the

@@ -735,7 +735,8 @@ Three rules avoid them:
 
 An index that is negative by mistake now reads outside the array. Before, it read a wrong cell. Without the JIT, NumPy
 stops with an error, so run the tests with `NUMBA_DISABLE_JIT=1` after a change to an index. For example, `gcc` needs
-its domains inside its values: outside them, it gave wrong solutions before, and now it can also loop without end.
+its domains inside its values. Outside them, it gave wrong solutions before, and with the unsigned views it stopped the
+process with a segmentation fault. `is_vacuous_gcc` now refuses such a domain when the constraint is posted.
 
 The search does not change: all the counters are the same. `scripts/ab_benchmark.py`, 6 runs, solve time: `queens_12`
 0.900 (1,106 to 995 ms), `gcc_roster` 0.832 (4,424 to 3,682 ms), the control `nonogram` 1.024. Choices per second on
