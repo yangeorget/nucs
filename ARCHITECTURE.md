@@ -806,9 +806,9 @@ runs in random order, MiniZinc Challenge instances):
 | geometric mean | 1.15x (13) | 1.11x (12) |
 
 `scripts/ab_benchmark.py`, 5 runs: `count_eq_shifts` 1,085 to 625 ms, `gcc_roster` 3,756 to 3,207 ms, `queens_12` 1,008
-to 877 ms, `golomb_10` 115 to 107 ms, no result on `diffn_packing`; control `nonogram` 0.978. The gain on `-f` is mostly in the
-loop (1.12x of 1.17x on six instances), and the gain with `BacktrackSolver` is in the propagators (1.03x for the loop
-alone, 1.16x with them). The start of a process takes at most 17 ms more.
+to 877 ms, `golomb_10` 115 to 107 ms, no result on `diffn_packing`; control `nonogram` 0.978. The gain on `-f` is mostly
+in the loop (1.12x of 1.17x on six instances), and the gain with `BacktrackSolver` is in the propagators (1.03x for the
+loop alone, 1.16x with them). The start of a process takes at most 17 ms more.
 
 A probe with no count at all (`NRTContext._call_incref_decref` replaced by a function that does nothing) gives no more:
 0.994 with `-f` on six instances, 1.004 with `BacktrackSolver` on three. So nothing is left to win here.
