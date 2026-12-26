@@ -530,7 +530,10 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     Enforces :math:`l_j \le |\{ i : x_i = v_j \}| \le c_j` for all j (the global cardinality constraint). Adapted from
     "An efficient bounds consistency algorithm for the global cardinality constraint".
 
-    :param domains: the domains of the variables
+    Each domain must be inside the m values, else the result is not defined: the partial sums have cells only for these
+    values, and nothing checks it. To leave a value free, include it with the bounds 0 and n.
+
+    :param domains: the domains of the variables, inside the m values
     :type domains: NDArray
     :param parameters: there are 1 + 2 * m parameters:
                        the first domain value (v_0), then the m lower bounds, then the m upper bounds (capacities)

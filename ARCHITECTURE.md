@@ -712,6 +712,56 @@ the options, and the compiled bodies of the analysis, of `explain_and_mark` and 
 decorator, so an upgrade that drops or ignores it fails a test, not a benchmark. The propagators keep the runtime:
 `_nrt=False` on the five hottest ones that do not allocate measured only 1.02–1.03× more.
 
+### The engine reads its arrays with unsigned indices
+
+*(landed 2026-12-26, #356)* In Python, `a[-1]` is the last cell. So for each access `a[i]` with a signed index, Numba adds
+a test: `i + n if i < 0 else i`. LLVM removes the test when it knows that `i` is not negative: the variable of a
+`range`, a value loaded from a `uint32` array (`offsets`, `propagator_variables`), or an index after a test `i >= 0`. It
+cannot know the sign of a value loaded from an `int32` array: the queue, `triggers`, the undo trail, the implication
+trail and the learned clauses. In the optimized code of `bc_algorithm`, 33 of these tests stayed.
+
+Three rules avoid them:
+
+- **Cast at the access, and only there: `a[np.uint64(i)]`.** The cast costs nothing. Do not use the result in
+  arithmetic: in Numba and in NumPy, `uint64 + int64` gives a `float64`.
+- **Write `i < 0`, not `i == -1`, to test for the end of a list.** After the test, LLVM knows the sign of `i`, with no
+  cast.
+- **Give an unsigned view to a block of indices: `prop_state.view(np.uint32)`.** Most propagators index with the variable
+  of a `range`, and need nothing. But `alldifferent` and `gcc` follow links that they store in their state block. With
+  the view, LLVM knows the sign at each load, and the code of the algorithm does not change. On top of the view, more
+  casts gave nothing in `alldifferent`, but the casts in the partial sums of `gcc` gave 4% more on `gcc_roster`.
+
+`tests/solvers/backtrack/test_bc_algorithm.py` counts these tests in the compiled loop. One stays: the end of a slice.
+
+An index that is negative by mistake now reads outside the array. Before, it read a wrong cell. Without the JIT, NumPy
+stops with an error, so run the tests with `NUMBA_DISABLE_JIT=1` after a change to an index. For example, `gcc` needs
+its domains inside its values: outside them, it gave wrong solutions before, and now it can also loop without end.
+
+The search does not change: all the counters are the same. `scripts/ab_benchmark.py`, 6 runs, solve time: `queens_12`
+0.900 (1,106 to 995 ms), `gcc_roster` 0.832 (4,424 to 3,682 ms), the control `nonogram` 1.024. Choices per second on
+MiniZinc Challenge instances, against the code before (3 or 4 runs of 2 s for each side):
+
+| instance | `BacktrackSolver` | `LcgSolver`, `-f` |
+|---|---|---|
+| `tdtsp` | 1.17x | |
+| `orthorio` | 1.17x | 1.08x |
+| `jp-encoding` | 1.16x | |
+| `sdn-chain` | 1.16x | |
+| `tc-graph-color` | 1.14x | 1.06x |
+| `surface-based-tsp` | 1.11x | 1.12x |
+| `rect-euler` | 1.11x | 1.03x |
+| `spot5` | 1.08x | 1.04x |
+| `community-detection` | 1.08x | 1.05x |
+| `atp-stage2` | 1.08x | 1.00x |
+| `kitchen` | 1.07x | 1.06x |
+| `gbac` | 1.07x | 1.03x |
+| `nside` | 1.05x | |
+| geometric mean | 1.11x | 1.05x |
+
+The gain comes from the engine, so it is large where the propagators are short. Without the change to the two
+propagators, the small models of `datasets/fzn` gave under 5%, which is no result. In a Numba that is modified to make no
+index test at all, `atp-stage2` gives 6% more. The cause is not known.
+
 ### Functions are values
 
 The functions that the solver calls by id (the propagators, the heuristics, the consistency algorithms) are *values*,
