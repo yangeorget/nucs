@@ -14,6 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import (
     decide_eq_c,
     filter_eq_c,
@@ -26,7 +27,7 @@ from nucs.propagators.comparisons import (
 from nucs.propagators.eq_c_reif_propagator import explain_reified_eq_c
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_neq_c_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`b \\Leftrightarrow x \\neq c` for a constant c (``int_ne_reif`` with a constant operand).

@@ -14,6 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import (
     clear_guards,
     decide_eq,
@@ -26,7 +27,7 @@ from nucs.propagators.comparisons import (
 from nucs.propagators.explanations import write_literal
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_eq_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`b <=> x = y`.

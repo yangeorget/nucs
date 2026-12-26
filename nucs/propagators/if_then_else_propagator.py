@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -20,9 +19,10 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_if_then_else(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements y = x[k], where k is the first index with c[k] true (the MiniZinc else branch has a true condition;

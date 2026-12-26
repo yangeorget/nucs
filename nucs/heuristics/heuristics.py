@@ -51,6 +51,7 @@ SIGN_DOM_HEURISTIC = types.UniTuple(int32, 2)(
     int64[::1],  # saved_values
     int64[:, :],  # dom_heuristic_params
 )
+TYPE_DOM_HEURISTIC = types.FunctionType(SIGN_DOM_HEURISTIC)
 
 # A variable heuristic sees the domains, the network (the entailed flags, the variables of each propagator, the
 # triggers), the propagator weights and the variable activities (only LcgSolver changes them).
@@ -66,6 +67,7 @@ SIGN_VAR_HEURISTIC = int64(
     float64[::1],  # variable_activity
     int64[:, :],  # var_heuristic_params
 )
+TYPE_VAR_HEURISTIC = types.FunctionType(SIGN_VAR_HEURISTIC)
 
 
 def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None, ignores_bound: bool = False) -> int:

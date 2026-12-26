@@ -10,14 +10,14 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_ENTAILMENT
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.comparisons import decide_eq_c, filter_eq_c, fix_implying, guard_possible_eq_c
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_eq_c_imp(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements the half reification :math:`b \\rightarrow x = c` for a constant c.

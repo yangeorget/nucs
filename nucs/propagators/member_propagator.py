@@ -20,6 +20,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
 @njit(cache=True, inline="always")
@@ -44,7 +45,7 @@ def allowed_window(x: NDArray, values: NDArray) -> tuple[int, int]:
     return lo, hi
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_member(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x \\in \\{a_0, ..., a_{n-1}\\}`.

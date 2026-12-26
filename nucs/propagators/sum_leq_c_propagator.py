@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.linear_leq_c_propagator import LINEAR_RELATION_LEQ, LINEAR_TERMS_ONES, explain_linear
 
 
@@ -44,7 +45,7 @@ def get_triggers_sum_leq_c(n: int, variable: int, parameters: NDArray) -> int:
     return EVENT_MASK_MIN
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_sum_leq_c(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`\\sum_i x_i <= c`.

@@ -12,7 +12,6 @@
 ###############################################################################
 
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -22,6 +21,7 @@ from nucs.constants import (
     PROP_FLAG_REPORTS_CHANGES,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.problems.problem import (
     INFO_ALGORITHM,
     INFO_COPIES,
@@ -62,7 +62,7 @@ from nucs.statistics import (
 # solver (see ARCHITECTURE.md). Two rules follow. No code here may allocate an array or use a typed list: the compile
 # fails. Each jitted callee must be inline="always": a callee compiled alone keeps the refcounts of the context that
 # first cached it, and the speed then depends on the cache.
-@njit(cache=True, _nrt=False)  # type: ignore[call-overload]
+@njit_no_refcount
 def bc_algorithm(
     statistics: NDArray,
     propagator_weights: NDArray,

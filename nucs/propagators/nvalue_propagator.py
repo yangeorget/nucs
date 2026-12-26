@@ -12,7 +12,6 @@
 ###############################################################################
 from collections.abc import Sequence
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -23,6 +22,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm
 
 STATE_COLD = 1  # 0 before the first use, so that a zero block seeds the permutations
@@ -46,7 +46,7 @@ def get_state_nvalue(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     return 0, 2 + 2 * max(n - 1, 0)
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_nvalue(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`y = |\\{x_0, ..., x_{n-1}\\}|`, the number of distinct values of the x_i.

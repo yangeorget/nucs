@@ -10,7 +10,7 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import int64, njit  # type: ignore
+from numba import int64  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -20,9 +20,10 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_mod_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x \\bmod y = z` with truncated division (the remainder has the sign of x), as ``int_mod`` of

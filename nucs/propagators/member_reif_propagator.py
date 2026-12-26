@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -20,10 +19,11 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.member_propagator import allowed_window
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_member_reif(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`b <=> x \\in \\{a_0, ..., a_{n-1}\\}`.

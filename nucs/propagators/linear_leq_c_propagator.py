@@ -25,6 +25,7 @@ from nucs.constants import (
     PROP_INCONSISTENCY,
     STATE_REPORT,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_naive, write_literal
 
 # How explain_linear reads the factors a_i and the constant c of sum(a_i * x_i) <op> c.
@@ -58,7 +59,7 @@ def get_triggers_linear_leq_c(n: int, variable: int, parameters: NDArray) -> int
     return EVENT_MASK_MAX if parameters[variable] < 0 else EVENT_MASK_MIN
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_linear_leq_c(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`\\sum_i a_i * x_i <= a_{n}`.

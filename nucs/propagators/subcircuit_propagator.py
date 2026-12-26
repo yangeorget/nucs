@@ -12,7 +12,6 @@
 ###############################################################################
 from collections.abc import Sequence
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -22,6 +21,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 ON_CYCLE = 2  # the visited mark of the nodes of a fixed cycle
 
@@ -44,7 +44,7 @@ def get_state_subcircuit(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     return 0, 3 * n
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces that the successors form a sub-circuit, in O(n), from what the fixed successors rule out: the nodes with
@@ -149,7 +149,7 @@ def compute_domains_subcircuit(domains: NDArray, parameters: NDArray, prop_state
             return PROP_CONSISTENCY
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _is_committed(domains: NDArray, i: int, offset: int, fixed_pred: NDArray) -> bool:
     """
     Returns whether node i cannot be a self-loop: its own label is out of its domain, or another node is fixed to it.
@@ -171,7 +171,7 @@ def _is_committed(domains: NDArray, i: int, offset: int, fixed_pred: NDArray) ->
     return fixed_pred[i] != 0 and fixed_pred[i] != i + 1
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _excluded(i: int, j: int, fixed_pred: NDArray, chain_start: NDArray) -> bool:
     """
     Returns whether the fixed successors rule out node j as the successor of node i.

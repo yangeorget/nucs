@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -20,9 +19,10 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _tdiv(x: int, m: int) -> int:
     """
     Returns the truncated (rounded toward zero) integer division of x by a positive divisor m.
@@ -40,7 +40,7 @@ def _tdiv(x: int, m: int) -> int:
     return -((-x) // m)
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_div_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x \\div c = y` for a constant non-zero c, with truncated division (rounded toward zero), as

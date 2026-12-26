@@ -25,7 +25,7 @@ from nucs.constants import (
     PROP_FLAG_LOCAL_GUARDS,
     PROP_FLAG_REPORTS_CHANGES,
 )
-from nucs.numba_helper import NUMBA_DISABLE_JIT, function_ptr_from_address
+from nucs.numba_helper import function_at
 from nucs.propagators.abs_eq_propagator import compute_domains_abs_eq, get_triggers_abs_eq
 from nucs.propagators.add_c_eq_propagator import compute_domains_add_c_eq, explain_add_c_eq
 from nucs.propagators.alldifferent_propagator import (
@@ -179,132 +179,66 @@ EXPLAIN_FCTS: list[Callable] = []
 # would miss the new algorithms. Problem.init makes the array.
 ALGORITHM_FLAGS: list[int] = []
 
-# A consistency algorithm calls a propagator by the compiled address of its compute_domains: a typed list needs the
-# refcount runtime, which bc_algorithm does not have. Without the JIT, an address has no meaning, so the Python variant
-# calls the function. Inlined, so it adds no cache load.
-if NUMBA_DISABLE_JIT:
 
-    def call_compute_domains(
-        compute_domains_addrs: NDArray, algorithm: int, domains: NDArray, parameters: NDArray, prop_state: NDArray
-    ) -> int:
-        """
-        Calls the compute_domains function of an algorithm, looked up in the registry.
+@njit(cache=True, inline="always")
+def call_compute_domains(
+    compute_domains_addrs: NDArray, algorithm: int, domains: NDArray, parameters: NDArray, prop_state: NDArray
+) -> int:
+    """
+    Calls the compute_domains function of an algorithm (see :func:`nucs.numba_helper.function_at`).
 
-        :param compute_domains_addrs: the compiled compute_domains address of each algorithm, unused without the JIT
-        :type compute_domains_addrs: NDArray
-        :param algorithm: the algorithm
-        :type algorithm: int
-        :param domains: the domains of the propagator's variables
-        :type domains: NDArray
-        :param parameters: the parameters of the propagator
-        :type parameters: NDArray
-        :param prop_state: the state block of the propagator
-        :type prop_state: NDArray
+    :param compute_domains_addrs: the compiled compute_domains address of each algorithm, or the functions without the JIT
+    :type compute_domains_addrs: NDArray
+    :param algorithm: the algorithm
+    :type algorithm: int
+    :param domains: the domains of the propagator's variables
+    :type domains: NDArray
+    :param parameters: the parameters of the propagator
+    :type parameters: NDArray
+    :param prop_state: the state block of the propagator
+    :type prop_state: NDArray
 
-        :return: the status returned by the propagator
-        :rtype: int
-        """
-        return COMPUTE_DOMAINS_FCTS[algorithm](domains, parameters, prop_state)
+    :return: the status returned by the propagator
+    :rtype: int
+    """
+    return function_at(compute_domains_addrs, algorithm, TYPE_COMPUTE_DOMAINS)(domains, parameters, prop_state)
 
-    def call_explain(
-        explain_addrs: NDArray,
-        algorithm: int,
-        domains: NDArray,
-        parameters: NDArray,
-        var_idx: int,
-        side: int,
-        value: int,
-        out: NDArray,
-    ) -> int:
-        """
-        Calls the explain function of an algorithm, looked up in the registry.
 
-        :param explain_addrs: the compiled explain address of each algorithm, unused without the JIT
-        :type explain_addrs: NDArray
-        :param algorithm: the algorithm
-        :type algorithm: int
-        :param domains: the bounds of the variables of the propagator when the call read them
-        :type domains: NDArray
-        :param parameters: the parameters of the propagator
-        :type parameters: NDArray
-        :param var_idx: the variable of the literal, as an index into the variables of the propagator, -1 for a failure
-        :type var_idx: int
-        :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-        :type side: int
-        :param value: the value of the literal
-        :type value: int
-        :param out: the explanation, one row for each literal
-        :type out: NDArray
+@njit(cache=True, inline="always")
+def call_explain(
+    explain_addrs: NDArray,
+    algorithm: int,
+    domains: NDArray,
+    parameters: NDArray,
+    var_idx: int,
+    side: int,
+    value: int,
+    out: NDArray,
+) -> int:
+    """
+    Calls the explain function of an algorithm (see :func:`nucs.numba_helper.function_at`).
 
-        :return: the number of rows written in out
-        :rtype: int
-        """
-        return EXPLAIN_FCTS[algorithm](domains, parameters, var_idx, side, value, out)
+    :param explain_addrs: the compiled explain address of each algorithm, or the functions without the JIT
+    :type explain_addrs: NDArray
+    :param algorithm: the algorithm
+    :type algorithm: int
+    :param domains: the bounds of the variables of the propagator when the call read them
+    :type domains: NDArray
+    :param parameters: the parameters of the propagator
+    :type parameters: NDArray
+    :param var_idx: the variable of the literal, as an index into the variables of the propagator, -1 for a failure
+    :type var_idx: int
+    :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
+    :type side: int
+    :param value: the value of the literal
+    :type value: int
+    :param out: the explanation, one row for each literal
+    :type out: NDArray
 
-else:
-
-    @njit(cache=True, inline="always")
-    def call_compute_domains(
-        compute_domains_addrs: NDArray, algorithm: int, domains: NDArray, parameters: NDArray, prop_state: NDArray
-    ) -> int:
-        """
-        Calls the compute_domains function of an algorithm through its compiled address.
-
-        :param compute_domains_addrs: the compiled compute_domains address of each algorithm
-        :type compute_domains_addrs: NDArray
-        :param algorithm: the algorithm
-        :type algorithm: int
-        :param domains: the domains of the propagator's variables
-        :type domains: NDArray
-        :param parameters: the parameters of the propagator
-        :type parameters: NDArray
-        :param prop_state: the state block of the propagator
-        :type prop_state: NDArray
-
-        :return: the status returned by the propagator
-        :rtype: int
-        """
-        return function_ptr_from_address(TYPE_COMPUTE_DOMAINS, compute_domains_addrs[algorithm])(  # type: ignore[call-arg, arg-type]
-            domains, parameters, prop_state
-        )
-
-    @njit(cache=True, inline="always")
-    def call_explain(
-        explain_addrs: NDArray,
-        algorithm: int,
-        domains: NDArray,
-        parameters: NDArray,
-        var_idx: int,
-        side: int,
-        value: int,
-        out: NDArray,
-    ) -> int:
-        """
-        Calls the explain function of an algorithm through its compiled address.
-
-        :param explain_addrs: the compiled explain address of each algorithm
-        :type explain_addrs: NDArray
-        :param algorithm: the algorithm
-        :type algorithm: int
-        :param domains: the bounds of the variables of the propagator when the call read them
-        :type domains: NDArray
-        :param parameters: the parameters of the propagator
-        :type parameters: NDArray
-        :param var_idx: the variable of the literal, as an index into the variables of the propagator, -1 for a failure
-        :type var_idx: int
-        :param side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-        :type side: int
-        :param value: the value of the literal
-        :type value: int
-        :param out: the explanation, one row for each literal
-        :type out: NDArray
-
-        :return: the number of rows written in out
-        :rtype: int
-        """
-        return function_ptr_from_address(TYPE_EXPLAIN, explain_addrs[algorithm])(  # type: ignore[call-arg, arg-type]
-            domains, parameters, var_idx, side, value, out
-        )
+    :return: the number of rows written in out
+    :rtype: int
+    """
+    return function_at(explain_addrs, algorithm, TYPE_EXPLAIN)(domains, parameters, var_idx, side, value, out)
 
 
 def is_never_vacuous(n: int, parameters: Sequence[int], domains: Sequence[tuple[int, int]]) -> bool:

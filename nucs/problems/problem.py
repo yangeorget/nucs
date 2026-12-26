@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from rich import print
 
 from nucs.constants import EVENT_MASK_NB, EVENT_NB, PROP_FLAG_GUARDED, PROP_FLAG_LOCAL_GUARDS
-from nucs.numba_helper import NUMBA_DISABLE_JIT, addresses_from_functions, function_ptr_from_address
+from nucs.numba_helper import addresses_from_functions, function_at
 from nucs.propagators.propagators import (
     ALG_DUMMY,
     ALGORITHM_FLAGS,
@@ -352,10 +352,7 @@ def walk_triggers(
     """
     for propagator in range(len(propagator_infos)):
         algorithm = propagator_infos[propagator, INFO_ALGORITHM]
-        if NUMBA_DISABLE_JIT:
-            trigger_fct = GET_TRIGGERS_FCTS[algorithm]
-        else:
-            trigger_fct = function_ptr_from_address(TYPE_GET_TRIGGERS, get_triggers_addrs[algorithm])  # type: ignore[call-arg, arg-type]
+        trigger_fct = function_at(get_triggers_addrs, algorithm, TYPE_GET_TRIGGERS)
         parameters = propagator_parameters[offsets[propagator, OFFSETS_PARAM] : offsets[propagator + 1, OFFSETS_PARAM]]
         var_start = offsets[propagator, OFFSETS_VARIABLE]
         var_end = offsets[propagator + 1, OFFSETS_VARIABLE]

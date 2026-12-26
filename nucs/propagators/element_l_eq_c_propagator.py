@@ -21,10 +21,11 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.element_l_eq_propagator import STATE_ELEMENT_REPORT, explain_element, guard_element
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_element_l_eq_c(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Enforces :math:`l_i = c`.

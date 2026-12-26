@@ -10,10 +10,10 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import PROP_CONSISTENCY
+from nucs.numba_helper import njit_no_refcount
 
 
 def get_complexity_dummy(n: int, parameters: NDArray) -> int:
@@ -31,7 +31,7 @@ def get_complexity_dummy(n: int, parameters: NDArray) -> int:
     return 0
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_dummy(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     A propagator that does nothing.

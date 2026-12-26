@@ -39,12 +39,6 @@ SIGN_LCG_ALGORITHM = int64(
 
 @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="inspects the compiled code, which only exists under the JIT")
 class TestLcgAlgorithmCompilation:
-    def test_is_compiled_without_the_reference_counting_runtime(self) -> None:
-        """
-        Pins the private _nrt option on lcg_algorithm, as on bc_algorithm.
-        """
-        assert lcg_algorithm.targetoptions["_nrt"] is False
-
     def test_compiled_body_has_no_refcount_calls(self) -> None:
         """
         Checks that the compiled loop holds no refcount call, whatever compiled the functions it calls.

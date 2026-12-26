@@ -160,7 +160,7 @@ class TestConflictAnalysisCompilation:
         analyze(problem, rows, 3)  # the worked example of test_analyze_conflict_worked_example
         # a function with the runtime that is not inlined brings its refcount calls into the last two
         for function in (analyze_conflict, explain_and_mark, explain_propagator):
-            assert_compiled_without_refcounts(function, function.__name__, function.signatures[0])
+            assert_compiled_without_refcounts(function, function.py_func.__name__, function.signatures[0])
 
 
 class TestConflictAnalysis:

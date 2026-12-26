@@ -24,7 +24,8 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
-from nucs.numba_helper import VariableHeuristicFunctions
+from nucs.heuristics.heuristics import TYPE_VAR_HEURISTIC
+from nucs.numba_helper import function_at
 from nucs.solvers.interrupter import INTERRUPTION_DEADLINE, INTERRUPTION_EXTERNAL
 from nucs.solvers.live_lists import (
     LIVE_LIST_END,
@@ -115,7 +116,7 @@ def select_variable(
     decision_variables_offsets: NDArray,
     live_lists: NDArray,
     choicepoint_top: NDArray,
-    var_heuristic_fcts: VariableHeuristicFunctions,
+    var_heuristic_addrs: NDArray,
     var_heuristic_params: NDArray,
     var_heuristic_params_offsets: NDArray,
     var_heuristic_params_shapes: NDArray,
@@ -160,8 +161,8 @@ def select_variable(
     :type live_lists: NDArray
     :param choicepoint_top: the index of the top of the choice points as a Numpy array
     :type choicepoint_top: NDArray
-    :param var_heuristic_fcts: the variable heuristic of each search
-    :type var_heuristic_fcts: VariableHeuristicFunctions
+    :param var_heuristic_addrs: the compiled address of the variable heuristic of each search
+    :type var_heuristic_addrs: NDArray
     :param var_heuristic_params: the parameters of the variable heuristics, one after the other
     :type var_heuristic_params: NDArray
     :param var_heuristic_params_offsets: the offsets of the parameters of each variable heuristic
@@ -205,7 +206,7 @@ def select_variable(
                 )
                 start = live_lists[live_list_nb - 1, LIVE_LIST_START]
                 end = live_lists[live_list_nb - 1, LIVE_LIST_END]
-            variable = var_heuristic_fcts[search_idx](
+            variable = function_at(var_heuristic_addrs, search_idx, TYPE_VAR_HEURISTIC)(
                 decision_variables[start:end],
                 domains,
                 entailed,

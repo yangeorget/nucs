@@ -20,11 +20,12 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import INT32_MIN, explain_naive, opposite_side, write_literal
 from nucs.propagators.max_eq_propagator import extremum_bound, write_extremum_literal
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_arg_max(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements arg_max: the index is the position of the first maximum of x_0, ..., x_{n-1}.

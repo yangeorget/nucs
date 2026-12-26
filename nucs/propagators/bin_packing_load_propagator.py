@@ -17,6 +17,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_naive, write_literal
 
 # Budgets for the exact subset-sum reasoning, so that one call stays cheap; above them, the propagator uses only the
@@ -131,7 +132,7 @@ def _reach(weights: NDArray, count: int, skip: int, total: int) -> NDArray:
     return reach
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _any_split(prefix: NDArray, counts: NDArray, lo: int, hi: int, total: int, without_total: int) -> bool:
     """
     Returns whether a subset of the candidates other than one reaches a sum in ``[lo, hi]``.

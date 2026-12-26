@@ -31,6 +31,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, EVENT_MASK_MAX, EVENT_MASK_MIN
+from nucs.numba_helper import njit_allocating
 from nucs.solvers.choicepoints import CHOICEPOINT_ITRAIL_MARK
 
 # The columns of a row of itrail.
@@ -303,7 +304,7 @@ def itrail_root(
     itrail_top[0] = itrail_sz
 
 
-@njit(cache=True)
+@njit_allocating
 def itrail_check(
     state: NDArray,
     initial_domains: NDArray,

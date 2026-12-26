@@ -14,10 +14,11 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import explain_naive, opposite_side, write_literal
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_max_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`\\max_i x_i = x_{n-1}`.

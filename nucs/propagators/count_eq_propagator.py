@@ -14,6 +14,7 @@ from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY, STATE_REPORT
+from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.counts import (
     SCAN_DONE,
     STATE_LIVE,
@@ -76,7 +77,7 @@ def _compute_domains_count_eq_plain(domains: NDArray, parameters: NDArray, prop_
     return PROP_CONSISTENCY
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_count_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`\\sum_i (x_i == a) = x_{n-1}`.

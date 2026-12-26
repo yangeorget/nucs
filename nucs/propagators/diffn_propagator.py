@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -20,9 +19,10 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_diffn(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements the 2D diffn constraint: rectangle i has its bottom-left corner at ``(x_i, y_i)`` and the constant size

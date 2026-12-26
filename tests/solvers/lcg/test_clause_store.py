@@ -53,7 +53,7 @@ from nucs.solvers.lcg.implication_trail import (
 )
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH
-from nucs.solvers.tree_search_solver import SOLVER_INTERRUPTED
+from nucs.solvers.tree_search_solver import SOLVER_INTERRUPTED, SOLVER_NO_SOLUTION, SOLVER_SOLUTION
 from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_IDX_SOLVER_CHOICE_NB
 
 
@@ -336,11 +336,11 @@ class TestClauseStore:
     def test_backjump_moves_the_clause_head_down(self) -> None:
         # the rows that a backjump writes are new: the clause propagation must visit them, so its head goes down
         solver = LcgSolver(QueensProblem(4), log_level=LOG_LEVEL_ERROR)
-        assert solver._run_search_loop()[1] is not None  # a solution, with the choice points that led to it
+        assert solver._run_search_loop() == SOLVER_SOLUTION  # with the choice points that led to it
         assert solver.clause_head[0] == solver.itrail_top[0]
         assert solver._backtrack()
         solver.interrupt()  # the loop stops after the analysis of the nogood of the solution, before it propagates
-        assert solver._run_search_loop() == (SOLVER_INTERRUPTED, None)
+        assert solver._run_search_loop() == SOLVER_INTERRUPTED
         assert solver.clause_head[0] < solver.itrail_top[0]  # the row of the asserted literal
 
     def test_reset_to_root_applies_the_unit_clauses(self) -> None:
@@ -357,7 +357,7 @@ class TestClauseStore:
         store_unit(solver.unit_lits, solver.store_top, *ge(0, 10))
         solver._reset_to_root()
         assert solver.root_failed[0] == 1
-        assert solver._run_search_loop()[1] is None  # no solution is left
+        assert solver._run_search_loop() == SOLVER_NO_SOLUTION
 
     def test_a_clause_that_the_propagation_makes_false_is_a_clause_conflict(self) -> None:
         # with x0 = 1, one call of 2 x0 - x1 - x2 <= 0 makes both literals of the clause false together: the clause

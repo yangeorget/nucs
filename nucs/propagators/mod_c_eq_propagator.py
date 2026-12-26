@@ -11,7 +11,6 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
-from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
 from nucs.constants import (
@@ -21,9 +20,10 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.numba_helper import njit_no_refcount
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _res_minmax(a: int, b: int, lo: int, hi: int, m: int) -> tuple[bool, int, int]:
     """
     Returns ``(found, rmin, rmax)``: the smallest and largest v % m for v in the non-negative range [a, b], in the
@@ -62,7 +62,7 @@ def _res_minmax(a: int, b: int, lo: int, hi: int, m: int) -> tuple[bool, int, in
     return found, rmin, rmax
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _first_ge(start: int, rl: int, ru: int, m: int) -> int:
     """
     Returns the smallest v >= start (start >= 0) whose remainder v % m lies in [rl, ru] (0 <= rl <= ru < m).
@@ -75,7 +75,7 @@ def _first_ge(start: int, rl: int, ru: int, m: int) -> int:
     return start + (m - r) + rl  # the rl of the next block
 
 
-@njit(cache=True)
+@njit_no_refcount
 def _last_le(end: int, rl: int, ru: int, m: int) -> int:
     """
     Returns the largest v <= end (end >= 0) whose remainder v % m lies in [rl, ru] (0 <= rl <= ru < m).
@@ -88,7 +88,7 @@ def _last_le(end: int, rl: int, ru: int, m: int) -> int:
     return end - r - (m - ru)  # the ru of the previous block
 
 
-@njit(cache=True)
+@njit_no_refcount
 def compute_domains_mod_c_eq(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
     """
     Implements :math:`x \\bmod m = z` for a constant m, with truncated division (the remainder has the sign of x), as
