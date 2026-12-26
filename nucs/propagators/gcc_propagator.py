@@ -13,6 +13,7 @@
 import math
 from collections.abc import Sequence
 
+import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
@@ -112,11 +113,11 @@ def get_sum(psum: NDArray, start: int, end: int) -> int:
     if start <= end:
         # assert fv <= start
         # assert end <= psum[1, -1]
-        return sum[end - fv] - sum[start - fv - 1]
+        return sum[np.uint64(end - fv)] - sum[np.uint64(start - fv - 1)]
     else:
         # assert fv <= end
         # assert start <= psum[1, -1]
-        return sum[end - fv - 1] - sum[start - fv]
+        return sum[np.uint64(end - fv - 1)] - sum[np.uint64(start - fv)]
 
 
 @njit(cache=True)
@@ -550,16 +551,19 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     l = psum_buffer[:psum_nb].reshape(2, m + 6)
     u = psum_buffer[psum_nb:].reshape(2, m + 6)
     scratch = prop_state[2 + 2 * psum_nb :]
+    # The indices have an unsigned view of the block: LLVM then knows that they are not negative (see ARCHITECTURE.md,
+    # "The engine reads its arrays with unsigned indices"). The other arrays are signed.
+    indices = scratch.view(np.uint32)
     bounds = scratch[:bounds_nb]
-    t = scratch[bounds_nb : 2 * bounds_nb]  # critical capacity pointers
+    t = indices[bounds_nb : 2 * bounds_nb]  # critical capacity pointers
     d = scratch[2 * bounds_nb : 3 * bounds_nb]  # differences between critical capacities
-    h = scratch[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
-    min_sorted_vars = scratch[4 * bounds_nb : 4 * bounds_nb + n]
-    max_sorted_vars = scratch[4 * bounds_nb + n : 4 * bounds_nb + 2 * n]
-    ranks = scratch[4 * bounds_nb + 2 * n : 4 * bounds_nb + 4 * n].reshape(n, 2)
+    h = indices[3 * bounds_nb : 4 * bounds_nb]  # Hall interval pointers
+    min_sorted_vars = indices[4 * bounds_nb : 4 * bounds_nb + n]
+    max_sorted_vars = indices[4 * bounds_nb + n : 4 * bounds_nb + 2 * n]
+    ranks = indices[4 * bounds_nb + 2 * n : 4 * bounds_nb + 4 * n].reshape(n, 2)
     zero_start = 4 * bounds_nb + 4 * n
-    stable_intervals = scratch[zero_start : zero_start + bounds_nb]
-    stable_sets = scratch[zero_start + bounds_nb : zero_start + 2 * bounds_nb]
+    stable_intervals = indices[zero_start : zero_start + bounds_nb]
+    stable_sets = indices[zero_start + bounds_nb : zero_start + 2 * bounds_nb]
     new_mins = scratch[zero_start + 2 * bounds_nb : zero_start + 2 * bounds_nb + n]
     counts_start = zero_start + 2 * bounds_nb + n
     possible = scratch[counts_start : counts_start + m + 1]
