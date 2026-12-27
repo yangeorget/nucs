@@ -3,9 +3,35 @@
 This directory has the documents for the contributors of NuCS. The user documentation is in `docs/`, which Read the
 Docs builds. `ARCHITECTURE.md`, at the root, gives the shape of the code and is the place to start.
 
+## Where a text goes
+
+There are four levels of documents. They are separate because they become out of date in different ways.
+
+| level | question | when it changes | must not contain |
+|---|---|---|---|
+| `ARCHITECTURE.md` | What are the parts, and how do they fit? | rarely: a part appears, goes away or moves | numbers, dates, history |
+| technical document, `design/*.md` | How does this work now, and why? | in the same pull request as the code | the story of the attempts |
+| experiment | What did we try, and what did it give? | entries are only added | the description of the current code |
+| proposal, `design/proposals/*.md` | What did we decide? | until the decision, then it is frozen | facts about the current code that no other document has |
+
+To choose the level of a sentence, ask what happens to it when the code changes. If the sentence must change too, it
+goes into a technical document. If it stays true because it tells what somebody measured or decided on a date, it is an
+experiment or a proposal.
+
+- **A technical document can give the number that justifies a choice.** The tables of the instances and the variants
+  that lost are an experiment.
+- **Each fact is in one place.** The other documents, the skills and the docstrings give the rule in one sentence and
+  refer to that place for the reason.
+- **An experiment that failed is worth an entry**, also when no code lands: it stops the next person who has the same
+  idea.
+
+*The move to this structure is not complete (#367).* Until #372, the experiments are in `ARCHITECTURE.md`, section
+*Explored, not adopted*. Until #373, `ARCHITECTURE.md` also describes the mechanisms that have no technical document in
+the table below: when you change one of them, change its section there.
+
 ## The current code
 
-These documents describe `main`. When the code changes, they change with it.
+These are the technical documents. They describe `main`, and they change with the code.
 
 | document | subject |
 |---|---|
@@ -15,8 +41,9 @@ These documents describe `main`. When the code changes, they change with it.
 ## Proposals
 
 A proposal records a decision. It starts with a status line: *proposed*, *implemented*, *closed* (a part is
-implemented and the rest is rejected) or *rejected*. When the status is not *proposed*, the document is frozen: what
-stays true about the code goes into `ARCHITECTURE.md` or into a document of the section above.
+implemented and the rest is rejected) or *rejected*. When the status is not *proposed*, the document is frozen: only
+its status line and its references to other documents can change. What stays true about the code goes into a technical
+document, and the measurements that decided go into the experiments.
 
 | document | status | subject |
 |---|---|---|
