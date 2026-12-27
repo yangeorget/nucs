@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The explanations of the rows of the implication trail, and their debug check (design/proposals/lcg.md, 4.3 and 7.3).
+The explanations of the rows of the implication trail, and their debug check (design/lcg.md, 4.3 and 7.3).
 
 To explain a row of a propagator, the solver rebuilds the bounds that the call read, at the REASON_POS of the row, from
 the chains of the trail (bound_at), and calls the explain function on them. A failure is explained on the current
@@ -67,7 +67,7 @@ def bound_at(itrail: NDArray, itrail_last: NDArray, initial_domains: NDArray, va
     Returns the value of a bound when the implication trail had pos rows.
 
     The rows at or above pos are a segment at the top of the chain, and the search jumps over it (ITRAIL_JUMP): O(log n)
-    (design/proposals/lcg.md, 4.9).
+    (design/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -251,7 +251,7 @@ def check_explanation(
     value: int,
 ) -> int:
     """
-    Checks that an explanation is sufficient for a literal or a failure: the debug check of design/proposals/lcg.md,
+    Checks that an explanation is sufficient for a literal or a failure: the debug check of design/lcg.md,
     7.3.
 
     The box is the root bounds cut by the literals of the explanation. The check calls the propagator on the box until

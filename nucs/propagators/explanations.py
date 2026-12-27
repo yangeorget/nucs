@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The explanations of the propagators, for lazy clause generation (design/proposals/lcg.md, 4.3).
+The explanations of the propagators, for lazy clause generation (design/lcg.md, 4.3).
 
 An explain function tells why a propagator call set a literal, or failed. It gets the bounds that the call read, and
 writes literals that were true in them and that are sufficient: in each state of their box, the constraint forces the

@@ -153,7 +153,7 @@ def compute_domains_mul_eq(domains: NDArray, parameters: NDArray, prop_state: ND
 @njit(cache=True)
 def explain_mul_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal or a failure of x * y = z by deletion (design/proposals/lcg.md, 5.3). No remaining bound can be
+    Explains a literal or a failure of x * y = z by deletion (design/lcg.md, 5.3). No remaining bound can be
     removed, and no explanation falls back to the naive one.
 
     :param domains: the bounds that the call read: x, y, z

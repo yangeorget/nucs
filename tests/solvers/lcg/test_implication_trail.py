@@ -182,7 +182,7 @@ class TestImplicationTrail:
     @pytest.mark.parametrize("seed", range(3))
     def test_the_jumps_cross_their_spans_along_pushes_and_pops(self, seed: int) -> None:
         # a jump of span k is the row k steps down the chain, and the spans follow the skew-binary rule, so each search
-        # is O(log n) (design 4.9). The pops reuse rows, whose jumps must be written again.
+        # is O(log n) (design/lcg.md, 4.9). The pops reuse rows, whose jumps must be written again.
         for itrail, itrail_top, itrail_last, _ in random_trails(random.Random(20261211 + seed)):
             for row in range(itrail_top[0]):
                 below = row

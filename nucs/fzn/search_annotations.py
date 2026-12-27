@@ -268,7 +268,7 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     the values. The annotated variables come first, in one search, then the others, in a second one.
 
     Each search uses dom/wdeg and the smallest value, or for LcgSolver the activities and the saved values
-    (design/proposals/lcg.md, 6.3).
+    (design/lcg.md, 6.3).
 
     The ``warm_start`` values are the first saved values. LcgSolver tries them by its value heuristic; BacktrackSolver
     gets a first search over the warm start variables, because dom/wdeg takes the smallest value.

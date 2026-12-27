@@ -47,7 +47,7 @@ class TestLiterals:
         ],
     )
     def test_lit_is_true_is_false_is_unassigned(self, side: int, value: int, is_true: bool, is_false: bool) -> None:
-        # the example of design/proposals/lcg.md 1.2: x (variable 1) in [2, 7], after a variable 0 in [0, 9]
+        # the example of design/lcg.md 1.2: x (variable 1) in [2, 7], after a variable 0 in [0, 9]
         state = np.array([0, 9, 2, 7], dtype=np.int32)
         var_side = (1 << 1) | side
         assert lit_is_true(state, var_side, value) == is_true

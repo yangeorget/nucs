@@ -1,37 +1,28 @@
 # Lazy clause generation in NuCS — design
 
-> **Status:** proposed, 2026-10-05. The implementation started on 2026-11-03: Phase 0, steps 3 to 14, steps 17 to 19,
-> step 21 and step 22 of 7.0 are done, and step 15 is done for the propagators that explain the most on the gate
-> instances.
-> Gate 1 failed on the node rate only; stage 2 starts because the long clauses are the cause (step 14). Gate 2 passes
-> (step 16), and stage 3 starts. Gate 3 passes (step 20). Gate 4 passes against LCG before stage 4, and the memory
-> stays bounded; against `BacktrackSolver` it is 2 / 0 / 2 (step 24). The cause of the two losses is the walk of the
-> watch lists, and 4.8 gives the design that step 23 builds. Step 23 built it (3.2 and 2.8 times more choices per
-> second on the two instances); the next item of step 23 is the search of 4.9.
+> **Status:** implemented, 2026-12. Proposed on 2026-10-05, implemented from 2026-11-03 to 2026-12-13, released in
+> NuCS 20.0.0 as the default of `fzn-nucs -f`: on the 16 medium instances, it wins 11, ties 2 and loses 3 against
+> `BacktrackSolver` with `-f` (step 26 of 7.0). This document is frozen.
 
-This document is the design of lazy clause generation (LCG) for NuCS. It is written for a reader who knows
-classical constraint programming (propagation, search, Gecode and Choco internals) but not LCG or SAT solving.
-Part 1 explains the concepts, with a worked example and links to read. Parts 2 to 6 give the design. Part 7 gives
-the implementation steps, the stages, the tests and the measurements that decide if each stage continues.
+**[design/lcg.md](../lcg.md) tells how `LcgSolver` works now.** This document records the decision: why NuCS has lazy
+clause generation (LCG), the steps of the implementation, the measurements that decided, and what was tried or planned
+and is not in the code.
 
-Only the literals of 3.2, the copy of `BacktrackSolver` of step 4 (`TreeSearchSolver`, `LcgSolver`, `run_search_loop` in
-`lcg_solver.py`, `lcg_algorithm`), the implication trail of step 5 (3.3 and 3.4, in `implication_trail.py`) and the
-decisions as literals of step 6 (4.2, in `decisions.py`) are implemented. The names of the other new arrays and
-functions are proposals.
+**The numbers of the sections.** The first version of this document also had the concepts, the data structures, the
+algorithms, the tests, the reading list and the glossary. They are now in [design/lcg.md](../lcg.md), with the same
+numbers. When this document names a section that it does not have, for example 4.5, that section is there. Part 5 and
+the sections 4.3, 4.8, 4.9, 5.2, 5.3 and 6.4 are in the two documents: the mechanism is there, and the measurements and
+the rejected variants are here.
 
 ## Contents
 
 - [Why LCG](#why-lcg)
-- [Part 1 — The concepts](#part-1--the-concepts)
 - [Part 2 — What NuCS has that LCG can use](#part-2--what-nucs-has-that-lcg-can-use)
-- [Part 3 — The data structures](#part-3--the-data-structures)
 - [Part 4 — The algorithms](#part-4--the-algorithms)
 - [Part 5 — Explanations, propagator by propagator](#part-5--explanations-propagator-by-propagator)
 - [Part 6 — Search with learning](#part-6--search-with-learning)
 - [Part 7 — Stages, tests and measurements](#part-7--stages-tests-and-measurements)
 - [Part 8 — Risks and open questions](#part-8--risks-and-open-questions)
-- [Reading list](#reading-list)
-- [Glossary](#glossary)
 
 ## Why LCG
 
@@ -64,208 +55,6 @@ The data is not in the repository. It is in `~/dev/mzn-challenge/2026/` on the a
 models and the instances: the results are `results_medium_*.csv` (the Chuffed arms are `results_medium_chuffed_i.csv`
 and `results_medium_chuffed_fi.csv`), the statistics are `stats_medium_*.json`, and the harness is `rerun_arm.py`.
 This document gives the other files by name only; they are all in that directory.
-
-## Part 1 — The concepts
-
-This part explains each idea once, first in general and then in NuCS terms. The [reading list](#reading-list) at the
-end gives the papers and tutorials, with a suggested reading order. For a first pass, read the CDCL page on
-Wikipedia ([cdcl-wiki]), then Stuckey's SAT 2013 slides from slide 46 ([stuckey-sat2013]), then the free CP 2007
-version of the main LCG paper ([ohrimenko2007]).
-
-### 1.1 From propagation to learning
-
-A classical CP solver propagates, branches and backtracks. When it finds a failure, it undoes the last decision and
-tries the other branch. It does not remember *why* the failure occurred. Thus it can find the same failure again
-and again in other parts of the tree. This effect is called **thrashing**.
-
-A SAT solver of the CDCL kind (conflict-driven clause learning) records the cause of each failure as a new
-constraint, a **learned clause**. The new clause prevents the same failure in all the rest of the search. CDCL
-was introduced by GRASP ([grasp]) and made fast by Chaff ([chaff]) and MiniSat ([minisat]).
-
-**LCG puts CDCL inside a CP solver.** The propagators stay. Each time that a propagator changes a domain, the solver
-can tell *which earlier domain changes caused this change*. This record is an **explanation**. With the explanations,
-the solver can do conflict analysis as a SAT solver does, and learn clauses over domain changes. The word *lazy*
-means that the solver does not translate the constraints into clauses before the search. It makes clauses only when
-a propagation needs them ([ohrimenko2009], [feydy2009]).
-
-### 1.2 Literals: facts about domains
-
-A **literal** is a fact that is true or false at a node of the search. In SAT, a literal is a Boolean variable or
-its negation. In LCG with integer variables, the literals are facts about the domains:
-
-| literal | meaning | in NuCS terms |
-|---|---|---|
-| `[x >= v]` | the lower bound of `x` is at least `v` | `domains[x, DOMAIN_MIN] >= v` |
-| `[x <= v]` | the upper bound of `x` is at most `v` | `domains[x, DOMAIN_MAX] <= v` |
-
-These are **bound literals**. The negation of `[x >= v]` is `[x <= v - 1]`. A 0/1 variable `b` has the two
-literals `[b >= 1]` (true) and `[b <= 0]` (false).
-
-Other LCG solvers also use **equality literals** `[x = v]`, because their domains can have holes. NuCS domains are
-intervals (see `ARCHITECTURE.md`,
-[Interval domains only](../../ARCHITECTURE.md#interval-domains-only--bound-consistency-no-holes)). Thus NuCS needs only
-bound literals. That is a real simplification, and Part 3 depends on it.
-
-A literal is **true** when the current domains make it true. It is **false** when its negation is true. Otherwise
-it is **unassigned**. For example, with `x` in `[2, 7]`: `[x >= 2]` is true, `[x <= 1]` is false, and `[x >= 5]` is
-unassigned.
-
-### 1.3 Clauses and nogoods
-
-A **clause** is a disjunction of literals: at least one of them must be true. A **nogood** is a conjunction of
-literals that must not all be true. They are the same constraint, written in two ways:
-
-```
-nogood:  not ([x >= 2] and [u >= 3])
-clause:  [x <= 1] or [u <= 2]
-```
-
-This document writes the result of conflict analysis as a nogood, because that is closer to how CP people think
-("these facts together cannot hold"). The clause store keeps the clause form, because propagation is easier in that
-form.
-
-### 1.4 Decision levels and the implication trail
-
-Each decision opens a new **decision level**. The root is level 0, the first decision is level 1, and so on. In the
-LCG mode of NuCS, the decision level is the depth of the choice-point stack (`choicepoint_top`), because each level
-has one choice point (4.2). This is not true in `BacktrackSolver`: there, an `EQ` decision inside the domain parks
-two alternatives and pushes two choice points (`branch` in `choicepoints.py`). The code uses only the name of the
-choice point: a row of the implication trail holds its `CHOICEPOINT`, the value of `choicepoint_top` when the row is
-written, and level `L` starts at the mark `CHOICEPOINT_ITRAIL_MARK` of choice point `L - 1` (3.3).
-
-The **implication trail** is the list of all the literals that became true, in the order in which they became true.
-Each entry records:
-
-- the literal (for example `[x >= 3]`),
-- its decision level,
-- its **reason**: a decision, a propagator, or a learned clause.
-
-NuCS already has a trail, but it is an *undo* trail (`utrail_*` in the code). It records the old value of a memory cell,
-only the first time that the cell changes at a choice point. LCG needs every change, in order, with its reason. Part 3
-adds a second trail for this: the *implication trail* (`itrail_*`).
-
-### 1.5 Explanations
-
-An **explanation** of a literal `l` is a set of literals, all true *before* `l`, which together force `l` through one
-constraint. Example: the propagator of `x + y <= 10` sets `[x <= 6]` because `y >= 4`. The explanation is `[y >= 4]`.
-It gives the clause `[y <= 3] or [x <= 6]`, which is true in all solutions.
-
-An explanation must be **correct**: the literals of the explanation must force `l` through the constraint alone, in
-every state where they hold. An explanation should also be **small**: a short explanation gives short learned
-clauses, and short clauses prune more.
-
-There is always a correct explanation, the **naive explanation**: the current bounds of *all* the variables of the
-propagator. It is correct for any sound propagator, but it is long. Part 4.3 uses it as the fallback, so that LCG works
-with every propagator from the start.
-
-**Lazy explanation** means that the solver does not compute the explanation when the propagator changes the domain.
-It only records which propagator made the change. It asks the propagator for the explanation later, during conflict
-analysis, and only for the literals that the analysis needs ([feydy2009]). Most changes are never explained. That is
-why lazy explanation is cheap.
-
-### 1.6 Conflict analysis and the first UIP
-
-A **conflict** occurs when a propagator finds a failure (a domain becomes empty, or the constraint cannot hold). The
-propagator explains the failure with a nogood: a set of true literals that cannot all hold.
-
-Conflict analysis transforms this nogood into a learned clause:
-
-1. Start with the nogood of the failure.
-2. While the nogood has more than one literal from the current decision level: take the literal of the current level
-   that became true *last*, and replace it with its explanation.
-3. Stop when exactly one literal of the current level is left. This literal is the **first unique implication point**
-   (first UIP, or 1UIP).
-
-The learned clause is the negation of the final nogood. It has exactly one literal from the current level. Thus,
-after the solver goes back to an earlier level, the clause forces the negation of the UIP at once. Such a clause is
-an **asserting clause**. The 1UIP rule comes from GRASP and Chaff; the CDCL chapter of the Handbook of
-Satisfiability explains it in detail ([cdcl-handbook]).
-
-Replacing a literal with its explanation is **resolution** in SAT terms. In CP terms, it is the question "why was
-this fact true?", asked again and again, but only for the current level.
-
-### 1.7 Backjumping
-
-After the analysis, the solver does not undo only the last decision. It goes back to the **assertion level**: the
-highest level among the other literals of the learned clause (level 0 if there is none). This is **backjumping**. It
-skips the decisions that had no part in the conflict. At the assertion level, the learned clause forces the negation
-of the UIP, and propagation continues.
-
-A CDCL solver does not need the "other branch" of a decision. The learned clause *is* the other branch, in a
-stronger form. Part 4.5 explains how this changes the choice points of NuCS.
-
-### 1.8 Propagation of learned clauses
-
-A learned clause is a constraint. When all its literals but one are false, the last literal must be true: this is
-**unit propagation**. SAT solvers make unit propagation fast with **two watched literals** ([chaff]): each clause
-watches two of its literals that are not false. The solver visits a clause only when one of its two watched
-literals becomes false. Most clauses are never visited at most nodes.
-
-### 1.9 Activity-based search and restarts
-
-A CDCL solver usually chooses the next decision variable by **activity**. Each time that a variable takes part in a
-conflict analysis, its activity increases. All activities slowly decrease (decay), so recent conflicts weigh more.
-The solver branches on the most active variable. This is **VSIDS** ([chaff]). Newer variants are LRB ([lrb]) and CHB
-([chb]). In CP terms, it is close to dom/wdeg, with two differences: the weight is on variables, not on
-constraints, and it comes from the analysis, not only from the propagator that failed.
-
-**Phase saving** chooses the value side: the solver tries the side that the variable had the last time that it was
-assigned. **Restarts** go back to the root often, but keep the learned clauses and the activities. With learning,
-restarts are cheap, because the learned clauses keep what the search found.
-
-These three parts explain the difference between Chuffed and Chuffed `-f` in the table above.
-
-### 1.10 Clause database reduction
-
-The solver learns one clause at each conflict. After millions of conflicts, the clauses use much memory and slow the
-propagation. Thus the solver deletes the clauses that do not seem useful. A good measure is the **LBD** (literal
-block distance): the number of distinct decision levels in a clause. Clauses with a low LBD are kept ([glucose]).
-
-### 1.11 A worked example
-
-Variables: `w`, `v` in `{0, 1}`; `x`, `u` in `[0, 5]`; `y` in `[0, 9]`. Constraints:
-
-| name | constraint | propagation used here |
-|---|---|---|
-| C5 | `w <= v` | `[w >= 1]` forces `[v >= 1]` |
-| C6 | `v = 1 -> x >= 2` (half reified) | `[v >= 1]` forces `[x >= 2]` |
-| C7 | `v = 1 -> u >= 3` (half reified) | `[v >= 1]` forces `[u >= 3]` |
-| C8 | `x + u <= 4` | fails if `[x >= 2]` and `[u >= 3]` |
-| C9 | some constraints on `y` | not part of the conflict |
-
-The search makes two decisions:
-
-```
-level 1  decision  [y <= 4]          (C9 propagates; nothing below depends on it)
-level 2  decision  [w >= 1]
-         C5        [v >= 1]          reason: [w >= 1]
-         C6        [x >= 2]          reason: [v >= 1]
-         C7        [u >= 3]          reason: [v >= 1]
-         C8        failure           nogood: [x >= 2] and [u >= 3]
-```
-
-Conflict analysis at level 2:
-
-```
-nogood                         level-2 literals          step
-{[x >= 2], [u >= 3]}           [x >= 2], [u >= 3]        [u >= 3] is the last; replace it with its reason [v >= 1]
-{[x >= 2], [v >= 1]}           [x >= 2], [v >= 1]        [x >= 2] is the last; replace it with its reason [v >= 1]
-{[v >= 1]}                     [v >= 1]                  one literal of level 2 is left: the first UIP is [v >= 1]
-```
-
-The learned clause is `[v <= 0]`. It has no literal from another level, so the assertion level is 0. The solver
-**jumps back to the root**, past the decision `[y <= 4]` at level 1, and sets `v = 0` there. For the rest of the
-search, `v` is 0, and C5 then sets `w = 0` at the root too. The search never tries `w = 1` again.
-
-Three things in this example are typical:
-
-- **The UIP is not the decision.** The decision was `[w >= 1]`; the analysis found that `[v >= 1]` alone is the
-  cause. Any other way to make `v = 1` also fails, and the learned clause covers all of them.
-- **The jump skips an unrelated decision.** Classical backtracking would refute `[w >= 1]` at level 2 and continue
-  under `[y <= 4]`. After any other choice for `y`, it would try `w = 1` again and find the same failure again.
-- **The explanation of C8 is short** because C8 is linear: only the two lower bounds matter. The naive explanation
-  of C8 would also contain the upper bounds of `x` and `u` if they had changed. The clause would be longer, and it
-  would forbid fewer states.
 
 ## Part 2 — What NuCS has that LCG can use
 
@@ -304,258 +93,12 @@ Two features need care. The design keeps the first out of the LCG mode; the seco
     automaton at position 0, as the first call does. The debug mode (7.3), the brute-force test (7.2) and an exact
     `explain` function call these propagators on a scratch copy of the block, with the trailed prefix at zero.
 
-## Part 3 — The data structures
-
-### 3.1 A separate solver path
-
-The LCG mode is a separate solver class, `LcgSolver`, with its own compiled step (`run_search_loop`) and its own
-propagation loop (`lcg_algorithm`). It shares the propagators, the heuristics, the state, the undo trail, the
-choice-point stack and the restarts with `BacktrackSolver`, through their common base class `TreeSearchSolver`.
-
-Reasons:
-
-- **The default path must not get slower.** `SIGN_CONSISTENCY_ALG` and `bc_algorithm` stay as they are. A flag
-  tested in `tighten_at` would add arguments and branches to the hottest loop of the solver.
-- **No API break.** `BacktrackSolver`, `SIGN_CONSISTENCY_ALG`, `SIGN_COMPUTE_DOMAINS` and the heuristic signatures do
-  not change. The new `explain` function of a propagator is an optional argument of `register_propagator`, with the
-  fallback as its default. Under the semantic-versioning rule of the `release` skill, the LCG mode is then a minor
-  version.
-- **The cost is some duplicated code.** The two propagation loops share their inline helpers (`gather`, the event
-  scan, `buckets_*`). The duplicated part is the loop itself, about 100 lines.
-
-### 3.2 Literal encoding
-
-A bound literal is a pair `(var_side, value)` of two `int32`:
-
-```
-var_side = (variable << 1) | side        side = DOMAIN_MIN (0) for [x >= value], DOMAIN_MAX (1) for [x <= value]
-```
-
-This is the same encoding as the flat index of a bound in `state` (`(variable << 1) | bound`). Thus the cell of the
-bound that a literal is about is `state[var_side]`, with no translation.
-
-| operation | rule |
-|---|---|
-| negation of `(x, MIN, v)` | `(x, MAX, v - 1)` |
-| negation of `(x, MAX, v)` | `(x, MIN, v + 1)` |
-| `(x, MIN, v)` is true | `state[x << 1] >= v` |
-| `(x, MAX, v)` is true | `state[(x << 1) \| 1] <= v` |
-| `(x, MIN, v)` is false | `state[(x << 1) \| 1] < v` |
-
-NuCS creates no Boolean variable for a literal. Chuffed and CP-SAT create Boolean variables for literals, because
-their SAT core works on Boolean variables: Chuffed creates them eagerly for small domains and lazily for large ones
-(its `--eager-limit` and `--lazy` options). In NuCS, the clauses work directly on the bounds, so no channelling
-between Booleans and bounds is necessary.
-
-### 3.3 The implication trail
-
-The implication trail records each literal that becomes true on the current path:
-
-| array | shape | dtype | holds |
-|---|---|---|---|
-| `itrail` | `(L, ITRAIL_WIDTH)` | int32 | one row for each bound change: `[VAR_SIDE, VALUE, PREV, CHOICEPOINT, REASON_KIND, REASON_DATA, REASON_POS, REASON_VAR_IDX]` |
-| `itrail_top` | `(1,)` | int32 | the number of rows in use |
-| `itrail_last` | `(2 * domain_nb,)` | int32 | for each `var_side`, the row of its last change, `-1` when the bound has its root value |
-| `choicepoints[:, CHOICEPOINT_ITRAIL_MARK]` | `(H,)` | int32 | for each choice point, the number of rows when it branched |
-
-Column meanings:
-
-- `VAR_SIDE`, `VALUE`: the new bound. The row means "the literal `(VAR_SIDE, VALUE)` became true here". A row also
-  makes true every weaker literal on the same bound: after `[x >= 5]`, `[x >= 4]` is true too.
-- `PREV`: the row of the previous change of the same `var_side`, or `-1`. The rows of one bound make a chain. The
-  value of a bound at an earlier row `t` is the value of the last row of the chain before `t`, or the root value.
-- `CHOICEPOINT`: the value of `choicepoint_top` when the row is written, its decision level. The rows of choice
-  point `c` start at the mark of choice point `c - 1`, and at row 0 for `c = 0`.
-- `REASON_KIND`, `REASON_DATA`, `REASON_POS`, `REASON_VAR_IDX`: see 3.4.
-
-**The new trail is not the undo trail.** The undo trail skips a write to a cell that it already saved at the current
-choice point (the write barrier in `design/choicepoints.md`). That is correct for an undo log, but conflict analysis needs
-every change. The undo trail stays as it is, and restores `state` as before.
-
-**Writes.** Each call of `tighten_at` in the LCG loop adds one row for each bound that it moves: zero, one or two
-rows, because `tighten_at` writes `new_min` and `new_max` together. `update_domains` writes the final bounds of one
-propagator call, so a call that moves a bound several times internally adds only one row for it.
-
-**Backjumping to level `L`.** The solver pops the rows from `itrail_top - 1` down to
-`choicepoints[L, CHOICEPOINT_ITRAIL_MARK]`, as it undoes the undo trail down to `CHOICEPOINT_UTRAIL_MARK` of the
-same row. For each popped row, it sets `itrail_last[VAR_SIDE] = PREV`. The cost is one step for each popped row, the same as for the
-undo trail.
-
-**Size.** The implication trail holds only the changes on the current path, so its size is bounded by the number of
-bound moves along one branch. It grows by doubling when full, as the undo trail does (a new status
-`SOLVER_ITRAIL_FULL`).
-
-### 3.4 Reasons
-
-| `REASON_KIND` | `REASON_DATA` | `REASON_POS` | `REASON_VAR_IDX` | meaning |
-|---|---|---|---|---|
-| `REASON_DECISION` | — | — | — | a decision of the search |
-| `REASON_PROPAGATOR` | the propagator | the first row of the propagator call | the index of the variable among the variables of the propagator | a propagator made the change |
-| `REASON_CLAUSE` | the clause | — | — | a learned clause made the change |
-| `REASON_ROOT` | — | — | — | a fact that holds for the rest of the search, for example the bound of the best objective (4.7); never explained |
-
-`REASON_POS` is what makes lazy explanations possible. To explain a change, the solver needs the bounds that the
-propagator *read* when it made the change. These are the bounds of its variables at row `REASON_POS`. The solver
-rebuilds them from the chains (`PREV`). It does not store a copy of the domains for each call.
-
-`REASON_VAR_IDX` is necessary because a propagator can have a variable twice. In magic_sequence, `count_eq` has `x[i]`
-in its list and as its count, and it can narrow one copy and not the other. The write-back puts the two copies into
-one variable, so `VAR_SIDE` does not tell which copy the call narrowed. An exact explanation needs it: the reason of
-`[x1 >= 1]` is not the same for `x1` as an element of the list and for `x1` as the count. (Added at step 7.)
-
-### 3.5 The learned-clause store
-
-The clauses are in flat arrays, CSR style, as the propagator tables are:
-
-| array | shape | dtype | holds |
-|---|---|---|---|
-| `clause_lits` | `(C_LITS, 2)` | int32 | the literals of all the clauses, concatenated: `[var_side, value]` |
-| `clause_start` | `(C + 1,)` | int32 | for each clause, its first literal; the clause ends where the next one starts |
-| `clause_lbd` | `(C + 1,)` | int32 | the LBD of each clause (step 21: the activities wait for question 2 of 8.2, and the compaction needs no deleted flag) |
-| `clause_used` | `(C + 1,)` | uint8 | 1 for each clause that set a literal or failed in the walk since the last reduction (step 23, 6.4 "By use") |
-| `watch_head` | `(2 * domain_nb,)` | int32 | for each `var_side`, the first watch of the literals that a change of this bound can make false |
-| `watches` | `(W, WATCH_WIDTH)` | int32 | linked watch entries: `[CLAUSE, VALUE, NEXT]` |
-| `unit_lits` | `(U, 2)` | int32 | the learned clauses with one literal: `[var_side, value]`; they have no watches (4.7) |
-
-**Which bound wakes which watch.** A literal `[x >= v]` becomes false when the *upper* bound of `x` goes below `v`.
-Thus its watch is in the list of `(x, MAX)`. A literal `[x <= v]` becomes false when the lower bound goes above `v`;
-its watch is in the list of `(x, MIN)`. The `VALUE` of a watch lets the solver skip a watch without reading the
-clause: if the literal is not false yet, the solver goes to the next watch. Step 23 replaces these lists with one
-list for each value of a bound (4.8): on large domains, the walk of one list was 89% to 93% of the time.
-
-**Growth.** Learned clauses are added during the search. The arrays grow by doubling when full, with a new status
-`SOLVER_CLAUSES_FULL`, as the other arrays do. The reduction (Part 6.4) compacts the store at once: it moves the
-clauses that it keeps down, so no clause is marked as deleted.
-
-**Why the learned clauses are not propagators.** A clause is a constraint, so it could be a propagator, as the model
-clauses of a FlatZinc model are (`_post_clause`). For the learned clauses, the store is better for five reasons:
-
-1. **Wake-up.** The engine wakes a propagator on each `MIN` or `MAX` change of each of its variables. A clause can
-   only become unit or fail when one of its literals becomes false: `[x >= 5]` only when `x.max` goes below 5. With
-   two watched literals, the solver visits a clause only for its two watches, and the `VALUE` of a watch skips the
-   clause with one compare. The events of NuCS have no threshold, so a clause propagator would run on each bound
-   change of each of its variables, and most of these calls would do nothing.
-2. **The cost of a call.** The engine spends about 110 ns around each propagator call: the queue, the statistics,
-   the gather, the dispatch and `update_domains` (`engine-per-call-overhead.md`). A watch visit is a few loads, and a
-   CDCL solver makes millions of them.
-3. **Static tables.** `Problem` builds `propagator_variables`, `offsets`, `triggers` and the state blocks once. The
-   search adds a clause at each conflict, and the reduction (6.4) deletes half of them at a conflict interval. As
-   propagators, each addition and each deletion would rebuild these tables and make the trigger lists longer, and the
-   trigger lists are on the hottest path of the engine. The store grows and is compacted without a change to these
-   tables.
-4. **No work on backtrack.** The two watches of a clause stay correct after a backtrack, so nothing goes on the
-   trail. A clause propagator with trailed state would put its state on the undo trail at each call.
-5. **The weights of dom/wdeg.** The weights are kept for each propagator. With learned clauses as propagators, the
-   failures of the clauses would go into dom/wdeg, and a variable would get more weight because it is in more
-   learned clauses. The activities of 3.6 are kept separately for this reason.
-
-A middle way is one propagator that holds the whole store, as `PropNogoods` does in Choco. In NuCS, that propagator
-would need to know which bounds changed, to visit only their watches. NuCS gives no delta to a propagator, and a
-delta was measured slower (0.75–0.80× for `count_eq` on magic_sequence, `ARCHITECTURE.md`). The clause queue of
-4.1 is a delta for the clauses only, and the propagators do not pay for it.
-
-The model clauses stay propagators: there are few of them, they do not change, and they wake as the other
-propagators do. Chuffed and CP-SAT divide the clauses in the same way.
-
-### 3.6 Activities
-
-| array | shape | dtype | holds |
-|---|---|---|---|
-| `variable_activity` | `(domain_nb + 2,)` | float64 | the activity of each variable, then the increment and its growth |
-
-The layout and the decay are those of `propagator_weights` (`weights.py`): the increment grows by `1 / decay` at each
-conflict, and a rescale divides all the cells when the increment passes `1e100`. The activities are not trailed and
-not reset at a restart.
-
 ## Part 4 — The algorithms
-
-### 4.1 The propagation loop `lcg_algorithm`
-
-`lcg_algorithm` is `bc_algorithm` with three changes:
-
-1. **Before the call of a propagator**, it keeps the current `itrail_top` as the `REASON_POS` of the call.
-2. **In the write-back**, each moved bound adds a row to `itrail` with `REASON_PROPAGATOR`, the propagator and
-   the `REASON_POS`.
-3. **The clause queue runs first.** Each moved bound whose `watch_head` is not empty goes into a clause queue. Before
-   the loop pops the next propagator, it empties the clause queue: it visits the watches of each queued bound and
-   propagates the clauses (4.4). Clause propagation is cheap and often fails early, so it has the highest priority,
-   as the SAT part has in LCG solvers ([feydy2009]).
-
-When a propagator returns `PROP_INCONSISTENCY`, the loop returns the conflict with the failed propagator and the
-current `itrail_top`, so that the analysis can ask for the explanation of the failure.
-
-### 4.2 Decisions
-
-In the LCG mode, each decision is **one literal** on its own decision level. The domain heuristics stay as they are.
-Their results map to literals:
-
-| heuristic result | decision literal(s) |
-|---|---|
-| `LE` at `v` | `[x <= v]` |
-| `GT` at `v` | `[x >= v + 1]` |
-| `EQ` at `v`, `v` = min | `[x <= v]` |
-| `EQ` at `v`, `v` = max | `[x >= v]` |
-| `EQ` at `v`, other `v` | `[x <= v]` on one level, then `[x >= v]` on the next level |
-
-The choice point keeps its undo trail mark (`CHOICEPOINT_UTRAIL_MARK`). It parks **no alternative**: the learned clause
-replaces the refutation (1.7).
-
-**The second literal of an interior `EQ`.** The propagation of `[x <= v]` can change `x` before the solver opens the
-next level. Then:
-
-- if `[x >= v]` is already true (`x` is fixed to `v`), the solver opens no second level;
-- if `[x >= v]` is false (the propagation lowered `x.max` below `v`), the solver opens no second level, and asks the
-  heuristics for a new decision.
-
-The solver does not apply `x = v` at once and park the two alternatives, as `branch` of `BacktrackSolver` does: the
-first level must end at a fixpoint of the propagation of `[x <= v]`, or a conflict that needs only `[x <= v]` has no
-literal at the level of the conflict, and the 1UIP analysis finds no UIP (4.5). This also lets one failure of
-`[x <= v]` refute `v` and the values below `v` (on tsp at step 6: 45,509 failures instead of 54,924).
-
-**The order of the two literals.** `[x <= v]` comes first so that the search visits the values in the order of
-`BacktrackSolver`: `v`, then the values below `v`, then the values above `v`. With the parked alternatives (step 6),
-a backtrack to the second level applies `[x <= v - 1]`, and a backtrack to the first level applies `[x >= v + 1]`.
-With the learned clauses (step 10), a conflict under the second level, with the decision `[x >= v]` as UIP, gives a
-clause that asserts `[x <= v - 1]` at the first level, so the values below `v` come next there too. The values above
-`v` come when a later conflict refutes `[x <= v]` itself, so the search stays complete. (The first version of this
-design put `[x >= v]` first: the search then visits the values above `v` before the values below it.)
 
 ### 4.3 Explanations
 
-A propagator can give an `explain` function to `register_propagator`:
-
-```python
-SIGN_EXPLAIN = int64(
-    int32[:, ::1],  # domains: the bounds of the propagator's variables at REASON_POS
-    int32[::1],  # parameters
-    int64,  # var_idx: the variable of the literal, as an index into the propagator's variables; -1 for a failure
-    int64,  # side: DOMAIN_MIN for [x >= value], DOMAIN_MAX for [x <= value]
-    int64,  # value
-    int32[:, ::1],  # out: the explanation, one row [var_idx, side, value] for each literal
-)  # returns the number of rows written in out
-```
-
-Rules:
-
-- The explanation must be correct for the **weakest** literal that the analysis asks for. The analysis can ask for
-  `[x >= 4]` when the propagator set `[x >= 6]`. A weaker literal often has a shorter explanation.
-- The literals of the explanation must be true in `domains`. The engine checks this in the debug mode (7.3).
-- With `var_idx == -1`, the function explains a failure: the literals in `out` must not all hold.
-- The explanation can use only the bounds at `REASON_POS`, never a bound that the same call set. A propagator that
-  loops inside one call must take this into account (5.2).
-- The function does not get the hint suffix of the propagator state: the hints do not change the result by
-  contract. A function that calls the propagator logic uses a scratch copy of the block, with the trailed prefix
-  (Tier B) at zero: Part 2 explains why that call is correct on any box.
-
-**The fallback explanation.** A propagator without `explain` gets `explain_naive`. For each of its variables, it
-writes `[x >= min]` if `min` is above the root minimum, and `[x <= max]` if `max` is below the root maximum. This is
-correct for every sound propagator. The reason: the propagator removed no solution of its constraint in the box
-`domains`. Thus, in every state inside that box, the constraint forces the same literal (or the same failure). The
-naive explanation needs no monotonicity and no idempotence. It is only long.
-
-**The cost of a lazy explanation.** To explain a row, the engine rebuilds the bounds of the propagator's variables
-at `REASON_POS`, and calls `explain`. This happens only during conflict analysis, and only for the rows that the
-analysis visits.
+**The scratch copy of the bounds: not built.** To explain a row, the solver rebuilds the bounds of the propagator's
+variables at `REASON_POS`.
 
 A walk on the `PREV` chains to rebuild these bounds costs the length of each chain, for each variable of the
 propagator. For a large linear constraint, or for the objective, whose chain is long, the analysis can then cost
@@ -568,104 +111,13 @@ more than the search. The analysis walks `itrail` down (4.5), so a cheaper metho
   `REASON_POS`), call `explain`, then apply these rows again.
 
 Each row of the implication trail then costs O(1) for the walk, and each explanation costs the number of rows of its own
-call. The first version can use the chains. Change to the scratch copy if the analysis time shows the need.
-
-### 4.4 Clause propagation
-
-For a queued bound `(x, side)`, the solver walks the watch list of `(x, side)`. For each watch:
-
-1. If the watched literal is not false (compare `VALUE` with the bound), go to the next watch.
-2. Else, look in the clause for another literal that is not false. If there is one, move the watch to it.
-3. Else, if the other watched literal is false, the clause fails: a conflict with `REASON_CLAUSE`.
-4. Else, the other watched literal must become true: `tighten_at` sets it, with `REASON_CLAUSE`.
-
-The explanation of a change by a clause is the negation of the other literals of the clause. It needs no `explain`
-function.
-
-Step 23 replaces this walk: a bound change visits only the watches of the values that it makes false (4.8).
-
-### 4.5 Conflict analysis
-
-Input: a nogood (from `explain(-1)` of the failed propagator, or from a failed clause). Output: a learned clause and
-an assertion level.
-
-```
-analyze(nogood):
-    level = current decision level
-    for each literal in nogood: add(literal)
-    walk the rows of itrail from itrail_top - 1 down:
-        if the row makes true a marked literal of the current level:
-            if it is the only marked literal of the current level that is left:
-                the first UIP is this literal; stop
-            unmark it, and add(each literal of its explanation)
-    learned clause = negation of the marked literals
-    assertion level = highest level among the literals other than the UIP, or 0
-
-add(literal):
-    find the row that made the literal true: the FIRST row of the chain of its bound with a value at least as strong
-    if the row has level 0, or REASON_ROOT: drop the literal (it is always true)
-    merge it with a marked literal of the same bound: keep the stronger one
-    mark it
-```
-
-Two points are specific to bound literals:
-
-- **The row of a literal is the first row that made it true**, not the last change of the bound. `[x >= 3]` became
-  true at the first row of the chain of `(x, MIN)` with a value of at least 3. A later row that set `[x >= 5]` has
-  nothing to do with `[x >= 3]`. Using the wrong row gives wrong levels, and wrong assertion levels.
-- **Several literals on one bound merge into one.** In a nogood, `[x >= 2]` and `[x >= 3]` together mean `[x >= 3]`.
-
-**A conflict can have no literal of the current level.** Example: the nogood `{[obj >= f]}` of 4.7, when `obj`
-became fixed at a lower level. The 1UIP walk above needs at least one literal of the current level. Thus the
-solver first backjumps to the highest level among the literals of the nogood, and then does the analysis at that
-level. If all the literals of the nogood are at level 0, the problem has no (more) solutions.
-
-The analysis also bumps the activity of every variable that it marks (Part 6).
-
-### 4.6 Backjumping
-
-After the analysis, with assertion level `L`:
-
-1. `utrail_undo` to `choicepoints[L, CHOICEPOINT_UTRAIL_MARK]`: the undo trail size just before the decision of
-   level `L + 1`. This restores `state` to the end of level `L`, as a backtrack does. The mark of the choice point
-   that opened level `L` (index `L - 1`) is one level too low: it would also undo the decision of level `L`.
-2. Pop the rows of `itrail` down to `choicepoints[L, CHOICEPOINT_ITRAIL_MARK]`, and fix `itrail_last` (3.3).
-3. Set `choicepoint_top` to `L`.
-4. Add the learned clause to the store, with watches on the asserting literal and on the literal of level `L`. A
-   clause with one literal goes into `unit_lits` instead (4.7).
-5. Set the asserting literal (the negation of the UIP) with `tighten_at`, with `REASON_CLAUSE`.
-6. Propagate.
-
-If the learned clause is empty, or its asserting literal fails at level 0, the problem has no (more) solutions.
-
-### 4.7 Optimization and enumeration
-
-- **Optimization.** When a solution with objective `f` is found (minimization), the bound `[obj <= f - 1]` holds for
-  the rest of the search. It cannot be a row of level 0. A write made deep in the tree is on the undo trail, and a
-  backtrack removes it. For this reason, `backtrack` today applies the bound again at each choice point that the
-  search resumes (`tighten_objective` in `choicepoints.py`). The LCG mode resumes no alternative. Thus it applies
-  the bound again after each backjump, and after each restart (as `_tighten_objective_at_root` does). Each
-  application adds a row with `REASON_ROOT` at the current level. The analysis drops such a row as it drops a
-  level-0 fact (4.5), and a backjump below it removes it.
-
-  The current node violates the bound: this is a conflict with the nogood `{[obj >= f]}`. This nogood can have no
-  literal of the current level; 4.5 gives the rule for that case. The normal analysis then learns why `obj` was so
-  large, and jumps back. This replaces both `OPTIM_RESET` and `OPTIM_PRUNE`: the bound is a fact, and the analysis
-  decides how far to go back.
-- **Enumeration.** After a solution, the solver adds the nogood of the decision literals of the current path, and
-  analyses it as a conflict. Enumeration stays complete, and no solution comes twice. Restarts stop at the first
-  solution, as today.
-- **Restarts.** A restart is a backjump to level 0. The learned clauses and the activities stay. But the level-0
-  facts that the search learned do not stay. `_reset_to_root` (`tree_search_solver.py`) calls `choicepoint_init`,
-  which writes `problem.initial_domains` back into `state`. The propagation at the root finds again the facts that
-  come from the propagators and from the clauses with two or more literals. It does not find the clauses with one
-  literal: they have no second watch, and nothing wakes them. Thus the LCG mode keeps them in `unit_lits` (3.5), and
-  applies them again after each reset, before the root propagation. Without this, the solver of 1.11 forgets
-  `v = 0` at the first restart.
+call. The first version used the chains, and the search in O(log n) of 4.9 then made them cheap: the profile at the end
+of step 23 did not show the need for the scratch copy.
 
 ### 4.8 Watches by threshold (step 23)
 
-This section replaces the watch lists of 3.5 and the walk of 4.4. It is a design: step 23 builds it.
+Before step 23, each bound had one list of watches (`watch_head`), with the value of the literal in each watch, and a
+walk skipped the watches whose literal was not false.
 
 **Why.** The profile of the two instances that gate 4 loses to `BacktrackSolver` puts 89% (atp-stage2 annotated)
 and 93% (tdtsp `-f`) of the time of the LCG mode in the walk of 4.4 (`clause_store.py`, `propagate_clauses`). A
@@ -685,78 +137,6 @@ the literals with a value between them, but the walk reads all the list. The sec
 literals. In SAT, a false literal stays false until a backtrack, so its list is not visited again. Here, each new
 change of `x.max` visits the list of `x.max` again, with all the watches that earlier changes made false. A blocking
 literal (MiniSat) removes neither loss: the skip of step 1 comes before any test of the clause.
-
-**The principle.** Each value of a watched literal gets a *node* with its own watch list. The nodes of a bound are in
-a list in the order in which they become false. A bound change visits only the nodes that it makes false, so each
-watch is visited once, when its literal becomes false, as in SAT. This is what a Boolean variable for each literal
-gives in Chuffed ([chu-thesis], the lazy literals of an integer variable), with no Boolean variable (3.2).
-
-**The key of a node.** The literal `[x >= v]` is false when `x.max < v`, that is when `-v < -x.max`. The literal
-`[x <= v]` is false when `x.min > v`, that is when `v < x.min`. Thus each node has a *key*: the value of its literal
-on the `MIN` side of the bound, the negated value on the `MAX` side; and each bound has a key: `x.min`, or `-x.max`.
-A node is false when its key is lower than the key of its bound, and a bound change only makes the key of the bound
-larger. The list of a bound is in increasing order of the keys, which is the order in which the nodes become false,
-and the two sides use the same code.
-
-**Arrays.**
-
-| array | shape | dtype | holds |
-|---|---|---|---|
-| `bound_head` | `(2 * domain_nb,)` | int32 | for each bound, its first node, `-1` when it has none; it replaces `watch_head` |
-| `nodes` | `(N, NODE_WIDTH)` | int32 | `[KEY, NEXT, WATCH]`: the key, the next node of the same bound, the first watch of the node |
-| `node_top` | `(1,)` | int64 | the number of nodes in use |
-| `bound_start` | `(2 * domain_nb + 1,)` | int32 | after a rebuild (below), the nodes of bound `b` are the rows `bound_start[b]` to `bound_start[b + 1] - 1`, in the order of the keys |
-| `watches` | `(W,)` | int32 | for each watch, the next watch of the same node; the column `VALUE` goes, because the node holds the value |
-| `clause_lits` | `(C_LITS, 3)` | int32 | a third column `LIT_NODE`: the node of the literal, `-1` when the literal has had no watch since the last rebuild |
-| `itrail` | `(L, ITRAIL_WIDTH + 1)` | int32 | a column `ITRAIL_NODE`: after the walk of the row, the last node of the bound that is false at the value of the row, `-1` when no node is false |
-
-**The walk of a row.** For a row of bound `b`, with the key `k` of its new value:
-
-1. The start: the node after `itrail[PREV, ITRAIL_NODE]`. When `PREV` is `-1`, or `ITRAIL_NODE` of `PREV` is `-1`,
-   the start is `bound_head[b]`.
-2. While the node is false (`KEY < k`): visit each watch of the node, with steps 2 to 4 of 4.4. Step 1 goes: each
-   watch of a false node is false. Then go to the next node.
-3. Set `ITRAIL_NODE` of the row to the last node of step 2, or to the node of `PREV` when step 2 visits none.
-
-Each node that the row makes false is between the node of `PREV` and the first node that is not false, so the walk
-visits each of them, and only these. When the walk stops at a failure or when the implication trail is full, it
-writes nothing in `ITRAIL_NODE`. The next call visits the row again from the start, as it does today (a second visit
-changes nothing that the first one did).
-
-**Backtracks: no work.** The start of a walk comes from the row of `PREV`. A backjump pops the rows, and the rows
-that stay have their `ITRAIL_NODE`. This is why the cursor is a column of `itrail` and not an array for each bound:
-an array would have to go on the undo trail.
-
-**New nodes.** A node is made when a literal gets a watch and its value has no node in the list of its bound:
-
-- **Lookup.** A binary search on the keys of `bound_start[b]` to `bound_start[b + 1] - 1` gives the last node
-  whose key is not larger than the key of the literal. Then the lookup follows `NEXT` over the nodes made since the
-  last rebuild. When a node has this key, it is the node; else, a new node goes in the list after the last node with
-  a lower key, or at `bound_head[b]`.
-- **The order of the cursors stays correct.** A new node that is not false goes after each node that is false, so a
-  walk that starts after the node of `PREV` reaches it. A new node that is false (the second watch of a clause that
-  `attach_clause` adds, 4.6) can go after the node of `PREV`: then the next walk visits it again. This is correct,
-  and rare.
-- **One lookup for each literal, not for each move.** The node of a literal goes into `LIT_NODE` at its first watch,
-  and `swap_lits` moves it with the literal. A watch that moves back to a literal that had a watch finds its node
-  with no lookup.
-- **Nodes are not deleted between two rebuilds.** A node whose watches all moved stays in its list. A walk crosses it
-  with one test.
-
-**The reduction rebuilds the nodes** (6.4). After the compaction, the solver collects the two watched literals of
-each clause that it keeps, sorts them by bound and by key, and makes one node for each different value: the nodes of
-a bound get consecutive rows, in the order of the keys, and `bound_start` is the result. The watches are linked in
-their nodes, `LIT_NODE` is set for the watched literals and is `-1` for the others, and each row of `itrail` gets
-its `ITRAIL_NODE` again, with a binary search. The reduction can run at any level (6.4), so the rows of the trail
-need their nodes. The rebuild also removes the nodes with no watch, and puts the nodes of a bound in consecutive
-rows: after a rebuild, a walk reads memory in order. A new search empties the nodes as it empties the watches today.
-
-**Growth.** `nodes` has as many rows as `clause_lits`, and grows with it (step 23 departs from the first version of
-this paragraph, which grew `nodes` when it was full). A node is made only for a literal of the store that gets a
-watch and has no node, and the rebuild makes at most one node for each watched literal: thus the nodes never outnumber
-the literals of the store, and a walk, which can make a node, never finds `nodes` full in the jitted loop, where no
-array can grow. Memory: 12 bytes for each row of `clause_lits` in `nodes`, 4 bytes more for each literal of the store
-and for each row of `itrail`, and 4 bytes less for each watch.
 
 **The prediction.** The walk keeps only the visits of the literals that become false: 12.5% of the visits on
 atp-stage2 and 6.3% on tdtsp, plus one test for each node that it crosses with no watch. If a visit costs what it
@@ -786,25 +166,12 @@ Add it only if the profile after this step shows that these visits cost much. *T
 - **A dictionary from values to watch lists.** No dictionary in the jitted code (`write-numba-friendly-python-code`),
   and a dictionary gives no order, so a walk could not find the values between `old` and `new`.
 
-**Tests.**
-
-- A test on random stores and random trails, with backtracks: after each call of `propagate_clauses`, compare the
-  watches that it visited with those that the walk of 4.4 visits and that are false; check that the list of each
-  bound is in increasing order of the keys, that each watch is in the node of its literal, and that `ITRAIL_NODE` of
-  each row that the walk visited is the last node that is false at the value of the row.
-- A rebuild in the middle of a trail: the same checks after `reduce_clause_store`.
-- The LCG tests at the solver level as they are (the same answers as `BacktrackSolver`, `tsp_find_best`). The order
-  of the visits changes, so the reasons and the learned clauses can change, and the trees can change too: compare
-  the answers, not the node counts.
-
 **Measure.** The choices per second and the conflicts per second on atp-stage2 annotated and tdtsp `-f`; the time to
 the proof on tsp gr17 and gr21; the 16 gate instances at 120 s against gate 4, with the rule of 7.1. Count the visits
 again with the scratch counters: they must fall to the shares above. **Stop rule:** if the choices per second do not
 grow by 2 times on the two instances, profile again before the pull request.
 
 ### 4.9 A search in O(log n) on the chain of a bound (step 23)
-
-This section is a design: step 23 builds it after 4.8.
 
 **Why.** After 4.8, a profile of tdtsp `-f` puts about 75% of the time in `first_row` (`conflict_analysis.py`). It
 finds the row that made a literal true by a walk down the chain of its bound (`PREV`, 3.3), from the last row. A count
@@ -827,49 +194,9 @@ of the segment, and a start at `pos` would not remove them. On atp-stage2, `firs
 `bound_at` (`explanations.py`) walks the same chains: it gives the value of a bound at `pos` by a walk down to the
 first row below `pos`. It is 1.7% of the time on tdtsp and 2.8% on atp-stage2.
 
-**The principle.** Each row gets a second pointer down its chain, a *jump*, as in the skew-binary random-access lists
-of [myers1983]. Along a chain, the value of the bound gets weaker and the row number gets lower at each step down, so
-"the literal is true at this row" and "this row is at or above `pos`" are each true on a segment that starts at the
-last row. A search for the end of such a segment jumps when the target of the jump is still in the segment, and else
-goes down one row: this takes O(log n) steps on a chain of n rows.
-
-**Columns.** Two new columns of `itrail`:
-
-| column | holds |
-|---|---|
-| `ITRAIL_JUMP` | a row lower on the chain of the same bound, `-1` past the first row of the chain |
-| `ITRAIL_SPAN` | the number of steps down the chain that the jump crosses |
-
-**The push.** For a new row of a bound whose last row is `p` (its `PREV`):
-
-1. When `p` is `-1`, the jump is `-1` and the span is 1.
-2. Else, with `j` the jump of `p`: when `j` is not `-1` and the spans of `p` and `j` are equal, the jump is the jump
-   of `j`, and the span is `1 + span(p) + span(j)`.
-3. Else, the jump is `p`, and the span is 1.
-
-This is the rule of [myers1983], with the spans in place of the depths: a push reads two rows, `p` and `j`, and needs
-no column for the depth. The jumps then cover the chain as the digits of a skew-binary number. A simulation of the
-rule (2026-12-11, chains of up to 100,000 rows) gives the same answers as the linear walk, and a search across a
-segment of `s` rows takes at most `3 log2(s) + 2` steps, and less than `2 log2(s) + 2` on average.
-
-**The search.** With "true" for the test of the segment (the literal is true at the value of the row, or the row is at
-or above `pos`):
-
-```
-found = -1
-row = itrail_last[var_side]
-while row >= 0 and true(row):
-    found = row
-    jump = itrail[row, ITRAIL_JUMP]
-    row = jump if jump >= 0 and true(jump) else itrail[row, ITRAIL_PREV]
-```
-
-The rows between a row and its jump are all in the segment when the jump is, so the search can cross them. `first_row`
-returns `found`. `bound_at` uses the test "at or above `pos`", then reads the value of the row below `found`.
-
-**No other work.** `itrail_push` writes the two columns; all the rows of the LCG mode go through it. A backtrack pops
-rows, and the rows that stay keep their jumps, which point lower: there is nothing to undo. The reduction does not
-move rows. The trail grows by doubling, which copies the columns.
+**The length of a search.** A simulation of the rule of the jumps (2026-12-11, chains of up to 100,000 rows) gives the
+same answers as the linear walk, and a search across a segment of `s` rows takes at most `3 log2(s) + 2` steps, and less
+than `2 log2(s) + 2` on average.
 
 **The cost of a push.** The push reads the row `p` and the row `j`. On tdtsp, where the chains are long, `p` is often
 a recent row, but `j` can be far, and a read of `j` can miss the cache at each bound change. This is the first
@@ -891,16 +218,6 @@ and to about 0.87 + 0.13 / 8 = 0.89 on atp-stage2 (1.1 times), less the cost of 
   own array that grows, and each backtrack would have to cut each array that it changes.
 - **Boolean variables for the literals** (Chuffed). The row of a literal is then where its Boolean variable is set, in
   O(1). This is a change of the design of 3.2, for one function.
-
-**Tests.**
-
-- A test on random chains, with pushes and pops: after each change, the jump and the span of each row agree with the
-  rule above, and the span of each row is the difference of the depths on the chain.
-- The searches against the linear walks, for random literals and random `pos`: `first_row` and `bound_at` give the same
-  rows and values.
-- The LCG tests at the solver level as they are. The search gives the same rows as the walk, so the trees must not
-  change: compare the counters on the examples, with the same tree (`SOLVER_CHOICE_NB` and the calls of each
-  propagator).
 
 **Measure.** The same trees, so the A/B of `scripts/ab_benchmark.py` applies to the examples, and two runs in
 alternate order on atp-stage2 annotated and tdtsp `-f` (the counters must be the same as before). **Stop rule:** tdtsp
@@ -928,67 +245,19 @@ documents best:
 The counters of gate 1 changed this order (step 14 of 7.0): `EQ_REIF` joins the first group, and `MUL_EQ` comes
 after the linear group. Step 15 gives the order that the work follows.
 
-### 5.1 Reified and half-reified comparisons with a constant
-
-These are the most called propagators in the 7 problems, and their explanations have one or two literals.
-
-`LEQ_C_IMP`, `b -> x <= c`:
-
-| inference | explanation |
-|---|---|
-| `[x <= c]` | `[b >= 1]` |
-| `[b <= 0]` | `[x >= c + 1]` |
-| failure | `[b >= 1]` and `[x >= c + 1]` |
-
-`EQ_C_IMP`, `b -> x = c` (on bounds, `x != c` can be inferred only at a bound):
-
-| inference | explanation |
-|---|---|
-| `[x >= c]` and `[x <= c]` | `[b >= 1]` |
-| `[b <= 0]` | `[x >= c + 1]`, or `[x <= c - 1]`, whichever holds |
-| failure | `[b >= 1]` and (`[x >= c + 1]` or `[x <= c - 1]`) |
-
-The full reifications (`_REIF`) add the inferences in the other direction (`[x <= c]` forces `[b >= 1]`, and so on),
-each with a one-literal explanation.
-
 ### 5.2 Linear inequalities
 
-For `sum(a_i * x_i) <= c`, the propagator sets the upper bound of `x_j` (for `a_j > 0`) from the minimal contribution of
-the other terms. The explanation of `[x_j <= v]` is, for each other term `i`:
+**`LINEAR_EQ_C` and the propagators that loop inside one call.** An explanation can use only the bounds at `REASON_POS`,
+so the rule with one bound for each other term is not correct when the loop used a bound that the call changed. There
+were three options:
 
-- `[x_i >= min_i]` if `a_i > 0`,
-- `[x_i <= max_i]` if `a_i < 0`,
-
-where `min_i`, `max_i` are the bounds at `REASON_POS`. The terms whose bound is the root bound are dropped (they are
-level-0 facts). The failure has the same explanation over all the terms.
-
-The LCG papers explain this case with examples ([ohrimenko2007], examples 9 and 10). Conflict analysis in MIP
-solvers uses the same idea ([achterberg]).
-
-**Lifting.** When the slack allows, a weaker bound of some `x_i` still forces the literal. A weaker bound gives a
-weaker, more general explanation. That is the *finesse* option of Chuffed. Step 15 measured it and did not adopt
-it: on the instances where `LINEAR_EQ_C` gives the most literals, the clauses are almost as long, and the conflicts
-are up to 0.62 times as fast (7.0, step 15).
-
-`SUM_GEQ_C`, `SUM_LEQ_C` and the clauses of FlatZinc (`_post_clause`) are the case with all `a_i = 1` over 0/1
-variables. For a clause, the explanation is exactly the other literals of the clause.
-
-**`LINEAR_EQ_C` and the propagators that loop inside one call.** `LINEAR_EQ_C` is two inequalities, but its
-propagator does not apply them one after the other. It loops inside one call (`linear_eq_c_propagator.py`) until
-neither side changes a bound. Thus it can raise `min_k` with the `>=` side, and then use the new `min_k` in the
-`<=` side to lower `max_j`. The implication trail gets one row for each bound at the end of the call, and an explanation
-can use only the bounds at `REASON_POS` (4.3). The new `min_k` is not true at `REASON_POS`. Thus the rule above, with
-one bound for each other term, is **not correct** for `LINEAR_EQ_C`: the explanation of `[x_j <= v]` must also
-contain the literals that raised `min_k`, which are upper bounds of the other terms. There are two options:
-
-- explain from the box at `REASON_POS`, with both bounds of each term that the loop used: correct, but longer;
+- explain from the box at `REASON_POS`, with both bounds of each term: correct, but longer. The code does this, but only
+  when the loop used a bound that the call changed;
 - record a row for each step of the loop, each with its own `REASON_POS` inside the call: shorter explanations,
-  but more rows and a change to `update_domains`.
+  but more rows and a change to `update_domains`. Not built;
+- remove the loop, below. Not built.
 
-Stage 2 starts with the first option, and measures the mean length of the clauses before it tries the second. The
-same problem applies to every propagator that loops inside one call. The brute-force test of 7.2 finds this error.
-
-**A third option: remove the loop.** Six propagators are idempotent because they loop inside one call:
+**The loop against one pass.** Six propagators are idempotent because they loop inside one call:
 `linear_eq_c`, `mul_eq`, `element_l_eq_alldifferent`, `gcc`, `circuit_chains` and `subcircuit`. Without the loop, a
 propagator does one pass and is registered with `idempotent=False`, so the engine calls it again after each call
 that changed a bound. Each call then reads only the bounds at its `REASON_POS`, and a one-step explanation is
@@ -1030,6 +299,8 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
 
 ### 5.3 The other propagators of the list
 
+Two explanations of the list were designed and are not in the code: the propagators keep the naive one.
+
 - **`LINEAR_NEQ_C`**, `sum(a_i * x_i) != c`: on bounds, it infers only when all the variables but one are fixed and
   the forbidden value is at a bound of the last one. The explanation: the fixed values of the others (two literals
   each), and the bound of the last variable that touches the forbidden value.
@@ -1037,93 +308,26 @@ smaller. This is an effect of the heuristic, not of the cost of the loop, and th
   `[x >= w]` is `[x >= s + 1]`, where `s` is the largest value of `S` below `w`. If no value of `S` is below `w`,
   the constraint alone forces the literal, and the explanation is empty. The bound before the move would also be
   correct, but it is stronger, so the learned clause would be less general. The same rule explains the upper bound.
-- **`ELEMENT_EQ` / `ELEMENT_L_EQ`**, `z = a[i]`: the bounds of `z` come from the bounds of the elements in the range
-  of `i`, and the bounds of `i` come from the elements that cannot equal `z`. The explanation: the bounds of `i`, and
-  the bounds of the elements that the inference used. There is no dedicated paper; write the explanation from the
-  decomposition of `element` into implications (`i = k -> z = a[k]`), and check it with the brute-force test.
-- **`ARG_MAX` / `ARG_MIN`**, `i` is the first index of the maximum of the `x_j` (`explain_arg_extremum`, in
-  `arg_max_propagator.py`; `ARG_MIN` is `ARG_MAX` through the negation of the values). Let `first` be the first `x_j`
-  with the largest minimum. A position `k` is not a candidate because of `[x_first >= t]` and `[x_k <= t - 1]`, or
-  `[x_k <= t]` when `first` comes before `k`, with the smallest `t` that excludes all the positions of the
-  explanation: the literals on the `x_k` are then as weak as possible. The explanation of `[i >= v]` is the lower
-  bound of `i` that the call read and the positions from it to `v`; `[i <= v]` is symmetric. A cap `[x_j <= w]`, for
-  an `x_j` out of the candidates `lo` to `hi`, is explained by the bounds of `i` (as above) and `[x_k <= w]`, or
-  `[x_k <= w + 1]` when `j` comes before `k`, for each candidate `k`. For a fixed `i`, `[x_i >= w]` is explained by
-  `i` and `[x_first >= w]`, or `[x_first >= w - 1]` when `first` comes before `i`. A failure is always a box with no
-  candidate: a cap never empties a domain. The propagator is one pass, so each rule uses only the bounds that the call
-  read.
-- **`REGULAR`**: the propagator works on a layered graph of the automaton, which is an MDD. The explanation of MDD
-  propagators is in [gange-mdd]. The exact explanation follows the paths that the bounds cut. Start with the fallback, and measure nonogram. If the fallback is too
-  weak, compare an exact explanation with a decomposition of `regular` into clauses at model build. Step 15 writes
-  the exact explanation (7.0).
-- **`MUL_EQ`, `GCC`, `ALLDIFFERENT`**: fallback first. The bounds-consistent `alldifferent` has a known explanation
-  based on Hall intervals ([downing-alldiff]). Step 15 explains each of the three (7.0).
-- **The globals where NuCS is strong**: `circuit_chains`, `disjunctive`, `cumulative`. NuCS wins atp-stage2 and
-  tdtsp with them. In the LCG mode, they keep their propagation, with the fallback explanation at first. Later
-  stages can add the explanations of the literature: circuit ([francis-circuit]), the unary resource, which is
-  `disjunctive` ([vilim-unary]), and cumulative ([schutt-cumulative], [schutt-ttef]). Step 15 explains `disjunctive`
-  and step 22 explains `circuit_chains`; `cumulative` waits for a measurement that shows the need (step 23).
+
+Step 15 explains the others of the list, and step 22 explains `circuit_chains`. The explanation of `cumulative`
+([schutt-cumulative], [schutt-ttef]) waits for a measurement that shows the need (step 23).
 
 ## Part 6 — Search with learning
 
-### 6.1 Activity
-
-A new variable heuristic `VAR_HEURISTIC_ACTIVITY` chooses the unbound decision variable with the highest activity.
-Ties go to the smallest domain, then to the first variable. The conflict analysis bumps the activity of each
-variable that it marks (4.5).
-
-`SIGN_VAR_HEURISTIC` gives the heuristics the activities in a new argument, `variable_activity`, after
-`propagator_weights` (Part 8, question 2). The activities do not go in the array of the weights.
-
-### 6.2 Value choice
-
-Phase saving, adapted to bounds: for each variable, the solver keeps the value that it had in the last solution, or
-when it was last bound. The new domain heuristic `DOM_HEURISTIC_SAVED_VALUE` splits toward that value: `EQ` at the
-saved value, or the nearest bound. Without a saved value, it splits at the middle. This is close to
-solution-based phase saving, which Chuffed offers as `--sbps`.
-
-`SIGN_DOM_HEURISTIC` gives the heuristics the saved values in a new argument, `saved_values`, after `variable`: the
-rule of question 2 of Part 8 for the activities.
-
-### 6.3 Restarts and the free search of `fzn-nucs`
-
-The restarts exist (`restarts.py`). With learning, they help more than without it: each descent starts with all
-that the earlier descents learned. `fzn-nucs -f --no-lcg` uses dom/wdeg, last-conflict and Luby 500 (the `-f` of
-NuCS before step 26). In the LCG mode, the default of `-f` since step 26, `-f` uses the activities and the saved
-values, and keeps last-conflict and Luby 500: step 19 measured the scales 100, 500, 2,500 and 10,000, with and
-without last-conflict, and this pair won.
-
 ### 6.4 Clause database reduction
 
-After a number of conflicts, the solver deletes half of the clauses that it can delete, those with the highest LBD first
-([glucose]): the first reduction comes after 2,000 conflicts, and each interval is 300 conflicts longer than the one
-before it. Glucose also keeps the clauses with an LBD of at most 2 (the "glue" clauses). NuCS did so until step 23;
-now it keeps a glue clause only while the search uses it ("By use" below).
+**By LBD** (step 21). The first version kept each clause with an LBD of at most 2 (the "glue" clauses, as Glucose does),
+and deleted half of the others, those with the highest LBD first.
 
-**At a conflict interval, not at a restart** (step 21 departs from the first version of this section). At a restart,
-only the rows of level 0 are left, and the analysis never explains them (4.5): no clause is a reason, and a reduction
-needs no test. But the MiniZinc challenge does not allow restart annotations, and none of the 16 medium instances has
-one: on the annotated arm of gate 1, a reduction at the restarts would never run. Thus the reduction runs between two
-conflicts, at any level, as in MiniSat and Glucose, and it needs three more rules:
+- **At a conflict interval, not at a restart.** The first version of this design reduced at the restarts, where no
+  clause is a reason. But the MiniZinc challenge does not allow restart annotations, and none of the 16 medium instances
+  has one: on the annotated arm of gate 1, a reduction at the restarts would never run.
+- **The nogoods of the solutions stay.** A reduction that deleted one let the search find the solution again (queens 8
+  with the median value: 93 solutions).
 
-- **Locked clauses.** A clause that is the reason of a row of the implication trail (`REASON_CLAUSE`) is kept: the
-  analysis can still read it.
-- **New numbers.** The compaction moves the clauses down, so the rows with `REASON_CLAUSE` get the new numbers of their
-  clauses. The reduction runs only when no conflict is pending, because a pending conflict can name a clause.
-- **The nogoods of the decisions.** The clause of a nogood of the decisions, such as the nogood of a solution in an
-  enumeration, is the only record that the search found the solution. A learned clause is implied by the constraints and
-  by these nogoods, so the search can learn it again; a nogood of a solution is not. A reduction that deleted one let
-  the search find the solution again (queens 8 with the median value: 93 solutions). These clauses are stored with an
-  LBD of 0 (`KEPT_CLAUSE_LBD`), which the reduction keeps with or without a mark of use ("By use" below). The test is on the kind of the conflict, so the clauses of
-  the other nogoods of the decisions are kept too: a dead end where no search claims a variable, and an analysis with
-  no asserting clause. The constraints imply them, but they are rare.
-
-The watches are linked again after each reduction: each clause keeps its two watched literals at its first two
-positions, so the clause propagation continues from `clause_head` as before.
-
-**By use** (step 23; built with the variant H, see the record of step 23). The walk of the clauses is 40% of the time of tdtsp `-f` and 28% of atp-stage2 after
-4.8 and 4.9 (the *Correction* of step 23). Three counts in 120 s (2026-12-11, a scratch copy of 0dc85083 with counters)
-give its cause:
+**By use** (step 23; built with the variant H, see the record of step 23). The walk of the clauses is 40% of the time of
+tdtsp `-f` and 28% of atp-stage2 after 4.8 and 4.9 (the *Correction* of step 23). Three counts in 120 s
+(2026-12-11, a scratch copy of 0dc85083 with counters) give its cause:
 
 - **The same watches, again and again.** 99.9% of the nodes that a walk crosses were crossed in an earlier descent;
   92.5% (atp-stage2) and 98.4% (tdtsp) of the visits find the clause true; and 98.7% and 99.1% of these visits are
@@ -1148,21 +352,14 @@ give its cause:
   deletes, take 43% and 64% of the skips. With bound literals, an LBD is small more often than in SAT: one propagation
   can set many literals at one level. Glue is a weak sign of use here.
 
-**The policy.** A reduction keeps what the search uses, and deletes what it does not use first, as the used mark of
-CaDiCaL ([cadical]) does:
+**The policy.** A reduction deletes the clauses that the search did not use first. The mark of use is one byte for each
+clause, and the walk writes it at 0.1% to 1.4% of the visits. Two variants for the number of clauses to delete were
+measured in the same build:
 
-1. **The mark.** `clause_used`, one byte for each clause, next to `clause_lbd`, grows and moves with it. The walk of
-   4.4 sets it when the clause sets a literal or fails; `attach_clause` does not, because each new clause sets its
-   literal once at the backjump. The walk only writes it, at 0.1% to 1.4% of the visits, and never reads it: the rows
-   of `watches` do not get wider, which #267 found costly.
-2. **Kept:** the locked clauses, the nogoods of the decisions (LBD 0), and the glue clauses that are marked.
-3. **Candidates:** all the others, the glue clauses with no mark included. The order of deletion: the clauses with no
-   mark first, then the highest LBD, then the oldest, as today.
-4. **How many**, two variants, measured in the same build:
-   - **H**: half of the candidates, as today. Only the order and the glue rule change.
-   - **U**: each candidate with no mark, except the clauses learned since the last reduction, which have not had a
-     full window yet.
-5. **After the reduction**, the marks of the kept clauses are cleared: each window starts again.
+- **H**: half of the candidates, as at step 21. Only the order and the glue rule change. *This is the variant of the
+  code.*
+- **U**: each candidate with no mark, except the clauses learned since the last reduction, which have not had a
+  full window yet.
 
 **Rejected.**
 
@@ -1175,11 +372,6 @@ CaDiCaL ([cadical]) does:
 **The prediction.** The skips on the unused clauses are the upper bound: 98.6% and 88.3% of the skips, so most of the
 walk, 28% and 40% of the time. H removes less than U: it deletes the same number of clauses as today, and only
 changes which ones. The trees change, because a deleted clause can be needed again later and is then learned again.
-
-**Tests.** The unit tests of the reduction (step 21) for the new rules: an unused glue clause goes, a marked one stays,
-the marks are cleared, the order of deletion, the protection of the new clauses in U; the walk sets the mark at an
-assertion and at a failure, and `attach_clause` does not. `test_same_answers_with_frequent_reductions` with each
-variant.
 
 **Measure.** The choices per second on atp-stage2 annotated and tdtsp `-f` (120 s, two runs in alternate order), the
 size of the store, and the census above again; then the 16 gate instances with the two arms. The trees change, so a
@@ -2399,44 +1591,6 @@ Stage 1 is the largest. Its result is also the most informative: if a smaller tr
 explanations on problems like sdn-chain (where 97% of the calls go to a propagator whose exact explanation has one
 literal), the cause must be found before stage 2.
 
-### 7.2 Tests
-
-The tests follow the `write-tests` skill: oracles where bugs hide in corners, and solver-level counts.
-
-- **Explanations, by brute force** (one test for each `explain` function). For random small boxes: run the
-  propagator; for each literal that it sets, get the explanation; build the box of the root domains cut by the
-  explanation; enumerate all the tuples of that box that satisfy the constraint; check that each one satisfies the
-  literal. For a failure, check that no tuple satisfies the constraint. This extends
-  `PropagatorTest.assert_sound_against_brute_force`.
-- **Learned clauses are valid.** On small models whose solutions can be enumerated without LCG, run the LCG search
-  and check each learned clause against the solutions that it must keep:
-  - in a search for the first solution, every solution;
-  - during enumeration, only the solutions not found yet when the clause was learned, because the clauses that come
-    from the blocking nogoods (4.7) remove the solutions found before;
-  - during optimization, only the solutions better than the best one when the clause was learned, because the
-    clauses that come from the objective bound remove the others.
-- **Same answers.** The number of solutions with and without LCG is the same on the examples (queens, magic_square,
-  langford, and so on). The optimum with and without LCG is the same (golomb, knapsack, tsp gr17, jobshop mt06).
-- **Without the JIT.** The suite runs with `NUMBA_DISABLE_JIT=1` (the CI does it on each push).
-- **Differential tests against Gecode and Chuffed** on random small FlatZinc instances, as for the index-set bugs.
-
-### 7.3 A debug mode for explanations
-
-A wrong explanation gives a wrong learned clause, and a wrong learned clause removes solutions. The answer is then
-wrong, and nothing shows it. This is the largest risk of LCG.
-
-The debug mode checks each explanation when the analysis asks for it. It rebuilds the box of the explanation, and
-calls the propagator on it until nothing changes. One call is not sufficient, for two reasons: some propagators are
-not idempotent (`idempotent=False` in `register_propagator`), and the box of an explanation is larger than the box at
-`REASON_POS`, so one call can set a weaker literal.
-
-- If the propagator sets the literal (or fails), the explanation is correct.
-- If it does not, the explanation can still be correct: an exact explanation can use reasoning that the propagator
-  does not do. On a small box, the debug mode then enumerates the tuples, as the brute-force test of 7.2 does, and
-  decides. On a large box, it reports the explanation as suspicious, not as wrong.
-
-The tests run with this mode on. The production runs run with it off.
-
 ### 7.4 Measurements
 
 Follow the method of the earlier performance work:
@@ -2552,147 +1706,10 @@ The decisions below were taken on 2026-11-02, except question 2, decided on 2026
    need that call at all (Part 2 gives the reasons). The LCG mode accepts them from stage 1, and none of them needs
    an `explain` function to be correct.
 
-## Reading list
-
-All the links were checked on 2026-10-02. "Free" means a free copy; the other links go to the publisher by DOI.
-
-### Start here (in this order)
-
-1. [Wikipedia, *Conflict-driven clause learning*][cdcl-wiki]: a short worked example of an implication graph, a
-   learned clause and a backjump. Read it first.
-2. [Stuckey, *There are no CNF problems*, SAT 2013 invited talk, slides][stuckey-sat2013] (free): from slide 46, LCG
-   as "propagation with learning", for people who know propagation.
-3. [Ohrimenko, Stuckey, Codish, *Propagation = Lazy Clause Generation*, CP 2007][ohrimenko2007] (free): the first LCG
-   paper. Examples 9 and 10 explain a linear constraint.
-4. [Stuckey, *Search is Dead, Long Live Proof*, PPDP 2013, slides][stuckey-ppdp2013] (free): 39 of its 68 slides are
-   about explanations and nogoods. The CP-SAT documentation calls it a complete presentation of its technology.
-5. [Marques-Silva, Lynce, Malik, *Conflict-Driven Clause Learning SAT Solvers*, Handbook of Satisfiability,
-   chapter 4, 2009][cdcl-handbook] (free, first edition): the best single survey of conflict analysis, watched
-   literals, restarts, heuristics and clause deletion. Use it as the reference for Parts 4 and 6.
-
-A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT*, UPenn CIS 1921, 2024][lal-2024]
-(free).
-
-### CDCL foundations
-
-- [Marques-Silva, Sakallah, *GRASP*, IEEE Transactions on Computers 48(5), 1999][grasp]: the origin of conflict
-  analysis, UIPs and backjumping. Free conference version: [ICCAD 1996][grasp-free].
-- [Moskewicz, Madigan, Zhao, Zhang, Malik, *Chaff*, DAC 2001][chaff]: two watched literals and VSIDS.
-  Free: [PDF][chaff-free].
-- [Eén, Sörensson, *An Extensible SAT-solver* (MiniSat), SAT 2003][minisat]: the clearest blueprint of a CDCL loop,
-  and the base of the first LCG solvers. Free: [extended version][minisat-free].
-
-### LCG
-
-- [Ohrimenko, Stuckey, Codish, *Propagation via lazy clause generation*, Constraints 14(3), 2009][ohrimenko2009]: the
-  journal version of the main paper.
-- [Feydy, Stuckey, *Lazy Clause Generation Reengineered*, CP 2009][feydy2009]: the architecture of a SAT engine inside
-  a CP solver, with lazy explanations. It is the closest to this design.
-- [Stuckey, *Lazy Clause Generation: Combining the Power of SAT and CP (and MIP?) Solving*, CPAIOR 2010][stuckey-cpaior2010]:
-  a 5-page overview.
-- [Chu, *Improving Combinatorial Optimization*, PhD thesis, University of Melbourne, 2011][chu-thesis] (free): by the
-  author of Chuffed.
-- [Lecoutre, Saïs, Tabary, Vidal, *Recording and Minimizing Nogoods from Restarts*, JSAT 1, 2007][lecoutre-jsat]: the
-  CP way to nogoods without explanations (the "stage 1" that the gate data made less useful). Free: the shorter
-  [IJCAI 2007 version][lecoutre-ijcai].
-
-### Explanations of constraints
-
-- Linear: [ohrimenko2007] (examples 9 and 10), and [Achterberg, *Conflict analysis in mixed integer programming*,
-  Discrete Optimization 4(1), 2007][achterberg].
-- Alldifferent: [Downing, Feydy, Stuckey, *Explaining alldifferent*, ACSC 2012][downing-alldiff], and
-  [*Explaining Flow-Based Propagation*, CPAIOR 2012][downing-flow].
-- Regular and MDDs: [Gange, Stuckey, Szymanek, *MDD propagators with explanation*, Constraints 16(4), 2011][gange-mdd].
-- Unary resource (`disjunctive`): [Vilím, *Computing Explanations for the Unary Resource Constraint*, CPAIOR
-  2005][vilim-unary] (free).
-- Cumulative: [Schutt, Feydy, Stuckey, Wallace, *Explaining the cumulative propagator*, Constraints 16(3),
-  2011][schutt-cumulative], and [Schutt, Feydy, Stuckey, *Explaining Time-Table-Edge-Finding Propagation*, CPAIOR
-  2013][schutt-ttef].
-- Circuit: [Francis, Stuckey, *Explaining circuit propagation*, Constraints 19(1), 2014][francis-circuit] (free). It
-  is directly about the rules that `circuit_chains` uses.
-- Element: no dedicated paper was found.
-
-### Search and the clause database
-
-- [Liang, Ganesh, Poupart, Czarnecki, *Learning Rate Based Branching Heuristic for SAT Solvers* (LRB), SAT
-  2016][lrb] (free): compares LRB, VSIDS and CHB.
-- [Liang et al., *Exponential Recency Weighted Average Branching Heuristic for SAT Solvers* (CHB), AAAI 2016][chb]
-  (free).
-- [Audemard, Simon, *Predicting Learnt Clauses Quality in Modern SAT Solvers*, IJCAI 2009][glucose] (free): the LBD
-  and the clause reduction of Glucose.
-- [Biere et al., CaDiCaL, source code][cadical] (free): the reduction keeps a clause that the search used since the
-  last reduction (its `used` mark), the model of the reduction by use of 6.4.
-
-### Data structures
-
-- [Myers, *An applicative random-access stack*, Information Processing Letters 17(5), 1983][myers1983]: the
-  skew-binary jump pointers of 4.9, with a search in O(log n) on a linked list.
-
-### Solver code
-
-- [Chuffed][chuffed]: the reference LCG solver, in C++, MIT license. Read it for the details that the papers leave out.
-- [OR-Tools CP-SAT, README][cpsat-readme]: CP-SAT describes itself as a CP solver with clause learning on top of a
-  SAT solver.
-
-## Glossary
-
-| term | meaning |
-|---|---|
-| assertion level | the level to which the solver jumps after a conflict; the learned clause then forces one literal |
-| asserting clause | a learned clause with exactly one literal of the current level |
-| backjumping | going back more than one level, past the decisions that had no part in the conflict |
-| bound literal | `[x >= v]` or `[x <= v]` |
-| CDCL | conflict-driven clause learning, the algorithm of modern SAT solvers |
-| clause | a disjunction of literals |
-| conflict | a failure found by a propagator or by a clause |
-| decision level | the number of decisions on the current path; 0 is the root. The code calls it the choice point (`choicepoint_top`) |
-| explanation | a set of true literals that force a literal through one constraint |
-| first UIP (1UIP) | the literal of the current level, closest to the conflict, through which all the paths from the decision to the conflict go |
-| implication trail | the ordered list of the literals that became true, with their levels and reasons |
-| LBD | literal block distance: the number of distinct levels in a clause; a low LBD predicts a useful clause |
-| LCG | lazy clause generation: CDCL inside a CP solver, with clauses made from explanations during the search |
-| learned clause | a clause that conflict analysis adds to the problem |
-| literal | a fact about the domains that is true, false or unassigned at a node |
-| naive explanation | all the current bounds of the variables of a propagator; always correct, often long |
-| nogood | a conjunction of literals that must not all hold; the negation of a clause |
-| phase saving | choosing the value side that a variable had the last time |
-| reason | what made a literal true: a decision, a propagator, a learned clause or a root fact |
-| restart | going back to the root, keeping what was learned |
-| unit propagation | setting the last literal of a clause whose other literals are all false |
-| VSIDS | variable state independent decaying sum: the activity-based variable choice of Chaff |
-| watched literals | the two literals of a clause that the solver watches; it visits the clause only when one of them becomes false |
-
-
-[cdcl-wiki]: https://en.wikipedia.org/wiki/Conflict-driven_clause_learning
-[stuckey-sat2013]: https://www.cs.helsinki.fi/group/sat2013/slides/SAT2013-stuckey.pdf
-[ohrimenko2007]: https://people.eng.unimelb.edu.au/pstuckey/papers/cp07a.pdf
-[stuckey-ppdp2013]: https://people.eng.unimelb.edu.au/pstuckey/PPDP2013.pdf
-[cdcl-handbook]: https://www.cs.princeton.edu/~zkincaid/courses/fall18/readings/SATHandbook-CDCL.pdf
-[lal-2024]: https://cis.upenn.edu/~cis1921/files24/lecture10/LECTURE_10_SLIDES.pdf
-[grasp]: https://doi.org/10.1109/12.769433
-[grasp-free]: https://www.cs.cmu.edu/~emc/15-820A/reading/grasp_iccad96.pdf
-[chaff]: https://doi.org/10.1145/378239.379017
-[chaff-free]: https://www.princeton.edu/~chaff/publication/DAC2001v56.pdf
 [minisat]: https://doi.org/10.1007/978-3-540-24605-3_37
-[minisat-free]: http://minisat.se/downloads/MiniSat.pdf
-[ohrimenko2009]: https://doi.org/10.1007/s10601-008-9064-x
-[feydy2009]: https://doi.org/10.1007/978-3-642-04244-7_29
-[stuckey-cpaior2010]: https://doi.org/10.1007/978-3-642-13520-0_3
-[chu-thesis]: https://hdl.handle.net/11343/36679
-[myers1983]: https://doi.org/10.1016/0020-0190(83)90106-0
-[lecoutre-jsat]: https://doi.org/10.3233/SAT190009
-[lecoutre-ijcai]: https://www.cril.univ-artois.fr/~sais/papers/IJCAI2007NRR.pdf
-[achterberg]: https://doi.org/10.1016/j.disopt.2006.10.006
 [downing-alldiff]: https://research.monash.edu/en/publications/explaining-alldifferent/
-[downing-flow]: https://doi.org/10.1007/978-3-642-29828-8_10
 [gange-mdd]: https://doi.org/10.1007/s10601-011-9111-x
 [vilim-unary]: https://vilim.eu/petr/cpaior2005.pdf
 [schutt-cumulative]: https://doi.org/10.1007/s10601-010-9103-2
 [schutt-ttef]: https://doi.org/10.1007/978-3-642-38171-3_16
 [francis-circuit]: https://people.eng.unimelb.edu.au/pstuckey/papers/explainingcircuit.pdf
-[lrb]: https://cs.uwaterloo.ca/~ppoupart/publications/sat/learning-rate-branching-heuristic-SAT.pdf
-[chb]: https://cs.uwaterloo.ca/~ppoupart/publications/sat/sat-erwa.pdf
-[glucose]: https://www.ijcai.org/Proceedings/09/Papers/074.pdf
-[cadical]: https://github.com/arminbiere/cadical
-[chuffed]: https://github.com/chuffed/chuffed
-[cpsat-readme]: https://github.com/google/or-tools/blob/stable/ortools/sat/README.md

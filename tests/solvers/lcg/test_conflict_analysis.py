@@ -165,7 +165,7 @@ class TestConflictAnalysisCompilation:
 
 class TestConflictAnalysis:
     def test_analyze_conflict_worked_example(self) -> None:
-        # the example of design/proposals/lcg.md 1.11, with the naive explanations: the first UIP is [v >= 1], and the
+        # the example of design/lcg.md 1.11, with the naive explanations: the first UIP is [v >= 1], and the
         # clause [v <= 0] asserts at level 0, past the decision on y at level 1
         problem, (w, v, x, u, y) = worked_example_problem()
         rows = [
@@ -433,7 +433,7 @@ class TestConflictAnalysis:
         assert solver.variable_activity.tolist() == [1.0] * 5 + [solver.variable_activity[WEIGHTS_GROWTH]]
 
     def test_run_search_loop_learns_the_clause_of_the_worked_example(self) -> None:
-        # the search of design/proposals/lcg.md 1.11, but y is split until fixed (levels 1 to 4), then [w >= 1] on level
+        # the search of design/lcg.md 1.11, but y is split until fixed (levels 1 to 4), then [w >= 1] on level
         # 5. The first failure gives [v <= 0], which asserts at level 0, past the four decisions on y.
         problem, (w, v, x, u, y) = worked_example_problem()
         searches = [

@@ -12,7 +12,7 @@
 ###############################################################################
 """
 The propagator weights: how often each propagator failed, for the dom/wdeg heuristic. The variable activities of
-LcgSolver (design/proposals/lcg.md, 3.6) use the same layout and functions.
+LcgSolver (design/lcg.md, 3.6) use the same layout and functions.
 
 One float64 array: a weight per propagator, the increment of the next failure, and the growth of the increment:
 

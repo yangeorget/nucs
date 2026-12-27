@@ -17,7 +17,8 @@ When a document moves or a title changes, nothing else fails, and the reference 
 forms:
 
 - the path of a document, from the root of the repository or from the directory of the file that names it;
-- in a document, a Markdown link: the only form that a document uses for a title;
+- in a document, a Markdown link: the only form that a document uses for a title. The link has its target, or a label
+  that the document defines (`[4.5]: #45-conflict-analysis`);
 - in the code, which cannot hold a link, the path and then the numbers of the sections, or a title in double quotes.
 """
 
@@ -45,6 +46,9 @@ CODE = [
 # not a part of a URL, of a glob (design/*.md) or of a path with a placeholder (<directory>/notes.md)
 DOCUMENT_NAME = r"(?<![\w./<>*:-])[\w./-]+\.md\b"
 SECTION_NUMBER = r"(?:Part \d+|\d+\.\d+)\b"
+# a definition of a label, and the uses of the labels: [text][label], [4.5] and [glucose], but not [0, 1] or List[int]
+LABEL_DEFINITION = r"^\[([^\]]+)\]: (\S+)$"
+LABEL_USE = rf"\]\[([^\]]+)\]|(?<![\]\w])\[({SECTION_NUMBER}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\](?![(\[:])"
 SECTION_REFERENCE = rf'({DOCUMENT_NAME})`?,? \(?(?:({SECTION_NUMBER}(?:(?:,| and| to) {SECTION_NUMBER})*)|"([^"]+)")'
 
 
@@ -61,9 +65,8 @@ class TestDocuments:
     def test_each_link_is_correct(self) -> None:
         dead = []
         for source in DOCUMENTS:
-            # without the code spans: a call through a list, `f[i](x)`, has the form of a link
-            text = re.sub(r"`[^`]*`", "", without_code_blocks(source.read_text()))
-            for target in re.findall(r"\]\(([^)]*)\)", text):
+            text = without_code(source.read_text())
+            for target in re.findall(r"\]\(([^)]*)\)", text) + list(definitions(text).values()):
                 if "://" in target:
                     continue
                 name, _, anchor = target.partition("#")
@@ -71,6 +74,31 @@ class TestDocuments:
                 if not document.exists() or (anchor and anchor not in map(anchor_of, titles(document))):
                     dead.append(f"{source.relative_to(ROOT)}: {target}")
         assert not dead, "no such document or section:\n" + "\n".join(dead)
+
+    def test_each_label_is_correct(self) -> None:
+        dead = [
+            f"{source.relative_to(ROOT)}: {label}"
+            for source in DOCUMENTS
+            for label in wrong_labels(without_code(source.read_text()))
+        ]
+        assert not dead, "no definition, or another section:\n" + "\n".join(dead)
+
+    @pytest.mark.parametrize(
+        "text,labels",
+        [
+            ("the analysis ([4.5]) of\n\n[4.5]: #45-conflict-analysis", []),
+            ("see [Part 4]\n\n[Part 4]: design/a.md#part-4--the-algorithms", []),
+            ("the LBD ([glucose]) and [the\nmeasurements][proposal\n4.8]", ["glucose", "proposal 4.8"]),
+            ("the analysis ([4.5])", ["4.5"]),
+            # the target exists, but it is another section
+            ("[4.5]: #46-backjumping", ["4.5"]),
+            ("[4.5]: #451-a-title", ["4.5"]),
+            # not a label
+            ("x in [0, 1], List[int], [a link](a.md) and [4.5](a.md#45-a-title)", []),
+        ],
+    )
+    def test_wrong_labels(self, text: str, labels: list[str]) -> None:
+        assert wrong_labels(text) == labels
 
     def test_each_section_exists(self) -> None:
         dead = [
@@ -134,6 +162,52 @@ def section_references(text: str) -> list[tuple[str, list[str]]]:
         (name, re.findall(SECTION_NUMBER, numbers) or [title])
         for name, numbers, title in re.findall(SECTION_REFERENCE, one_line)
     ]
+
+
+def definitions(text: str) -> dict[str, str]:
+    """
+    Finds the labels that a Markdown text defines.
+
+    :param text: the Markdown text, without its code
+    :type text: str
+
+    :return: the target of each label
+    :rtype: dict[str, str]
+    """
+    return dict(re.findall(LABEL_DEFINITION, text, re.MULTILINE))
+
+
+def wrong_labels(text: str) -> list[str]:
+    """
+    Finds the labels of links that have no definition, and those that are the number of a section but lead to another one.
+
+    :param text: the Markdown text, without its code
+    :type text: str
+
+    :return: the labels
+    :rtype: list[str]
+    """
+    targets = definitions(text)
+    used = [re.sub(r"\s+", " ", full or short) for full, short in re.findall(LABEL_USE, text)]
+    return [label for label in used if label not in targets] + [
+        label
+        for label, target in targets.items()
+        if re.fullmatch(SECTION_NUMBER, label) and not target.partition("#")[2].startswith(anchor_of(f"{label} "))
+    ]
+
+
+def without_code(text: str) -> str:
+    """
+    Removes the code blocks and the code spans of a Markdown text: a call through a list, `f[i](x)`, has the form of a
+    link.
+
+    :param text: the Markdown text
+    :type text: str
+
+    :return: the text without its code
+    :rtype: str
+    """
+    return re.sub(r"`[^`]*`", "", without_code_blocks(text))
 
 
 def without_code_blocks(text: str) -> str:

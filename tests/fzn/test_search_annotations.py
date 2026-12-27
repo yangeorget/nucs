@@ -190,7 +190,7 @@ class TestSearchAnnotations:
         assert all(s.var_heuristic == VAR_HEURISTIC_DOM_WDEG for s in searches)
 
     def test_free_search_heuristics_lcg(self) -> None:
-        # the same searches, with the activities and the saved values (design/proposals/lcg.md, 6.3)
+        # the same searches, with the activities and the saved values (design/lcg.md, 6.3)
         model = build_model(
             parse(
                 "var 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\n"

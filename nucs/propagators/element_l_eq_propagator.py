@@ -303,7 +303,7 @@ def explain_element(
     out: NDArray,
 ) -> int:
     """
-    Explains a literal or a failure of l[i] = v (design/proposals/lcg.md, 5.3), from the bounds that the call read.
+    Explains a literal or a failure of l[i] = v (design/lcg.md, 5.3), from the bounds that the call read.
 
     Index j is cut when l[j] and v have no common value: [l_j >= v_max + 1] and [v <= v_max], or
     [l_j <= v_min - 1] and [v >= v_min]; with a constant list, only the literal of v, at the weakest value.

@@ -543,7 +543,7 @@ def explain_alldifferent(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure of alldifferent on the shifted values s_y = y + o_y (design/proposals/lcg.md,
+    Explains a literal or a failure of alldifferent on the shifted values s_y = y + o_y (design/lcg.md,
     5.3), with one interval [a, b] and the bounds that the call read:
 
     - [x >= v]: a Hall interval [a, b] with a <= x_min and b >= v - 1, filled by b - a + 1 other variables:

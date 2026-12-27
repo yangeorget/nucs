@@ -453,7 +453,7 @@ class PropagatorTest:
     ) -> None:
         """
         Calls a propagator on each sub-box of a root box, and checks the explanations against the solutions of the root
-        box (design/proposals/lcg.md, 7.2).
+        box (design/lcg.md, 7.2).
 
         A too-short explanation lets in a solution outside the box of the call. This sees all the sub-boxes, also those
         where a Boolean is 0.
@@ -556,7 +556,7 @@ def _assert_explanations(
 ) -> None:
     """
     Checks the explanations of one propagator call against an enumeration of the box: the brute-force test of
-    design/proposals/lcg.md, 7.2.
+    design/lcg.md, 7.2.
 
     For each literal that the call set, and the weakest literal on the same bound, the explanation must hold in the box
     that the call read, and each solution in the root box cut by the explanation must satisfy the literal. For a

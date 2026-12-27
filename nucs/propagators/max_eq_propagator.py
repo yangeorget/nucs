@@ -119,7 +119,7 @@ def explain_extremum(
     domains: NDArray, parameters: NDArray, is_max: bool, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure of y = max(x_i) (design/proposals/lcg.md, 5.3), or of y = min(x_i) through the
+    Explains a literal or a failure of y = max(x_i) (design/lcg.md, 5.3), or of y = min(x_i) through the
     negation of the values, from the bounds that the call read:
 
     - [y >= w]: one x_k with [x_k >= w];

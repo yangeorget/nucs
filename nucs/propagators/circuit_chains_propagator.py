@@ -212,7 +212,7 @@ def explain_circuit_chains(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure of circuit (design/proposals/lcg.md, 5.3) by the rules of the propagator on the
+    Explains a literal or a failure of circuit (design/lcg.md, 5.3) by the rules of the propagator on the
     bounds that the call read, else by deletion.
 
     Label j cannot be the successor of node i because:

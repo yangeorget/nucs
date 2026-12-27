@@ -738,7 +738,7 @@ def explain_bin_packing_load(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure of bin_packing_load by one bin, or by the total weight (design/proposals/lcg.md,
+    Explains a literal or a failure of bin_packing_load by one bin, or by the total weight (design/lcg.md,
     5.3):
 
     - a load bound or a failure: one bin that proves it by subset sums (explain_bin), else the total weight

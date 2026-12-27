@@ -34,7 +34,7 @@ def activity_var_heuristic(
     Chooses the unbound variable with the highest activity (VSIDS, Moskewicz et al. 2001, as in MiniSat and Chuffed).
 
     The conflict analysis of LcgSolver raises the activities, and the recent conflicts count more
-    (design/proposals/lcg.md, 6.1). Ties go to the smallest domain, then to the first variable. Under BacktrackSolver,
+    (design/lcg.md, 6.1). Ties go to the smallest domain, then to the first variable. Under BacktrackSolver,
     the activities stay equal, and the heuristic acts as smallest_domain.
 
     :param decision_variables: the decision variables

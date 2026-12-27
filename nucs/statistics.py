@@ -154,7 +154,7 @@ def lcg_statistics_as_dictionary(lcg_statistics: NDArray, algorithm_names: Seque
     Returns the statistics of the learning as a labelled dictionary, with the counters of each algorithm.
 
     The explanations are given in total, then per algorithm that the analysis asked. An algorithm with many explanations
-    is the first candidate for an exact explain function (design/proposals/lcg.md, Part 5).
+    is the first candidate for an exact explain function (design/lcg.md, Part 5).
 
     :param lcg_statistics: the statistics array of the learning
     :type lcg_statistics: NDArray

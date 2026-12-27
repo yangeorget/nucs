@@ -268,7 +268,7 @@ class TestRunner:
 
     @pytest.mark.parametrize("lcg", [False, True])
     def test_run_free_search_heuristics_of_the_mode(self, lcg: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-        # the LCG mode gets the free search of the activities and the saved values (design/proposals/lcg.md, 6.3)
+        # the LCG mode gets the free search of the activities and the saved values (design/lcg.md, 6.3)
         modes: list[bool] = []
 
         def free_search_heuristics_spy(model: FznModel, lcg: bool = False) -> list[Search]:

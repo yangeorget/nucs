@@ -26,8 +26,9 @@ experiment or a proposal.
   idea.
 - **Refer to a section with a Markdown link**, not with its title in italics or in quotes. The code cannot hold a link:
   there, give the path from the root, and then the number of the section or its title in double quotes, for example
-  `design/proposals/lcg.md, 4.5` or `ARCHITECTURE.md, "Constants"`. `tests/test_documents.py` checks these forms and no
-  other one.
+  `design/lcg.md, 4.5` or `ARCHITECTURE.md, "Constants"`. A document that refers often to its own sections can define
+  the links one time, at its end (`[4.5]: #45-conflict-analysis`), and then write `[4.5]`. `tests/test_documents.py`
+  checks these forms and no other one.
 
 *The move to this structure is not complete (#367).* Until #372, the experiments are in `ARCHITECTURE.md`, section
 [Explored, not adopted](../ARCHITECTURE.md#explored-not-adopted). Until #373, `ARCHITECTURE.md` also describes the
@@ -40,6 +41,7 @@ These are the technical documents. They describe `main`, and they change with th
 | document | subject |
 |---|---|
 | [choicepoints.md](choicepoints.md) | how the solver saves and restores the search state: the undo trail, the write barrier, the stack of choice points |
+| [lcg.md](lcg.md) | lazy clause generation, `LcgSolver`: the concepts, the implication trail, the explanations, the conflict analysis, the learned clauses |
 | [benchmarking.md](benchmarking.md) | how to measure a change to the speed or to the pruning, and how to know that the number is correct |
 
 ## Proposals
@@ -51,8 +53,8 @@ document, and the measurements that decided go into the experiments.
 
 | document | status | subject |
 |---|---|---|
-| [proposals/lcg.md](proposals/lcg.md) | proposed, 2026-10 | lazy clause generation: explanations, conflict analysis, learned clauses |
 | [proposals/tdtsp-element-gap.md](proposals/tdtsp-element-gap.md) | proposed, 2026-09 | why Gecode explores 20 times fewer nodes than NuCS on tdtsp: `element` or `alldifferent` |
+| [proposals/lcg.md](proposals/lcg.md) | implemented, 2026-12 | lazy clause generation: why, the steps, the measurements at each gate, what was tried and is not in the code |
 | [proposals/engine-per-call-overhead.md](proposals/engine-per-call-overhead.md) | closed, 2026-09 | the cost of the engine around each propagator call: dispatch, statistics, write-back |
 | [proposals/incremental-filtering.md](proposals/incremental-filtering.md) | closed, 2026-09 | how Choco, Gecode and OR-Tools keep propagator state, and the state block of NuCS |
 | [proposals/sequential-search.md](proposals/sequential-search.md) | implemented, 2026-06 | a list of searches, for the sequential search of MiniZinc |
