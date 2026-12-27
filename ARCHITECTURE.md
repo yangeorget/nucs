@@ -103,8 +103,8 @@ array must grow, so one descent can take many calls.
   trail still restores the state; the implication trail only records.
 - **The propagation** (`lcg_algorithm`) is `bc_algorithm` with two more steps: the write-back records each change
   that a propagator makes on the implication trail, and the learned clauses propagate before each propagator call
-  (`propagate_clauses`), the cheaper step first. It is compiled without the reference-counting runtime, as `bc_algorithm` is (see *The
-  propagation loop is compiled without the reference-counting runtime* below).
+  (`propagate_clauses`), the cheaper step first. It is compiled without the reference-counting runtime, as
+  `bc_algorithm` is (see *The search is compiled without the reference-counting runtime* below).
 - **Decisions** (`decisions.py`). Each decision is one literal on its own choice point. The domain heuristics stay as
   they are, and their result maps to one or two literals.
 - **Explanations** (`explanations.py`, and the `explain_*` functions of the propagators). To explain a row that a
@@ -1004,7 +1004,7 @@ could name, the dispatch and the statistics, and read the remaining 110 ns off t
 a trigger walk. The machine code held one more item that the source does not show at all: reference counting, added
 by the compiler around every array that an inlined helper takes. Compiling the loop without the runtime of Numba took
 `golomb(11)` from 4,692 to 3,561 ms with the search identical, about **30 ns of the 121 ns** per call; see *The
-propagation loop is compiled without the reference-counting runtime* above. The lesson is where to look: an
+search is compiled without the reference-counting runtime* above. The lesson is where to look: an
 itemisation read off the source cannot find a cost that the compiler adds, and `inspect_llvm` on a fresh compilation
 (a dispatcher loaded from the cache has no IR) shows what the loop really executes.
 
