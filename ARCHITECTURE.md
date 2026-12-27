@@ -13,14 +13,16 @@ for contributors are in `design/`; the user documentation is in `docs/`.
 - **`nucs/problems/`** — a `Problem` has `domains` (one `(min, max)` pair per variable; a variable is *bound* when
   `min == max`) and a list of propagators. A propagator is added with
   `add_propagator(ALG_*, *variable_index_iterables, parameters=...)`. `Problem.init()` flattens all of this into the
-  arrays that the solver reads (see *Data-oriented state* below).
+  arrays that the solver reads (see
+  [Data-oriented state](#data-oriented-state--all-solver-state-lives-in-preallocated-numpy-arrays)).
 - **`nucs/propagators/`** — one file per constraint, and `propagators.py`, which registers each constraint under a
   numeric `ALG_*` id. A propagator is the code that enforces one constraint: it reads the domains of its variables and
   removes the values that cannot be part of a solution. Each propagator is three required functions:
   `compute_domains_*` (the filtering; returns `PROP_INCONSISTENCY`, `PROP_CONSISTENCY` or `PROP_ENTAILMENT`),
   `get_triggers_*` (which changes of which variables must wake the propagator again) and `get_complexity_*` (the
   cost of a call, which orders the propagation queue). Two more functions are optional and have defaults in
-  `register_propagator`: `get_state_*` (the size of the propagator's state block, see *Propagator state* below) and
+  `register_propagator`: `get_state_*` (the size of the propagator's state block, see
+  [Propagator state](#propagator-state-a-solver-owned-block-per-propagator)) and
   `is_vacuous_*` (whether the parameters and the initial domains make the constraint impossible to violate, in which
   case it is not posted). A module defines `get_triggers_*`, `get_complexity_*` and `get_state_*` only when their
   body is its own; else the registration uses a shared function of `propagators.py` (`get_triggers_min_max`,
@@ -32,8 +34,8 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   driver is `run_search_loop`, the compiled loop that `BacktrackSolver` calls, in the same module. `lcg/` holds
   `LcgSolver`, for lazy clause generation (`design/proposals/lcg.md`), with its own `run_search_loop` in the same module
   (`lcg_solver.py`), its own propagation (`lcg_algorithm.py`), and the parts of the learning: `literals.py`,
-  `implication_trail.py`, `decisions.py`, `explanations.py`, `conflict_analysis.py` and `clause_store.py` (see *The
-  solve loop of `LcgSolver`* below). The base class of both solvers, `TreeSearchSolver`
+  `implication_trail.py`, `decisions.py`, `explanations.py`, `conflict_analysis.py` and `clause_store.py` (see
+  [The solve loop of `LcgSolver`](#the-solve-loop-of-lcgsolver)). The base class of both solvers, `TreeSearchSolver`
   (`tree_search_solver.py`), holds the Python part of the search: the state, the restarts, the optimization modes and
   the growth of the arrays; a subclass gives only its compiled loop, in `_run_search_loop`. The same module holds what
   the two loops share: the statuses that say why a loop returned and the cells of the search control.
@@ -104,7 +106,8 @@ array must grow, so one descent can take many calls.
 - **The propagation** (`lcg_algorithm`) is `bc_algorithm` with two more steps: the write-back records each change
   that a propagator makes on the implication trail, and the learned clauses propagate before each propagator call
   (`propagate_clauses`), the cheaper step first. It is compiled without the reference-counting runtime, as
-  `bc_algorithm` is (see *The search is compiled without the reference-counting runtime* below).
+  `bc_algorithm` is (see [The search is compiled without the reference-counting
+  runtime](#the-search-is-compiled-without-the-reference-counting-runtime)).
 - **Decisions** (`decisions.py`). Each decision is one literal on its own choice point. The domain heuristics stay as
   they are, and their result maps to one or two literals.
 - **Explanations** (`explanations.py`, and the `explain_*` functions of the propagators). To explain a row that a
@@ -146,8 +149,8 @@ the logging levels. A constant that belongs to one module lives in that module: 
 `nucs/solvers/tree_search_solver.py`, `STATS_*` in `nucs/statistics.py`.
 
 The `SIGN_*` signatures are the fixed function types through which the compiled code calls a function by id (see
-*Functions are values* below). Each lives with the registry that compiles against it: `SIGN_COMPUTE_DOMAINS` and
-`SIGN_GET_TRIGGERS` in `nucs/propagators/propagators.py`, `SIGN_CONSISTENCY_ALG` in
+[Functions are values](#functions-are-values)). Each lives with the registry that compiles against it:
+`SIGN_COMPUTE_DOMAINS` and `SIGN_GET_TRIGGERS` in `nucs/propagators/propagators.py`, `SIGN_CONSISTENCY_ALG` in
 `nucs/solvers/backtrack/consistency_algorithms.py`, `SIGN_VAR_HEURISTIC` and `SIGN_DOM_HEURISTIC` in
 `nucs/heuristics/heuristics.py`.
 
@@ -230,13 +233,13 @@ starts in it. `propagator_variables` and `propagator_parameters` are stored this
 | array | shape | indexed by | holds |
 |-------|-------|-----------|-------|
 | `propagator_infos` | `(P, 3)` uint8 | propagator | `[INFO_ALGORITHM, INFO_PRIORITY, INFO_COPIES]` (in `nucs/problems/problem.py`): its `ALG_*` id, the index of its bucket in the queue, and 1 when the propagator has a variable more than once: `bc_algorithm` and `lcg_algorithm` then intersect the copies in the write-back (`update_domains_of_copies`, `update_domains_of_copies_with_reasons`), and the triggers of the variable are the union of the watchers of its copies (`variable_trigger`) |
-| `offsets` | `(P+1, 4)` uint32 | propagator | `[OFFSETS_VARIABLE, OFFSETS_PARAM, OFFSETS_STATE, OFFSETS_STATE_HINT]`: where the slice of each propagator starts in the two arrays below; it ends where the slice of the next propagator begins. `OFFSETS_STATE` and `OFFSETS_STATE_HINT` address its state block (see *Propagator state*) |
+| `offsets` | `(P+1, 4)` uint32 | propagator | `[OFFSETS_VARIABLE, OFFSETS_PARAM, OFFSETS_STATE, OFFSETS_STATE_HINT]`: where the slice of each propagator starts in the two arrays below; it ends where the slice of the next propagator begins. `OFFSETS_STATE` and `OFFSETS_STATE_HINT` address its state block (see [Propagator state](#propagator-state-a-solver-owned-block-per-propagator)) |
 | `propagator_variables` | `(Σ arity,)` uint32 | flat (CSR) | the variables of every propagator, one after the other |
 | `propagator_parameters` | `(Σ params,)` int32 | flat (CSR) | the parameters of every propagator, one after the other |
-| `triggers` | `(2 · Σ triggers,)` int32, or `3 ·` with local guards | flat (CSR) | the propagators to wake, grouped by `(variable, event)`; then, in the second part, the index in `state` of the guard of each of them, 0 for none, negative for a local guard; then, in the third part, the cell that tells if a local guard is valid (see *Guards*) |
+| `triggers` | `(2 · Σ triggers,)` int32, or `3 ·` with local guards | flat (CSR) | the propagators to wake, grouped by `(variable, event)`; then, in the second part, the index in `state` of the guard of each of them, 0 for none, negative for a local guard; then, in the third part, the cell that tells if a local guard is valid (see [Guards](#guards)) |
 | `triggers_offsets` | `(domain_nb · 8 + 1,)` int32 | `variable · 8 + event` | where each group starts in `triggers` |
-| `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see *Failure weights*) |
-| `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see *Failure weights*) |
+| `propagator_weights` | `(P + 2,)` float64 | propagator | the failure weight of each propagator, then the increment of the next failure and its growth (see [Failure weights](#failure-weights--learned-global-never-trailed)) |
+| `variable_activity` | `(domain_nb + 2,)` float64 | variable | the activity of each variable, then the increment of the next conflict and its growth: the layout of `propagator_weights`; only the conflict analysis of `LcgSolver` raises it (see [Failure weights](#failure-weights--learned-global-never-trailed)) |
 | `saved_values` | `(domain_nb,)` int64 | variable | the value of each variable in the last solution, or, in `LcgSolver`, when a backjump or a restart last unbound it; `SAVED_VALUE_NONE` before that; `DOM_HEURISTIC_SAVED_VALUE` reads it (phase saving) |
 
 `P` is `propagator_nb`. A dense trigger table of shape `(domain_nb, 8, propagator_nb)` would be almost empty, so the
@@ -375,7 +378,8 @@ addressed the way each reader wants it. So the flat index of `(variable, bound)`
 that of propagator `p` is `2n + p`. An undo trail entry is `(flat index, old value)`, with nothing that says what kind of
 cell it is. Thus restoring a domain bound, making an entailed propagator active again, and rolling back the count of
 unbound variables are the same instruction. The propagator state sits between the entailment flags and the unbound
-count, so `unbound_index()`, which is `len(state) - 1`, does not depend on it. See *Propagator state* below.
+count, so `unbound_index()`, which is `len(state) - 1`, does not depend on it. See
+[Propagator state](#propagator-state-a-solver-owned-block-per-propagator).
 
 | array | shape | dtype | role |
 |-------|-------|-------|------|
@@ -481,8 +485,8 @@ wrote nothing" means "`prop_domains == state`", which means "`update_domains` fi
 - **Opting in costs no change of the ABI.** It is a property of the algorithm, and `IDEMPOTENCIES` became
   `ALGORITHM_FLAGS`, which carries `PROP_FLAG_IDEMPOTENT | PROP_FLAG_REPORTS_CHANGES`, instead of a second array. A
   second array would have been a second parameter through `SIGN_CONSISTENCY_ALG`, and thus a breaking change for
-  every custom consistency algorithm, for one bit. `PROP_FLAG_GUARDED` and `PROP_FLAG_LOCAL_GUARDS` (see *Guards*) came
-  later; four bits are left.
+  every custom consistency algorithm, for one bit. `PROP_FLAG_GUARDED` and `PROP_FLAG_LOCAL_GUARDS` (see
+  [Guards](#guards)) came later; four bits are left.
 
 Twenty-four propagators report today: `linear_eq_c`/`leq_c`/`geq_c`/`neq_c`, `sum_eq`/`eq_c`/`leq_c`/`geq_c`,
 `count_eq`/`eq_c`/`leq_c`/`geq_c`, `alldifferent`, `gcc`, `lexleq`, `inverse`, `nvalue`, `regular`, `relation`,
@@ -731,8 +735,9 @@ callee comes with it. On the propagation loop, those calls survived into the arm
 loop held 48 `NRT_incref` and 79 `NRT_decref` call sites: three of each for every bound that `utrail_set` writes, one
 typed-list incref and one `numba_list_size_address` C call per propagator call, and more around the slices given to
 the propagator and around the queue operations. Removing all of them is worth **1.23–1.36×** on golomb, magic_square,
-all_interval and magic_sequence, and **1.07×** on queens, with every statistic identical. See *The engine's per-call
-cost has no single owner* below, which this result overturns.
+all_interval and magic_sequence, and **1.07×** on queens, with every statistic identical. See
+[The engine's per-call cost has no single owner](#the-engines-per-call-cost-has-no-single-owner),
+which this result overturns.
 
 Two rules come with it, and both are enforced:
 
@@ -914,7 +919,7 @@ spectacular in a microbenchmark.
 **A cache keyed on the exact domains cannot hit.** A propagator is woken only when one of its own variables has
 changed, so the event that wakes it is the event that invalidates the cache: 0 hits in 131 lookups on `regular`,
 against a microbenchmark that said 47×. This is a consequence of the absence of a per-modification hook; see
-*Reporting what changed* above for what that does and does not rule out.
+[Reporting what changed](#reporting-what-changed) for what that does and does not rule out.
 
 **Ground-task elimination does not apply to `cumulative` or `disjunctive`.** In a linear constraint, the contribution
 of a ground variable is a *scalar*, so it folds into a running constant, and the variable leaves the computation. The
@@ -927,8 +932,8 @@ the compulsory parts, so one task that is not ground re-segments the profile.
 **Recording what changed and handing it to the propagator costs more than the scan it saves.** Built for `count_eq`
 on magic_sequence, the model with the widest propagators and the highest no-change rate, so the best case there is,
 and measured at 0.75–0.80×, with identical statistics throughout. The append costs 31–40% of the solve, and the
-shorter scan gives back 5–6%. See *Reporting what changed* above for the decomposition, and for why the binding
-constraint is calls-per-filtering (1.63) rather than the width of the delta.
+shorter scan gives back 5–6%. See [Reporting what changed](#reporting-what-changed) for the decomposition, and for why
+the binding constraint is calls-per-filtering (1.63) rather than the width of the delta.
 
 **A Θ-Λ-tree does not beat the cubic enumeration of `disjunctive` at the sizes NuCS sees.** The `O(n log n)`
 edge-finding was written and verified (26,000 random instances, identical status and identical earliest starts to the
@@ -1003,10 +1008,11 @@ inlining `update_domains` for 5.8%, is already in.
 could name, the dispatch and the statistics, and read the remaining 110 ns off the source: reads, stores, a queue pop,
 a trigger walk. The machine code held one more item that the source does not show at all: reference counting, added
 by the compiler around every array that an inlined helper takes. Compiling the loop without the runtime of Numba took
-`golomb(11)` from 4,692 to 3,561 ms with the search identical, about **30 ns of the 121 ns** per call; see *The
-search is compiled without the reference-counting runtime* above. The lesson is where to look: an
-itemisation read off the source cannot find a cost that the compiler adds, and `inspect_llvm` on a fresh compilation
-(a dispatcher loaded from the cache has no IR) shows what the loop really executes.
+`golomb(11)` from 4,692 to 3,561 ms with the search identical, about **30 ns of the 121 ns** per call; see
+[The search is compiled without the
+reference-counting runtime](#the-search-is-compiled-without-the-reference-counting-runtime). The lesson is where to
+look: an itemisation read off the source cannot find a cost that the compiler adds, and `inspect_llvm` on a fresh
+compilation (a dispatcher loaded from the cache has no IR) shows what the loop really executes.
 
 ### The busiest propagator in the benchmarks has nothing in it worth optimising
 
@@ -1213,7 +1219,8 @@ to make that kind of omission visible.
 ### A solver-owned scratch buffer for propagator working memory, and warm alldifferent permutations
 
 *(benchmarked 2026-07, about 4% and about 8% respectively; landed together as the `prop_state` argument, see
-*Propagator state* above)* These two were explored and shelved separately, only because of the shared cost of breaking
+[Propagator state](#propagator-state-a-solver-owned-block-per-propagator))*
+These two were explored and shelved separately, only because of the shared cost of breaking
 the signature of `compute_domains_*`: a public extension point, so the change breaks every external propagator and
 every test that calls one directly. Once *something* forced that break, both were pure profit, so they landed in the
 same pass as the mechanism itself. The numbers of the original measurement, kept for reference: scratch alone

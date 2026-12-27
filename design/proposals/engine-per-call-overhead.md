@@ -1,7 +1,8 @@
 # Plan: the engine's per-call overhead
 
 > **Status:** closed, 2026-09-15. Written and measured the same day: the dispatch was worth 2.5% and the statistics
-> 1.4%, so the stop rule fired. The results are in `ARCHITECTURE.md`, after *Devirtualising the dispatch*.
+> 1.4%, so the stop rule fired. The results are in `ARCHITECTURE.md`,
+> [The engine's per-call cost has no single owner](../../ARCHITECTURE.md#the-engines-per-call-cost-has-no-single-owner).
 
 ## The finding that prompts it
 

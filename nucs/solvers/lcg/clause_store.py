@@ -25,8 +25,9 @@ The queue of the bound changes is the implication trail: clause_head is the firs
 visit. Each row keeps the last node of its bound that is false at its value (ITRAIL_NODE), and the next walk of the
 bound starts after it. A backtrack pops rows and has nothing to undo.
 
-The store deletes clauses by use (lcg.md, 6.4): see reduce_clause_store. A unit clause has no second watch, so the store
-keeps it in unit_lits, and the search applies it again at each return to the root (lcg.md, 4.7).
+The store deletes clauses by use (design/proposals/lcg.md, 6.4): see reduce_clause_store. A unit clause has no second
+watch, so the store keeps it in unit_lits, and the search applies it again at each return to the root
+(design/proposals/lcg.md, 4.7).
 """
 
 import numpy as np
@@ -688,8 +689,8 @@ def attach_clause(
     if free_nb == 0:
         # The caller analyzes the clause, then backjumps. A backjump can make the clause unit with its second watch
         # still false, and no later walk visits it (design/proposals/lcg.md, 4.8). Thus the propagation goes back to the
-        # row that made the second watch false. The clause gets no mark of use: only the walk sets the mark (lcg.md,
-        # 6.4).
+        # row that made the second watch false. The clause gets no mark of use: only the walk sets the mark
+        # (design/proposals/lcg.md, 6.4).
         if second_rank >= 0:
             clause_head[0] = min(clause_head[0], second_rank)
         return False

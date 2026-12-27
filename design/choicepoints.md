@@ -1,7 +1,8 @@
 # Choice points and trailing
 
-How NuCS saves and restores search state. Companion to the *Backtrackable state is trailed, not copied*
-section of `ARCHITECTURE.md`, which gives the summary; this document gives the mechanism. Code lives in
+How NuCS saves and restores search state. Companion to the section
+[Backtrackable state is trailed, not copied](../ARCHITECTURE.md#backtrackable-state-is-trailed-not-copied) of
+`ARCHITECTURE.md`, which gives the summary; this document gives the mechanism. Code lives in
 `nucs/solvers/choicepoints.py`, with the search loop in `run_search_loop`
 (`nucs/solvers/backtrack/backtrack_solver.py`).
 
@@ -75,7 +76,7 @@ records it.)
 `choicepoint_top` and `utrail_top` are one-element arrays rather than `int`s because they are mutable state shared
 across separately jitted functions, and Numba has no way to pass a scalar by reference.
 
-`H` and `T` are starting sizes, not ceilings: see *Growing* below.
+`H` and `T` are starting sizes, not ceilings: see [Growing](#growing).
 
 ## The write barrier
 
@@ -178,7 +179,7 @@ Step 4 is why the queue needs no rebuild: the only unpropagated change at this c
 applied.
 
 When optimizing, steps 1-4 are a loop: after step 4 the objective bound is re-applied to the resumed
-choice point (see *Optimization*), and if that wipes it out the search pops again.
+choice point (see [Optimization](#optimization)), and if that wipes it out the search pops again.
 
 `solve()` also calls `backtrack` after yielding each solution, which is how iteration resumes: a solution
 is a fully bound choice point, and forcing a backtrack drops to the next pending alternative. `optimize()` does

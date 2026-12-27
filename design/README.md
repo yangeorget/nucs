@@ -24,10 +24,14 @@ experiment or a proposal.
   refer to that place for the reason.
 - **An experiment that failed is worth an entry**, also when no code lands: it stops the next person who has the same
   idea.
+- **Refer to a section with a Markdown link**, not with its title in italics or in quotes. The code cannot hold a link:
+  there, give the path from the root, and then the number of the section or its title in double quotes, for example
+  `design/proposals/lcg.md, 4.5` or `ARCHITECTURE.md, "Constants"`. `tests/test_documents.py` checks these forms and no
+  other one.
 
 *The move to this structure is not complete (#367).* Until #372, the experiments are in `ARCHITECTURE.md`, section
-*Explored, not adopted*. Until #373, `ARCHITECTURE.md` also describes the mechanisms that have no technical document in
-the table below: when you change one of them, change its section there.
+[Explored, not adopted](../ARCHITECTURE.md#explored-not-adopted). Until #373, `ARCHITECTURE.md` also describes the
+mechanisms that have no technical document in the table below: when you change one of them, change its section there.
 
 ## The current code
 

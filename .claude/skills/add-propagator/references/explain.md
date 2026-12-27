@@ -40,7 +40,8 @@ def explain_<name>(domains: NDArray, parameters: NDArray, var_idx: int, side: in
 
 ## The trap: a loop inside one call
 
-A propagator that loops to its own fixpoint in one call (see "Decide idempotence") can set a bound from a bound that
+A propagator that loops to its own fixpoint in one call (see
+[Decide idempotence](../SKILL.md#decide-idempotence-for-each-propagator)) can set a bound from a bound that
 the same call set before. The explanation can use only the bounds that the call read, so a rule that names the
 intermediate bound is wrong. Two correct ways:
 
