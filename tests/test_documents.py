@@ -100,6 +100,14 @@ class TestDocuments:
     def test_wrong_labels(self, text: str, labels: list[str]) -> None:
         assert wrong_labels(text) == labels
 
+    def test_each_experiment_is_in_the_table(self) -> None:
+        # a reader looks for an idea in the table only: an entry that is not there is lost
+        text = (ROOT / "design" / "experiments.md").read_text()
+        entries = re.findall(r"^### (.+)\n\n\*([\d-]+)[^*]*\*\s\*\*(Adopted|Rejected)\.\*\*", text, re.MULTILINE)
+        rows = re.findall(r"^\| \[(.+)\]\(#.+?\) \| ([\d-]+) \| (adopted|rejected)", text, re.MULTILINE)
+        assert [title for title, _, _ in entries] == re.findall(r"^### (.+)$", text, re.MULTILINE)
+        assert sorted(rows) == sorted((title, date, result.lower()) for title, date, result in entries)
+
     def test_each_section_exists(self) -> None:
         dead = [
             f"{source.relative_to(ROOT)}: {name}, {section}"

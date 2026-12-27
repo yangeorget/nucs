@@ -70,8 +70,8 @@ when the search comes back to it. The first four columns share an index *and* a 
 `LcgSolver` writes and reads it, on the same schedule. It makes a row 20 bytes instead of an aligned 16; with 7 runs in
 alternate order, `BacktrackSolver` measured 1.2% (langford) and 1.5% (tsp) slower, under the 5% noise floor of
 `design/benchmarking.md`, and `LcgSolver` measured no change (2026-11-07). (Contrast the per-propagator arrays, which
-share an index but are read at wildly different frequencies; merging *those* measured worse, and `ARCHITECTURE.md`
-records it.)
+share an index but are read at wildly different frequencies; merging *those*
+[measured worse](experiments.md#merging-or-shrinking-the-small-arrays-of-the-engine).)
 
 `choicepoint_top` and `utrail_top` are one-element arrays rather than `int`s because they are mutable state shared
 across separately jitted functions, and Numba has no way to pass a scalar by reference.
