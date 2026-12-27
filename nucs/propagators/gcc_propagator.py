@@ -796,7 +796,7 @@ def gcc_explain_short(domains: NDArray, x: int, a: int, b: int, needed: int, row
 @njit(cache=True)
 def explain_gcc(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal or a failure of the global cardinality constraint (design/proposals/lcg.md, 5.3), from one
+    Explains a literal or a failure of the global cardinality constraint (design/lcg.md, 5.3), from one
     interval [a, b] and the bounds that the call read:
 
     - the upper capacities: the other variables inside [a, b] fill it, so x takes no value in [a, b]; for

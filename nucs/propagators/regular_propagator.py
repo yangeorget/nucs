@@ -648,7 +648,7 @@ def write_regular_cuts_after(
 def explain_regular(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
     Explains a literal or a failure of regular by the edges of the layered graph that the bounds cut ([gange-mdd] in
-    design/proposals/lcg.md, 5.3):
+    design/lcg.md, 5.3):
 
     - [x_i >= v]: each edge of layer i with a symbol below v leaves an unreachable state or goes into a state that
       does not reach acceptance. The explanation keeps these states dead, layer by layer away from i, with the

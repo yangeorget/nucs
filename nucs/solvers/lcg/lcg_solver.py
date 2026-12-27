@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The solver of lazy clause generation (design/proposals/lcg.md) and its compiled search loop.
+The solver of lazy clause generation (design/lcg.md) and its compiled search loop.
 """
 
 import logging
@@ -166,7 +166,7 @@ class LcgSolver(TreeSearchSolver):
     of the clause, where the clause sets its literal. After a solution, the nogood of the solution is a conflict too. It
     finds the solutions and the optima of BacktrackSolver, with another tree and maybe another order. The debug mode
     keeps the learned clauses for the tests. See ARCHITECTURE.md ("The solve loop of LcgSolver") and
-    design/proposals/lcg.md.
+    design/lcg.md.
 
     With a neighborhood, the fixings are assumptions: decisions on one level before those of the heuristics, not facts
     of the root (see _apply_neighborhood). The learned clauses thus stay true in the next neighborhoods, and the empty
@@ -414,7 +414,7 @@ class LcgSolver(TreeSearchSolver):
     def _record_root(self) -> None:
         """
         Builds the implication trail again for the new root, with no pending literal, and applies the unit clauses there
-        (design/proposals/lcg.md, 4.7).
+        (design/lcg.md, 4.7).
         """
         self.pending_lit[PENDING_LIT_VAR_SIDE] = -1
         self.assumption_level[0] = 0
@@ -447,7 +447,7 @@ class LcgSolver(TreeSearchSolver):
     def _backtrack(self) -> bool:
         """
         Moves the search on from a solution: its nogood is a conflict, which the search loop analyzes when it starts
-        again (design/proposals/lcg.md, 4.7).
+        again (design/lcg.md, 4.7).
 
         With an armed objective, the nogood is the literal that its bound forbids; else it is the decisions on the path.
 
@@ -661,7 +661,7 @@ def run_search_loop(
     """
     The search loop of LcgSolver: searches for one solution, as the run_search_loop of BacktrackSolver.
 
-    A copy of that loop with these changes (design/proposals/lcg.md, 7.0), and a debug mode:
+    A copy of that loop with these changes (design/lcg.md, Part 4), and a debug mode:
 
     - it calls lcg_algorithm, which records the changes on the implication trail and propagates the clauses;
     - each decision is one literal on one choice point (decide); the second literal of an interior EQ waits in
@@ -1161,7 +1161,7 @@ def backjump(
     level: int,
 ) -> None:
     """
-    Goes back to the end of a level, before the decision of the next level (design/proposals/lcg.md, 4.6).
+    Goes back to the end of a level, before the decision of the next level (design/lcg.md, 4.6).
 
     The undo trail and the implication trail go back to the two marks of the choice point, and the head of the clause
     propagation comes down with them. The pending literal of an interior EQ is dropped.
@@ -1212,7 +1212,7 @@ def save_bound_values(
 ) -> None:
     """
     Saves the value of each bound variable that has a row above a mark, before a backjump or a restart unbinds it: phase
-    saving (design/proposals/lcg.md, 6.2).
+    saving (design/lcg.md, 6.2).
 
     A variable with no row above the mark keeps its domain and its saved value.
 
@@ -1324,7 +1324,7 @@ def learn_and_backjump(
 ) -> int:
     """
     Learns a clause from the pending conflict, jumps back to its assertion level, and sets its asserting literal there
-    (design/proposals/lcg.md, 4.5 to 4.7).
+    (design/lcg.md, 4.5 to 4.7).
 
     A unit clause asserts at level 0 with REASON_ROOT; a longer clause gets its watches and asserts with REASON_CLAUSE.
     Then the objective bound is applied again, with REASON_ROOT. A clause or a bound that fails at the assertion level

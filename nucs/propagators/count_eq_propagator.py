@@ -189,7 +189,7 @@ def write_count_eq_excluded(domains: NDArray, a: int, needed: int, row: int, out
 @njit(cache=True)
 def explain_count_eq(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
     """
-    Explains a literal or a failure of count_eq, sum_k (x_k == a) = c (design/proposals/lcg.md, 5.3), with the x_k
+    Explains a literal or a failure of count_eq, sum_k (x_k == a) = c (design/lcg.md, 5.3), with the x_k
     fixed to a and the x_k that exclude a, in the bounds that the call read:
 
     - [c >= v]: v x_k fixed to a; [c <= v]: n - v x_k that exclude a;

@@ -894,7 +894,7 @@ def explain_disjunctive(
     domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray
 ) -> int:
     """
-    Explains a literal or a failure of disjunctive (design/proposals/lcg.md, 5.3) by the unary resource rules on the
+    Explains a literal or a failure of disjunctive (design/lcg.md, 5.3) by the unary resource rules on the
     bounds that the call read, else by deletion:
 
     - a failure: an overload, a window [a, b] whose tasks need more than b - a;

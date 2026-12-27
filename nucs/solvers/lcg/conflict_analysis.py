@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The conflict analysis of lazy clause generation: the first unique implication point (design/proposals/lcg.md, 1.6
+The conflict analysis of lazy clause generation: the first unique implication point (design/lcg.md, 1.6
 and 4.5).
 
 The analysis marks the literals of the nogood of the failure, then walks the implication trail down, and replaces
@@ -150,7 +150,7 @@ def first_row(itrail: NDArray, itrail_last: NDArray, var_side: int, value: int) 
     Returns the first row of the chain of a bound that makes a literal true.
 
     The bound only gets tighter along the path, so these rows are a segment at the top of the chain. The search jumps
-    over the segment (ITRAIL_JUMP): O(log n) for n rows (design/proposals/lcg.md, 4.9).
+    over the segment (ITRAIL_JUMP): O(log n) for n rows (design/lcg.md, 4.9).
 
     :param itrail: the implication trail
     :type itrail: NDArray
@@ -626,7 +626,7 @@ def analyze_conflict(
     variable_activity: NDArray,
 ) -> tuple[int, int, int, int]:
     """
-    Analyzes a conflict and returns the learned clause (the 1UIP analysis of design/proposals/lcg.md 4.5). The conflict
+    Analyzes a conflict and returns the learned clause (the 1UIP analysis of design/lcg.md 4.5). The conflict
     is a failed propagator call or clause, a literal that must not hold, or the decisions of the path.
 
     The clause is the negation of the final nogood. With a UIP, its negation is the first literal, and the assertion
@@ -740,7 +740,7 @@ def analyze_conflict(
         marked_nb, is_true = mark_decisions(itrail, itrail_last, conflict[CONFLICT_POS], marks, marked)
     else:
         # [obj >= best] after a solution: the nogood is the reason of the literal. The literal itself would be its own
-        # UIP, and the search would jump back to the root after each solution (design/proposals/lcg.md, 4.7).
+        # UIP, and the search would jump back to the root after each solution (design/lcg.md, 4.7).
         marked_nb = 0
         is_true = True
         var_side = conflict[CONFLICT_DATA]
@@ -871,7 +871,7 @@ def analyze_conflict(
 @njit(cache=True, inline="always")
 def bump_activities(variable_activity: NDArray, marks: NDArray, marked: NDArray, marked_nb: int) -> None:
     """
-    Raises the activity of each marked variable once, then grows the increment once (design/proposals/lcg.md, 6.1).
+    Raises the activity of each marked variable once, then grows the increment once (design/lcg.md, 6.1).
 
     The marked bounds are those of the final nogood and those that the walk replaced, as in MiniSat. A variable with its
     two bounds marked is raised once.

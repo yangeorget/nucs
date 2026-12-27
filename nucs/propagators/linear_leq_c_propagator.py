@@ -207,7 +207,7 @@ def explain_linear(
     out: NDArray,
 ) -> int:
     """
-    Explains a literal or a failure of sum(a_i * x_i) <= c, >= c or = c (design/proposals/lcg.md, 5.2).
+    Explains a literal or a failure of sum(a_i * x_i) <= c, >= c or = c (design/lcg.md, 5.2).
 
     The side sum(s * a_i * x_i) <= s * c bounds each term by the smallest values of the other terms: [x_i >= min_i] for
     s * a_i > 0, [x_i <= max_i] for s * a_i < 0. For a literal, s is the side that bounds the variable in its direction;

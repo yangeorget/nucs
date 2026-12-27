@@ -32,8 +32,8 @@ for contributors are in `design/`; the user documentation is in `docs/`.
   (`backtrack_solver.py`), which does the search (backtracking) and the propagation. The propagation to a fixpoint is
   `bc_algorithm` (`bc_algorithm.py`), registered as `CONSISTENCY_ALG_BC` in `consistency_algorithms.py`. The search
   driver is `run_search_loop`, the compiled loop that `BacktrackSolver` calls, in the same module. `lcg/` holds
-  `LcgSolver`, for lazy clause generation (`design/proposals/lcg.md`), with its own `run_search_loop` in the same module
-  (`lcg_solver.py`), its own propagation (`lcg_algorithm.py`), and the parts of the learning: `literals.py`,
+  `LcgSolver`, for lazy clause generation ([design/lcg.md](design/lcg.md)), with its own `run_search_loop` in the same
+  module (`lcg_solver.py`), its own propagation (`lcg_algorithm.py`), and the parts of the learning: `literals.py`,
   `implication_trail.py`, `decisions.py`, `explanations.py`, `conflict_analysis.py` and `clause_store.py` (see
   [The solve loop of `LcgSolver`](#the-solve-loop-of-lcgsolver)). The base class of both solvers, `TreeSearchSolver`
   (`tree_search_solver.py`), holds the Python part of the search: the state, the restarts, the optimization modes and
@@ -93,7 +93,8 @@ array must grow, so one descent can take many calls.
 ### The solve loop of `LcgSolver`
 
 `LcgSolver` (lazy clause generation) has the same two phases, and learns a clause from each failure. Its parts are in
-`nucs/solvers/lcg/`, and the docstring of each module gives its rules:
+`nucs/solvers/lcg/`, and the docstring of each module gives its rules. [design/lcg.md](design/lcg.md) explains the
+concepts, then how each part works and why:
 
 - **Literals** (`literals.py`). A literal is a fact about one bound: `[x >= v]` or `[x <= v]`, the pair
   `(var_side, value)` with `var_side = (variable << 1) | side`. The domains are intervals, so these two kinds are

@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The bound literals of lazy clause generation (design/proposals/lcg.md, 1.2 and 3.2).
+The bound literals of lazy clause generation (design/lcg.md, 1.2 and 3.2).
 
 A literal is [x >= v] or [x <= v]. NuCS domains are intervals, so these two kinds are sufficient, with no Boolean
 variable per literal. A literal is the pair (var_side, value):

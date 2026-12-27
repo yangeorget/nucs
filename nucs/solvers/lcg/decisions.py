@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The decisions of lazy clause generation as literals (design/proposals/lcg.md, 4.2).
+The decisions of lazy clause generation as literals (design/lcg.md, 4.2).
 
 Each decision is one literal on its own choice point. decision_literal maps the result of a domain heuristic:
 

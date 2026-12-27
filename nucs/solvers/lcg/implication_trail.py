@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The implication trail of lazy clause generation (design/proposals/lcg.md, 3.3 and 3.4).
+The implication trail of lazy clause generation (design/lcg.md, 3.3 and 3.4).
 
 One row per bound change on the current path, with its choice point and its reason. The undo trail skips a cell that it
 already saved at the current choice point, but the conflict analysis needs each change: the undo trail restores the
@@ -19,7 +19,7 @@ state, the implication trail only records.
 
 A row means "the literal (VAR_SIDE, VALUE) became true here". The rows of a bound make a chain through PREV; itrail_last
 holds the last row of each chain, -1 at the root value. Each row also has a skew-binary jump down its chain (Myers 1983)
-and its span, so that a search on a chain takes O(log n) steps (design/proposals/lcg.md, 4.9).
+and its span, so that a search on a chain takes O(log n) steps (design/lcg.md, 4.9).
 
 The choice point of a row is its decision level. When choice point c branches, the solver writes the trail size in
 CHOICEPOINT_ITRAIL_MARK, so the rows of c start at the mark of c - 1, and a backtrack to c pops the rows down to the
@@ -45,10 +45,10 @@ ITRAIL_REASON_POS = 6  # REASON_PROPAGATOR only: the first row of the propagator
 # REASON_PROPAGATOR only: the index of the copy of the variable whose write moved the bound, -1 otherwise
 ITRAIL_REASON_VAR_IDX = 7
 # the last node of the bound that is false at the value of the row, -1 when none: the next walk of the bound starts
-# after it (design/proposals/lcg.md, 4.8)
+# after it (design/lcg.md, 4.8)
 ITRAIL_NODE = 8
 # a lower row on the chain of the same bound (-1 past the first row) and the number of steps that it crosses
-# (design/proposals/lcg.md, 4.9)
+# (design/lcg.md, 4.9)
 ITRAIL_JUMP = 9
 ITRAIL_SPAN = 10
 ITRAIL_WIDTH = 11
@@ -315,8 +315,8 @@ def itrail_check(
     choicepoint: int,
 ) -> int:
     """
-    Replays the implication trail from the root and checks it against the state: the debug check of step 5 of
-    design/proposals/lcg.md 7.0.
+    Replays the implication trail from the root and checks it against the state: the debug check of
+    design/lcg.md, 7.3.
 
     The checks:
 

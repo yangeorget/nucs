@@ -11,7 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The store of the learned clauses, and their propagation with two watched literals (design/proposals/lcg.md, 1.8, 3.5,
+The store of the learned clauses, and their propagation with two watched literals (design/lcg.md, 1.8, 3.5,
 4.4 and 4.8).
 
 The literals of all the clauses are in clause_lits, CSR style, with the start of each clause in clause_start. Clause c
@@ -25,9 +25,9 @@ The queue of the bound changes is the implication trail: clause_head is the firs
 visit. Each row keeps the last node of its bound that is false at its value (ITRAIL_NODE), and the next walk of the
 bound starts after it. A backtrack pops rows and has nothing to undo.
 
-The store deletes clauses by use (design/proposals/lcg.md, 6.4): see reduce_clause_store. A unit clause has no second
+The store deletes clauses by use (design/lcg.md, 6.4): see reduce_clause_store. A unit clause has no second
 watch, so the store keeps it in unit_lits, and the search applies it again at each return to the root
-(design/proposals/lcg.md, 4.7).
+(design/lcg.md, 4.7).
 """
 
 import numpy as np
@@ -354,8 +354,8 @@ def propagate_clauses(
     propagator_infos: NDArray,
 ) -> tuple[int, int, int]:
     """
-    Visits the watches that the bound changes since clause_head make false, and propagates the clauses (design 4.4 and
-    4.8).
+    Visits the watches that the bound changes since clause_head make false, and propagates the clauses
+    (design/lcg.md, 4.4 and 4.8).
 
     For a row, the walk starts after the node that the previous row of the bound keeps, and visits the nodes with a key
     lower than the key of the new value. For each false watch: if the other watched literal is true, the clause holds;
@@ -688,9 +688,9 @@ def attach_clause(
         )
     if free_nb == 0:
         # The caller analyzes the clause, then backjumps. A backjump can make the clause unit with its second watch
-        # still false, and no later walk visits it (design/proposals/lcg.md, 4.8). Thus the propagation goes back to the
+        # still false, and no later walk visits it (design/lcg.md, 4.8). Thus the propagation goes back to the
         # row that made the second watch false. The clause gets no mark of use: only the walk sets the mark
-        # (design/proposals/lcg.md, 6.4).
+        # (design/lcg.md, 6.4).
         if second_rank >= 0:
             clause_head[0] = min(clause_head[0], second_rank)
         return False
@@ -864,7 +864,7 @@ def reduce_clause_store(
     itrail_sz: int,
 ) -> int:
     """
-    Deletes clauses by use (design/proposals/lcg.md, 6.4).
+    Deletes clauses by use (design/lcg.md, 6.4).
 
     A clause that is the reason of a trail row is locked. The clause of a nogood of the decisions (KEPT_CLAUSE_LBD) is
     kept, and so is a marked clause with an LBD of at most REDUCTION_GLUE_LBD. The others are candidates: no mark first,
@@ -956,7 +956,7 @@ def rebuild_nodes(
 ) -> None:
     """
     Makes the nodes again from the watched literals, and gives each trail row the last node of its bound that is false
-    at its value (design/proposals/lcg.md, 4.8).
+    at its value (design/lcg.md, 4.8).
 
     The nodes of a bound get consecutive rows in key order, from bound_start, for the bisection of find_node. A node
     with no watch goes away, and a literal with no watch loses its node.

@@ -235,7 +235,7 @@ class TestClauseStore:
         ],
     )
     def test_reduce_clause_store_by_use(self, lbds: list[int], marked: list[int], expected_kept: list[int]) -> None:
-        # design/proposals/lcg.md 6.4, "By use"; clause i has its own two bounds, so the kept clauses are found again
+        # design/lcg.md 6.4, "By use"; clause i has its own two bounds, so the kept clauses are found again
         solver = new_solver(len(lbds) + 1)
         for clause, lbd in enumerate(lbds):
             add_clause(solver, [ge(clause, 5), le(clause + 1, 3)], lbd)
@@ -283,7 +283,7 @@ class TestClauseStore:
     def test_propagate_clauses_against_brute_force(self, seed: int) -> None:
         # random clauses, then random descents with backtracks and reductions: after each propagation, the domains are
         # the fixpoint of the clauses, a false watch has a true partner, the nodes are sorted with each watch once, and
-        # each row keeps its last false node (design 4.8)
+        # each row keeps its last false node (design/lcg.md, 4.8)
         rng = random.Random(20261209 + seed)
         variable_nb = 4
         solver = new_solver(variable_nb)
@@ -344,7 +344,7 @@ class TestClauseStore:
         assert solver.clause_head[0] < solver.itrail_top[0]  # the row of the asserted literal
 
     def test_reset_to_root_applies_the_unit_clauses(self) -> None:
-        # design/proposals/lcg.md 4.7: a restart must not forget the unit clauses
+        # design/lcg.md 4.7: a restart must not forget the unit clauses
         solver = new_solver(2)
         store_unit(solver.unit_lits, solver.store_top, *le(1, 3))
         solver._reset_to_root()

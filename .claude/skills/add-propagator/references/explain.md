@@ -1,8 +1,9 @@
 # Explain function (for LcgSolver)
 
 `LcgSolver` learns a clause from each failure. To learn it, it asks the propagators why they set a bound, or why
-they failed: this is the explanation. `design/proposals/lcg.md` gives the design (4.3) and the explanation of each
-propagator that has one (Part 5).
+they failed: this is the explanation. `design/lcg.md` tells how the solver uses it
+([4.3](../../../../design/lcg.md#43-explanations)) and gives the idea of each explain function that exists
+([Part 5](../../../../design/lcg.md#part-5--explanations-propagator-by-propagator)).
 
 ## When to write one
 

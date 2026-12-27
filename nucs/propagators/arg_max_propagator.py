@@ -305,7 +305,7 @@ def explain_arg_extremum(
 ) -> int:
     """
     Explains a literal or a failure of arg_max, or of arg_min through the negation of the values, from the bounds
-    that the call read (design/proposals/lcg.md, 5.3). Position i is not a candidate because [x_first >= t] and
+    that the call read (design/lcg.md, 5.3). Position i is not a candidate because [x_first >= t] and
     [x_i <= t - 1] (or [x_i <= t] when first comes before i), with the smallest t that excludes all the positions:
 
     - [index >= v] or [index <= v]: the bound of the index that the call read, and the positions between it and v;

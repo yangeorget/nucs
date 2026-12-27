@@ -110,7 +110,7 @@ def lcg_algorithm(
     The propagation loop of LcgSolver: propagates as bc_algorithm, propagates the learned clauses, and records each
     bound change on the implication trail.
 
-    A copy of bc_algorithm with these changes (design/proposals/lcg.md, 4.1):
+    A copy of bc_algorithm with these changes (design/lcg.md, 4.1):
 
     - before each pop, it propagates the learned clauses on the changed bounds: they are cheap and fail early;
     - before each call, it keeps the trail size as the REASON_POS of the call;
