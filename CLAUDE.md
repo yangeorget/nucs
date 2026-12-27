@@ -3,7 +3,8 @@
 Guidance for Claude Code working in this repository.
 For repository layout and core concepts: see `ARCHITECTURE.md`.
 For the design documents and the proposals, with their status: see `design/README.md`. Before you write in
-`ARCHITECTURE.md` or in `design/`, read its section "Where a text goes".
+`ARCHITECTURE.md` or in `design/`, read its section
+[Where a text goes](design/README.md#where-a-text-goes).
 
 ## How to answer
 
@@ -32,8 +33,8 @@ Each convention lives in a skill under `.claude/skills/`, loaded on demand — i
 - Raising the version in `pyproject.toml`, judging whether the pending changes are a major, tagging a version, or
   cutting the GitHub release that publishes it: `release`.
 - Taking a complex feature, or a step of a plan, from a branch to a pull request ready for review: `open-pull-request`.
-- Writing an entry in `CHANGELOG.md`, also for a change that gets no pull request: the "Changelog entry" section of
-  `open-pull-request`.
+- Writing an entry in `CHANGELOG.md`, also for a change that gets no pull request: the section
+  [Changelog entry](.claude/skills/open-pull-request/SKILL.md#changelog-entry) of `open-pull-request`.
 
 ## FlatZinc adapter
 

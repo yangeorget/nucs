@@ -102,8 +102,9 @@ These are **bound literals**. The negation of `[x >= v]` is `[x <= v - 1]`. A 0/
 literals `[b >= 1]` (true) and `[b <= 0]` (false).
 
 Other LCG solvers also use **equality literals** `[x = v]`, because their domains can have holes. NuCS domains are
-intervals (see `ARCHITECTURE.md`, *Interval domains only*). Thus NuCS needs only bound literals. That is a real
-simplification, and Part 3 depends on it.
+intervals (see `ARCHITECTURE.md`,
+[Interval domains only](../../ARCHITECTURE.md#interval-domains-only--bound-consistency-no-holes)). Thus NuCS needs only
+bound literals. That is a real simplification, and Part 3 depends on it.
 
 A literal is **true** when the current domains make it true. It is **false** when its negation is true. Otherwise
 it is **unassigned**. For example, with `x` in `[2, 7]`: `[x >= 2]` is true, `[x <= 1]` is false, and `[x >= 5]` is
@@ -2335,7 +2336,8 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     loop of `LcgSolver`* (the literals, the implication trail, the propagation, the decisions, the explanations, the
     analysis, the backjump, the store and its reduction), and an entry in *Explored, not adopted* for the blocking
     literal and the deletion of all the unused clauses (step 23). The `add-propagator` skill: a row for
-    `explain_<name>` in its optional declarations, and `references/explain.md` (when to write one, the contract, the
+    `explain_<name>` in its optional declarations, and
+    `.claude/skills/add-propagator/references/explain.md` (when to write one, the contract, the
     trap of a loop inside one call, the explanation by deletion, the tests). The changelog: an entry for `LcgSolver`,
     and the result of step 26 in the entry of `--lcg` in place of "under construction". Not in the plan, but needed:
     the documentation for the users (`docs/source`: `solvers.rst`, `minizinc.rst` and the reference of the solvers

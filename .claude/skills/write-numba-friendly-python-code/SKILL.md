@@ -18,7 +18,8 @@ Most of `nucs/` runs under `@njit`. In that code:
   test for a negative index, and LLVM cannot remove it. Cast at the access only: `uint64 + int64` gives a `float64`.
   Do not cast the variable of a `range`, or an index that was tested with `i >= 0`: LLVM knows the sign. A propagator
   that stores indices in its state block gets an unsigned view of it instead: `prop_state.view(np.uint32)`, as in
-  `alldifferent`. See ARCHITECTURE.md, "The engine reads its arrays with unsigned indices".
+  `alldifferent`. See `ARCHITECTURE.md`,
+  [The engine reads its arrays with unsigned indices](../../../ARCHITECTURE.md#the-engine-reads-its-arrays-with-unsigned-indices).
 - **Pass functions as addresses.** `addresses_from_functions` in `nucs/numba_helper.py` turns functions into addresses
   with `_get_wrapper_address`, and `function_at` gives back a typed callable at run time. Without the JIT, the two work
   on the Python functions. Use this mechanism for any new callable-typed parameter.
@@ -32,7 +33,8 @@ Most of `nucs/` runs under `@njit`. In that code:
   gets `@njit_allocating`. A function with no option gets the one of its first caller, and the cache keeps it.
   `tests/test_numba_helper.py` finds a missing decorator.
 - **Do not allocate in a propagator or in the propagation loop.** An `np.empty` or `np.zeros` there is paid at each
-  fixpoint. Use the scratch buffer of the solver (ARCHITECTURE.md, "A solver-owned scratch buffer").
+  fixpoint. Use the scratch buffer of the solver (`ARCHITECTURE.md`,
+  [A solver-owned scratch buffer](../../../ARCHITECTURE.md#a-solver-owned-scratch-buffer-for-propagator-working-memory-and-warm-alldifferent-permutations)).
 - **A new `@njit(cache=True)` function that a propagator calls costs about 0.2 s at the start of each process**, and
   nothing in the solve time. Make it `inline="always"`. This cost is for a callee of jitted code. It is not the cost
   of a function that the solver gets by its address from a warm cache (`get_triggers_*`, `compute_domains_*`): when

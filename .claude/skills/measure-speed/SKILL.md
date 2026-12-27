@@ -9,8 +9,9 @@ description: How to predict whether a change makes NuCS faster, and how to measu
 
 ## 1. Predict the speed before you build
 
-Each rule below comes from a change that was built and measured. Read "Explored, not adopted" in ARCHITECTURE.md
-before you propose a change for speed: it may be there already.
+Each rule below comes from a change that was built and measured. Read
+[Explored, not adopted](../../../ARCHITECTURE.md#explored-not-adopted) in `ARCHITECTURE.md` before you propose a change
+for speed: it may be there already.
 
 - **Remove calls before you make calls cheaper.** The cost of a model is mostly the number of propagator calls for
   each node. Change reporting (3x on `magic_sequence`) and an in-call fixpoint (`linear_eq_c`: 28-49% fewer calls)
@@ -29,8 +30,8 @@ before you propose a change for speed: it may be there already.
   0.75-0.80x).
 - **Inline a callee of the propagation loop when LLVM does not.** `inline="always"` on `update_domains` gave 5.8%,
   because LLVM can then optimize across the two functions.
-- **To price one part of a propagator, run the part two times in each call** ("Probes by duplication" in
-  `design/benchmarking.md`). The node count must not change.
+- **To price one part of a propagator, run the part two times in each call** (`design/benchmarking.md`,
+  [Probes by duplication](../../../design/benchmarking.md#probes-by-duplication)). The node count must not change.
 
 Write the prediction down before you measure. A result that is far from the prediction tells you that the model of
 the cost is wrong, and that is the more useful finding.

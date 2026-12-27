@@ -102,7 +102,7 @@ release: the release of 16.1.0 was created with an empty body, and it kept it.
 
   `--verify-tag` stops the command when the tag does not exist, so that it does not make a tag at the wrong commit.
 - **Your user, in the GitHub UI**: *Draft a new release*, choose the **existing** tag `vX.Y.Z`, title `X.Y.Z`, paste
-  `notes.md`. The *target* can stay on `main`: GitHub does not move a tag that exists.
+  `<scratch>/notes.md`. The *target* can stay on `main`: GitHub does not move a tag that exists.
 
 To repair the notes after the release, use `gh release edit vX.Y.Z --notes-file <scratch>/notes.md`. `publish.yml`
 runs on `release: [created]` only, so an edit publishes nothing again.
