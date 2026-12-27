@@ -2,7 +2,8 @@
 
 Guidance for Claude Code working in this repository.
 For repository layout and core concepts: see `ARCHITECTURE.md`.
-For the design documents and the proposals, with their status: see `design/README.md`.
+For the design documents and the proposals, with their status: see `design/README.md`. Before you write in
+`ARCHITECTURE.md` or in `design/`, read its section "Where a text goes".
 
 ## How to answer
 

@@ -33,6 +33,7 @@ Before the first push, check that the base runs CI on pull requests: `.github/wo
   JIT hides.
 - A new test fails when the change is broken: break the rule that it guards, run it, and restore the code.
 - `CHANGELOG.md` has an entry for the change, when it needs one (see "Changelog entry" below).
+- The documents agree with the change (see "Documents to update" below).
 - When the change can change the search (a solver, a propagator, the heuristics), compare the counters on the examples
   with those of the base. When it touches the hot path, measure the speed against the base with the
   `measure-speed` skill.
@@ -76,6 +77,23 @@ changed, but they could not see a wrong statement.
 
 Tell your user the number and the link of the PR, the CI result, and the findings of the review with what was done for
 each.
+
+## Documents to update
+
+`design/README.md`, "Where a text goes", gives the four levels of documents and the rule that separates them. Update
+the documents in the same pull request as the code:
+
+- **The change modifies how a mechanism works:** its technical document in `design/`. Describe the new state only, not
+  the way to it.
+- **A part appears, goes away or moves** (a module, a package, a step of a solve loop): `ARCHITECTURE.md`.
+- **A measurement decided something:** an entry in the experiments, with the date, the result and the numbers. A
+  negative result with no code gets an entry too.
+- **The change is a step of a proposal:** the proposal. When the last step is done or the rest is rejected, set its
+  status, in the document and in the index of `design/README.md`, and move what stays true to a technical document.
+- **A user of NuCS can see the change:** the user documentation in `docs/`, and the changelog entry below.
+
+When a title or a section number changes, search for the references to it in the code, the tests, the skills and the
+documents. A reference can continue on the next line, so search also for a part of the title.
 
 ## Changelog entry
 
