@@ -33,8 +33,10 @@ Most of `nucs/` runs under `@njit`. In that code:
   gets `@njit_allocating`. A function with no option gets the one of its first caller, and the cache keeps it.
   `tests/test_numba_helper.py` finds a missing decorator.
 - **Do not allocate in a propagator or in the propagation loop.** An `np.empty` or `np.zeros` there is paid at each
-  fixpoint. Use the scratch buffer of the solver (`ARCHITECTURE.md`,
-  [A solver-owned scratch buffer](../../../ARCHITECTURE.md#a-solver-owned-scratch-buffer-for-propagator-working-memory-and-warm-alldifferent-permutations)).
+  fixpoint. Put the working memory of a propagator in the hint suffix of its state block (`ARCHITECTURE.md`, [Propagator
+  state](../../../ARCHITECTURE.md#propagator-state-a-solver-owned-block-per-propagator)). The
+  [experiments](../../../design/experiments.md#scratch-memory-and-warm-sort-permutations-in-the-state-block) have the
+  gain.
 - **A new `@njit(cache=True)` function that a propagator calls costs about 0.2 s at the start of each process**, and
   nothing in the solve time. Make it `inline="always"`. This cost is for a callee of jitted code. It is not the cost
   of a function that the solver gets by its address from a warm cache (`get_triggers_*`, `compute_domains_*`): when

@@ -1526,8 +1526,10 @@ explanations, the analysis and the store already have their tests. (Until 2026-1
     changelog.
     *Done* (2026-12-13). `ARCHITECTURE.md`: the modules of `nucs/solvers/lcg/` in the structure, a section *The solve
     loop of `LcgSolver`* (the literals, the implication trail, the propagation, the decisions, the explanations, the
-    analysis, the backjump, the store and its reduction), and an entry in *Explored, not adopted* for the blocking
-    literal and the deletion of all the unused clauses (step 23). The `add-propagator` skill: a row for
+    analysis, the backjump, the store and its reduction), and an entry in the experiments for the
+    [blocking literal](../experiments.md#a-blocking-literal-in-the-watches-of-the-learned-clauses) and the
+    [deletion](../experiments.md#deleting-all-the-learned-clauses-that-the-search-did-not-use) of all the unused clauses
+    (step 23). The `add-propagator` skill: a row for
     `explain_<name>` in its optional declarations, and
     `.claude/skills/add-propagator/references/explain.md` (when to write one, the contract, the
     trap of a loop inside one call, the explanation by deletion, the tests). The changelog: an entry for `LcgSolver`,

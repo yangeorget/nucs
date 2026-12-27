@@ -86,8 +86,9 @@ documents and the rule that separates them. Update the documents in the same pul
 - **The change modifies how a mechanism works:** its technical document in `design/`. Describe the new state only, not
   the way to it.
 - **A part appears, goes away or moves** (a module, a package, a step of a solve loop): `ARCHITECTURE.md`.
-- **A measurement decided something:** an entry in the experiments, with the date, the result and the numbers. A
-  negative result with no code gets an entry too.
+- **A measurement decided something:** an entry in `design/experiments.md`, with the date, the result and the numbers
+  ([How to add an entry](../../../design/experiments.md#how-to-add-an-entry)). A negative result with no code gets an
+  entry too.
 - **The change is a step of a proposal:** the proposal. When the last step is done or the rest is rejected, set its
   status, in the document and in the index of `design/README.md`, and move what stays true to a technical document.
 - **A user of NuCS can see the change:** the user documentation in `docs/`, and the changelog entry below.

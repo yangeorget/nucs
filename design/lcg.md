@@ -395,9 +395,8 @@ clauses of a FlatZinc model are (`_post_clause`). For the learned clauses, the s
 
 A middle way is one propagator that holds the whole store, as `PropNogoods` does in Choco. In NuCS, that propagator
 would need to know which bounds changed, to visit only their watches. NuCS gives no delta to a propagator, because a
-delta was measured slower
-([ARCHITECTURE.md](../ARCHITECTURE.md#four-ways-of-making-a-propagator-incremental-that-do-not-work)). The implication
-trail is a delta for the clauses only, and the propagators do not pay for it.
+delta was [measured slower](experiments.md#giving-the-propagator-a-record-of-the-changes). The implication trail is a
+delta for the clauses only, and the propagators do not pay for it.
 
 The model clauses stay propagators: there are few of them, they do not change, and they wake as the other
 propagators do. Chuffed and CP-SAT divide the clauses in the same way.
@@ -826,8 +825,8 @@ solvers uses the same idea ([achterberg]).
 variables. For a clause, the explanation is exactly the other literals of the clause.
 
 A wide sum gives a long explanation. The FlatZinc adapter splits the sums of more than 100 terms
-([ARCHITECTURE.md](../ARCHITECTURE.md#a-wide-sum-read-all-its-terms-at-each-call-and-gave-long-explanations)), and one
-literal on a partial sum then replaces those of its terms.
+([measurements](experiments.md#splitting-a-wide-sum-into-partial-sums)), and one literal on a partial sum then replaces
+those of its terms.
 
 **No lifting.** When the slack allows, a weaker bound of some `x_i` still forces the literal, and gives a more general
 explanation (the *finesse* option of Chuffed). NuCS does not do this: the clauses were almost as long, and the conflicts

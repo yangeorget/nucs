@@ -11,7 +11,7 @@ There are four levels of documents. They are separate because they become out of
 |---|---|---|---|
 | `ARCHITECTURE.md` | What are the parts, and how do they fit? | rarely: a part appears, goes away or moves | numbers, dates, history |
 | technical document, `design/*.md` | How does this work now, and why? | in the same pull request as the code | the story of the attempts |
-| experiment | What did we try, and what did it give? | entries are only added | the description of the current code |
+| experiment, `design/experiments.md` | What did we try, and what did it give? | entries are only added | the description of the current code |
 | proposal, `design/proposals/*.md` | What did we decide? | until the decision, then it is frozen | facts about the current code that no other document has |
 
 To choose the level of a sentence, ask what happens to it when the code changes. If the sentence must change too, it
@@ -23,16 +23,15 @@ experiment or a proposal.
 - **Each fact is in one place.** The other documents, the skills and the docstrings give the rule in one sentence and
   refer to that place for the reason.
 - **An experiment that failed is worth an entry**, also when no code lands: it stops the next person who has the same
-  idea.
+  idea. [How to add an entry](experiments.md#how-to-add-an-entry) gives its form.
 - **Refer to a section with a Markdown link**, not with its title in italics or in quotes. The code cannot hold a link:
   there, give the path from the root, and then the number of the section or its title in double quotes, for example
   `design/lcg.md, 4.5` or `ARCHITECTURE.md, "Constants"`. A document that refers often to its own sections can define
   the links one time, at its end (`[4.5]: #45-conflict-analysis`), and then write `[4.5]`. `tests/test_documents.py`
   checks these forms and no other one.
 
-*The move to this structure is not complete (#367).* Until #372, the experiments are in `ARCHITECTURE.md`, section
-[Explored, not adopted](../ARCHITECTURE.md#explored-not-adopted). Until #373, `ARCHITECTURE.md` also describes the
-mechanisms that have no technical document in the table below: when you change one of them, change its section there.
+*The move to this structure is not complete (#367).* Until #373, `ARCHITECTURE.md` also describes the mechanisms that
+have no technical document in the table below: when you change one of them, change its section there.
 
 ## The current code
 
@@ -44,12 +43,17 @@ These are the technical documents. They describe `main`, and they change with th
 | [lcg.md](lcg.md) | lazy clause generation, `LcgSolver`: the concepts, the implication trail, the explanations, the conflict analysis, the learned clauses |
 | [benchmarking.md](benchmarking.md) | how to measure a change to the speed or to the pruning, and how to know that the number is correct |
 
+## Experiments
+
+[experiments.md](experiments.md) has one entry for each experiment, with its date, its result, the numbers and the
+lesson, and a table at the top to find an idea quickly. **Read this table before you propose a change for speed.**
+
 ## Proposals
 
 A proposal records a decision. It starts with a status line: *proposed*, *implemented*, *closed* (a part is
 implemented and the rest is rejected) or *rejected*. When the status is not *proposed*, the document is frozen: only
 its status line and its references to other documents can change. What stays true about the code goes into a technical
-document, and the measurements that decided go into the experiments.
+document, and the measurements that decided go into [experiments.md](experiments.md).
 
 | document | status | subject |
 |---|---|---|

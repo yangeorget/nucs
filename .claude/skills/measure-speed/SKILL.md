@@ -9,9 +9,9 @@ description: How to predict whether a change makes NuCS faster, and how to measu
 
 ## 1. Predict the speed before you build
 
-Each rule below comes from a change that was built and measured. Read
-[Explored, not adopted](../../../ARCHITECTURE.md#explored-not-adopted) in `ARCHITECTURE.md` before you propose a change
-for speed: it may be there already.
+Each rule below comes from a change that was built and measured. Read the table of the
+[experiments](../../../design/experiments.md#the-table) before you propose a change for speed: the idea may be there
+already, also in the column of the variants that lost.
 
 - **Remove calls before you make calls cheaper.** The cost of a model is mostly the number of propagator calls for
   each node. Change reporting (3x on `magic_sequence`) and an in-call fixpoint (`linear_eq_c`: 28-49% fewer calls)
@@ -105,5 +105,6 @@ includes JIT work with JIT.
 ## 5. Report
 
 Give the ratio of each subject and of each control, the note, the number of runs, and the two commits. In a pull
-request, this is the **Speed** section (`open-pull-request`). For "no result", say "no measurable difference", not a
-percentage.
+request, this is the **Speed** section (`open-pull-request`). When the result decides something, also a rejection, add
+an entry to the [experiments](../../../design/experiments.md#how-to-add-an-entry). For "no result", say "no measurable
+difference", not a percentage.

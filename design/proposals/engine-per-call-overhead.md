@@ -1,8 +1,8 @@
 # Plan: the engine's per-call overhead
 
 > **Status:** closed, 2026-09-15. Written and measured the same day: the dispatch was worth 2.5% and the statistics
-> 1.4%, so the stop rule fired. The results are in `ARCHITECTURE.md`,
-> [The engine's per-call cost has no single owner](../../ARCHITECTURE.md#the-engines-per-call-cost-has-no-single-owner).
+> 1.4%, so the stop rule fired. The results are in the experiments:
+> [The dispatch and the statistics of a propagator call](../experiments.md#the-dispatch-and-the-statistics-of-a-propagator-call).
 
 ## The finding that prompts it
 
@@ -93,7 +93,7 @@ every A/B in this repo is checkable, so they cannot simply go.
 
 ## Do not retry
 
-Measured negative already, with the numbers in `ARCHITECTURE.md`:
+Measured negative already, with the numbers in [the experiments](../experiments.md):
 
 - recording which variables changed and handing the propagator the delta (0.75–0.80×, the append costs
   31–40% while the shorter scan gives back 5–6%);

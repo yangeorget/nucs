@@ -359,7 +359,8 @@ syncs itself, instead of the objects pushing onto a shared trail.
 ## 4. What the three have in common
 
 1. **Two ways to persist, not three.** Trail it (Choco, OR-Tools) or copy it (Gecode). NuCS already chose
-   trailing, and the `trailing` branch note in `ARCHITECTURE.md` records why: 2–80× less memory for ~8%
+   trailing, and [the experiments](../experiments.md#a-trail-in-place-of-copies-of-the-domains) record why:
+   2–80× less memory for ~8%
    throughput. That decision also decides this one.
 2. **The barrier is always "one save per cell per node."** Choco compares a per-object *world index*,
    OR-Tools a per-object *search stamp*, CP-SAT a per-object *level stamp*. NuCS's `trail_set` already
@@ -424,9 +425,10 @@ defaulting to `(0, 0)` so nothing else has to change.
 SIGN_COMPUTE_DOMAINS = int64(int32[:, ::1], int32[::1], int32[::1])   # domains, parameters, prop_state
 ```
 
-`prop_state` is a **direct view into `state`**, typed C-contiguous. `ARCHITECTURE.md` already records the
-measured reason for `::1`: the same experiment run with a `int32[:]` (any-layout) third argument came out
-5% *slower* than baseline despite allocating nothing.
+`prop_state` is a **direct view into `state`**, typed C-contiguous. [The
+experiments](../experiments.md#scratch-memory-and-warm-sort-permutations-in-the-state-block) already record the measured
+reason for `::1`: the same experiment run with a `int32[:]` (any-layout) third argument came out 5% *slower* than
+baseline despite allocating nothing.
 
 This is the API break that shelved both the scratch-buffer experiment (~4%) and the warm-permutation
 experiment (~8% on queens, ~5.5% on langford). `ARCHITECTURE.md` says the break should only be paid once
