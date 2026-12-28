@@ -208,8 +208,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 - **`scripts/compare_solvers.py` uses only the solvers of the `minizinc` of the PATH.** It added the solvers of the
   MiniZinc IDE application, for Chuffed and CP-SAT. MiniZinc then also took the Gecode of the IDE (6.3.0) in place of
   its own (6.4.0). `shell.nix` now gives Chuffed, Choco and CP-SAT. Without it, set `MZN_SOLVER_PATH` to the
-  directories of their `.msc` files. The default arm of Choco is now `choco_lcg`, with lazy clause generation (`-lcg`),
-  which needs Choco 5 or later; `--arm choco` runs Choco without it.
+  directories of their `.msc` files. The default arms now have NuCS and Choco without and with lazy clause
+  generation: `nucs` and `nucs_lcg`, `choco` and `choco_lcg`. The LCG of Choco needs Choco 5 or later.
 
 ### Removed
 

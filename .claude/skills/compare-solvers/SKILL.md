@@ -28,8 +28,16 @@ of NuCS on the speed, use `measure-speed`, not this skill.
 
 ## 2. Choose the arms and the cap
 
-An arm is `LABEL=SOLVER[,FLAG...]`. With no `--arm`, the arms are `nucs`, `gecode`, `choco_lcg`, `cp-sat` and
-`chuffed`, when MiniZinc finds their solvers. The first arm is the reference of the tally (`--reference` changes it).
+An arm is `LABEL=SOLVER[,FLAG...]`. With no `--arm`, the script runs these arms, when MiniZinc finds their solvers:
+
+| without clause learning | with clause learning |
+|---|---|
+| `nucs` (`BacktrackSolver`) | `nucs_lcg=nucs,--lcg` (`LcgSolver`) |
+| `choco` | `choco_lcg=choco,-lcg` |
+| `gecode` | `cp-sat`, `chuffed` |
+
+The first arm is the reference of the tally (`--reference` changes it). Compare `BacktrackSolver` with the solvers of
+the first column, and `LcgSolver` with those of the second, with `--reference nucs_lcg`.
 
 ```bash
 python scripts/compare_solvers.py ~/dev/mzn-challenge/2026/medium.txt
@@ -41,9 +49,7 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
   last-conflict and Luby restarts; `-f --no-lcg` is `BacktrackSolver` with dom/wdeg (the `-f` of NuCS before step
   26 of `design/proposals/lcg.md`). Without `-f`, each solver follows the search annotations of the model. Compare
   arms with the same choice.
-- `-lcg` enables the lazy clause generation of Choco. The default arm `choco_lcg=choco,-lcg` has it. For a peer of
-  `BacktrackSolver`, without clause learning, use `--arm choco`.
-- The cap of the medium rounds is 120 s. A full round with five arms takes up to 16 x 5 x 120 s, about 2.7 hours.
+- The cap of the medium rounds is 120 s. A full round with seven arms takes up to 16 x 7 x 120 s, about 3.7 hours.
   Test a change first with `--only` and a cap of 10 to 20 s.
 - After a crash, run the same command again. The script skips the runs that are done (same instance, arm and
   flags), and runs again those that failed (`ERROR`, `KILLED`). The name of the CSV has the commit and the cap, so

@@ -60,8 +60,8 @@ from rich.table import Table
 ROOT = Path(__file__).resolve().parent.parent
 NUMBA_CACHE_DIR = ROOT / ".numba" / "cache"
 
-# Choco runs with lazy clause generation; "--arm choco" runs it without.
-DEFAULT_ARMS = ["nucs", "gecode", "choco_lcg=choco,-lcg", "cp-sat", "chuffed"]
+# NuCS and Choco run without and with lazy clause generation; CP-SAT and Chuffed always have it, Gecode never.
+DEFAULT_ARMS = ["nucs", "nucs_lcg=nucs,--lcg", "gecode", "choco", "choco_lcg=choco,-lcg", "cp-sat", "chuffed"]
 DEFAULT_TIME_LIMIT_S = 120
 # --time-limit does not stop the flattening, so the process gets this time more before it is stopped.
 HARD_KILL_MARGIN_S = 120
