@@ -79,13 +79,11 @@ measurements behind the decisions, with the ideas that did not pay. The user doc
    domain becomes empty (a *wipe-out*).
 2. **React to the status of the fixpoint**:
 
-   | status | meaning | action | |--------|---------|--------| | `PROBLEM_BOUND` | the fixpoint is reached and all the
-variables are bound | emit the solution | | `PROBLEM_INCONSISTENT` | a domain wiped out | `backtrack`: pop a choice
-point, replay the undo log back to its mark, and schedule the propagators of the refuted decision. When optimizing, it
-keeps popping while the objective bound wipes out the choice point it resumes | | `PROBLEM_UNBOUND` | the fixpoint is
-reached but some variables are unbound | `branch`: the first search that still has an unbound decision variable picks
-one (variable heuristic) and says where to split its domain (domain heuristic). The branch that is explored is written
-into the state; the alternatives are parked on the choice points below it |
+   | status | meaning | action |
+   |--------|---------|--------|
+   | `PROBLEM_BOUND` | the fixpoint is reached and all the variables are bound | emit the solution |
+   | `PROBLEM_INCONSISTENT` | a domain wiped out | `backtrack`: pop a choice point, replay the undo log back to its mark, and schedule the propagators of the refuted decision. When optimizing, it keeps popping while the objective bound wipes out the choice point it resumes |
+   | `PROBLEM_UNBOUND` | the fixpoint is reached but some variables are unbound | `branch`: the first search that still has an unbound decision variable picks one (variable heuristic) and says where to split its domain (domain heuristic). The branch that is explored is written into the state; the alternatives are parked on the choice points below it |
 
 Between two calls of `run_search_loop` the queue is *not* filled again from the start. `backtrack` schedules
 only the propagators that the parked alternative affects, or that the objective bound affects when it is applied again
