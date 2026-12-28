@@ -26,20 +26,22 @@ experiment or a proposal.
   idea. [How to add an entry](experiments.md#how-to-add-an-entry) gives its form.
 - **Refer to a section with a Markdown link**, not with its title in italics or in quotes. The code cannot hold a link:
   there, give the path from the root, and then the number of the section or its title in double quotes, for example
-  `design/lcg.md, 4.5` or `ARCHITECTURE.md, "Constants"`. A document that refers often to its own sections can define
+  `design/lcg.md, 4.5` or `design/data-layout.md, "Events"`. A document that refers often to its own sections can define
   the links one time, at its end (`[4.5]: #45-conflict-analysis`), and then write `[4.5]`. `tests/test_documents.py`
   checks these forms and no other one.
 
-*The move to this structure is not complete (#367).* Until #373, `ARCHITECTURE.md` also describes the mechanisms that
-have no technical document in the table below: when you change one of them, change its section there.
-
 ## The current code
 
-These are the technical documents. They describe `main`, and they change with the code.
+These are the technical documents. They describe `main`, and they change with the code. To learn how NuCS works, read
+`ARCHITECTURE.md`, and then these documents in the order of the table.
 
 | document | subject |
 |---|---|
+| [data-layout.md](data-layout.md) | the arrays of the solver, the events, the result codes, the statistics, and where a constant is |
 | [choicepoints.md](choicepoints.md) | how the solver saves and restores the search state: the undo trail, the write barrier, the stack of choice points |
+| [propagators.md](propagators.md) | the contract between a propagator and the engine: a call, idempotence, the state block, the change reports, the live sets, the guards |
+| [search.md](search.md) | what the search learns and records: the failure weights, the restarts, last-conflict, the live lists |
+| [compilation.md](compilation.md) | the rules of the compiled code: no reference counts, unsigned indices, functions called by address, no JIT |
 | [lcg.md](lcg.md) | lazy clause generation, `LcgSolver`: the concepts, the implication trail, the explanations, the conflict analysis, the learned clauses |
 | [benchmarking.md](benchmarking.md) | how to measure a change to the speed or to the pruning, and how to know that the number is correct |
 

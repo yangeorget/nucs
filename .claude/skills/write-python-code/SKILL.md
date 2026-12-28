@@ -77,9 +77,7 @@ Returns the time complexity of the propagator as an int.
 ## Settled choices: do not propose them again
 
 - The search loop takes its arrays as positional parameters. Do not group them into namedtuples or records.
-  `ARCHITECTURE.md`,
-  [Data-oriented state](../../../ARCHITECTURE.md#data-oriented-state--all-solver-state-lives-in-preallocated-numpy-arrays),
-  gives the reason.
+  [Flat arrays, and no object](../../../design/data-layout.md#flat-arrays-and-no-object) also tells where new data goes.
 - `nucs/propagators/propagators.py` imports and registers each propagator explicitly. Do not register by a string
   name: the explicit imports keep mypy, ruff and the IDE navigation working.
 - The solver settings (`searches`, `weight_decay`, `restarts`, `last_conflict`) are parameters of the constructor
@@ -87,8 +85,8 @@ Returns the time complexity of the propagator as an int.
 
 ## Other rules
 
-- Each construct must also run under `NUMBA_DISABLE_JIT=1` (`ARCHITECTURE.md`,
-  [The pure-Python escape hatch](../../../ARCHITECTURE.md#the-pure-python-escape-hatch-is-a-hard-constraint)).
+- Each construct must also run under `NUMBA_DISABLE_JIT=1` ([Without the
+  JIT](../../../design/compilation.md#without-the-jit)).
 - Give each function its type hints: `mypy` runs in `check-style`.
 - A comment tells why, not what. Write it, and each docstring, in ASD-STE100 Simplified Technical English.
 - Remove dead code and the parameters that no caller uses. Do not keep an old name as an alias. When the change

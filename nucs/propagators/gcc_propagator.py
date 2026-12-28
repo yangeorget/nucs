@@ -565,8 +565,8 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     l = psum_buffer[:psum_nb].reshape(2, m + 6)
     u = psum_buffer[psum_nb:].reshape(2, m + 6)
     scratch = prop_state[2 + 2 * psum_nb :]
-    # The indices have an unsigned view of the block: LLVM then knows that they are not negative (see ARCHITECTURE.md,
-    # "The engine reads its arrays with unsigned indices"). The other arrays are signed.
+    # The indices have an unsigned view of the block: LLVM then knows that they are not negative
+    # (design/compilation.md, "Unsigned indices"). The other arrays are signed.
     indices = scratch.view(np.uint32)
     bounds = scratch[:bounds_nb]
     t = indices[bounds_nb : 2 * bounds_nb]  # critical capacity pointers

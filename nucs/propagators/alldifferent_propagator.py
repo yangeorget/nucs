@@ -371,8 +371,8 @@ def compute_domains_alldifferent(domains: NDArray, parameters: NDArray, prop_sta
         domains += offsets
     bounds_nb = 2 * (n + 1)
     # cell 0 is the change report; the state of the propagator follows
-    # The indices have an unsigned view of the block: LLVM then knows that they are not negative (see ARCHITECTURE.md,
-    # "The engine reads its arrays with unsigned indices"). The bounds and the differences are signed.
+    # The indices have an unsigned view of the block: LLVM then knows that they are not negative
+    # (design/compilation.md, "Unsigned indices"). The bounds and the differences are signed.
     indices = prop_state.view(np.uint32)
     min_sorted_vars = indices[2 : 2 + n]
     max_sorted_vars = indices[2 + n : 2 + 2 * n]

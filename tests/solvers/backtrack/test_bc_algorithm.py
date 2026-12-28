@@ -49,7 +49,7 @@ class TestBcAlgorithmCompilation:
         Checks that the compiled loop does not test if an index is negative, to count it from the end of the array.
 
         When this fails, a new index of the loop is signed, and LLVM does not know that it is not negative. Cast it at
-        the access: a[np.uint64(i)] (see ARCHITECTURE.md).
+        the access: a[np.uint64(i)] (design/compilation.md, "Unsigned indices").
         """
 
         def read_at_a_signed_index(values: NDArray, indices: NDArray) -> int:

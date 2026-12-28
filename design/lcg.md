@@ -72,8 +72,7 @@ These are **bound literals**. The negation of `[x >= v]` is `[x <= v - 1]`. A 0/
 literals `[b >= 1]` (true) and `[b <= 0]` (false).
 
 Other LCG solvers also use **equality literals** `[x = v]`, because their domains can have holes. NuCS domains are
-intervals (see `ARCHITECTURE.md`,
-[Interval domains only](../ARCHITECTURE.md#interval-domains-only--bound-consistency-no-holes)). Thus NuCS needs only
+intervals ([Interval domains](data-layout.md#interval-domains)). Thus NuCS needs only
 bound literals. That is a real simplification, and [Part 3] depends on it.
 
 A literal is **true** when the current domains make it true. It is **false** when its negation is true. Otherwise
@@ -307,9 +306,8 @@ The columns have the prefix `ITRAIL_` in the code, and the text below leaves it 
   and at row 0 for `c = 0` (`itrail_start`).
 
 **The implication trail is not the undo trail.** The undo trail skips a write to a cell that it already saved at the
-current choice point (the write barrier in
-[choicepoints.md](choicepoints.md)). That is correct for an undo log, but conflict analysis needs every change. The undo
-trail restores `state`; the implication trail only records.
+current choice point (the write barrier in [choicepoints.md](choicepoints.md#the-write-barrier)). That is correct for an
+undo log, but conflict analysis needs every change. The undo trail restores `state`; the implication trail only records.
 
 **Writes.** Each call of `tighten_at` in the LCG loop adds one row for each bound that it moves: zero, one or two rows,
 because `tighten_at` writes the two bounds together. The write-back puts the final bounds of one propagator call in the
@@ -490,7 +488,7 @@ variables. This is correct for every sound propagator. The reason: the propagato
 in the box of these bounds. Thus, in every state inside that box, the constraint forces the same literal (or the same
 failure). The naive explanation needs no monotonicity and no idempotence. It is only long. It is also correct for a
 propagator with a trailed state block
-([Propagator state](../ARCHITECTURE.md#propagator-state-a-solver-owned-block-per-propagator)): the trailed cells hold
+([Trailed cells](propagators.md#trailed-cells)): the trailed cells hold
 only facts that the domains of the path made true, so they are still true in the box of the call.
 
 **What the solver does.** `explain_propagator` rebuilds the bounds of the variables at `REASON_POS`, and calls the

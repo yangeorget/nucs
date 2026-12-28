@@ -18,8 +18,7 @@ Most of `nucs/` runs under `@njit`. In that code:
   test for a negative index, and LLVM cannot remove it. Cast at the access only: `uint64 + int64` gives a `float64`.
   Do not cast the variable of a `range`, or an index that was tested with `i >= 0`: LLVM knows the sign. A propagator
   that stores indices in its state block gets an unsigned view of it instead: `prop_state.view(np.uint32)`, as in
-  `alldifferent`. See `ARCHITECTURE.md`,
-  [The engine reads its arrays with unsigned indices](../../../ARCHITECTURE.md#the-engine-reads-its-arrays-with-unsigned-indices).
+  `alldifferent`. [Unsigned indices](../../../design/compilation.md#unsigned-indices) gives the reasons.
 - **Pass functions as addresses.** `addresses_from_functions` in `nucs/numba_helper.py` turns functions into addresses
   with `_get_wrapper_address`, and `function_at` gives back a typed callable at run time. Without the JIT, the two work
   on the Python functions. Use this mechanism for any new callable-typed parameter.
@@ -32,9 +31,10 @@ Most of `nucs/` runs under `@njit`. In that code:
   of a slice (`a[i:j] = b[k:l]`) makes one: write a loop. A function that must allocate, and that such a function calls,
   gets `@njit_allocating`. A function with no option gets the one of its first caller, and the cache keeps it.
   `tests/test_numba_helper.py` finds a missing decorator.
+  [No reference counts](../../../design/compilation.md#no-reference-counts) gives the reasons.
 - **Do not allocate in a propagator or in the propagation loop.** An `np.empty` or `np.zeros` there is paid at each
-  fixpoint. Put the working memory of a propagator in the hint suffix of its state block (`ARCHITECTURE.md`, [Propagator
-  state](../../../ARCHITECTURE.md#propagator-state-a-solver-owned-block-per-propagator)). The
+  fixpoint. Put the working memory of a propagator in the [hint cells](../../../design/propagators.md#hint-cells) of its
+  state block. The
   [experiments](../../../design/experiments.md#scratch-memory-and-warm-sort-permutations-in-the-state-block) have the
   gain.
 - **A new `@njit(cache=True)` function that a propagator calls costs about 0.2 s at the start of each process**, and

@@ -135,6 +135,10 @@ variants. Each other merge or change of type of the hot arrays (`triggers`, `off
 **Lesson.** These arrays are already in the L1 cache: the algorithms of the largest model that was tried take 462 bytes.
 There is no cache miss to remove. Find a real cache miss first.
 
+**Later.** *(2026-11-07)* The stack of the choice points got a fifth column, for the mark of the implication trail, so a
+row has 20 bytes in place of an aligned 16. With 7 runs in alternate order, `BacktrackSolver` measured 1.2% (langford)
+and 1.5% (tsp) slower, under the noise of 5%, and `LcgSolver` measured no change.
+
 **Later.** *(2026-11-13, #213)* The algorithm, the priority and the flag of the copies are now the three columns of
 `propagator_infos` (`uint8`). This was done for clarity, with a prediction of zero, and it measured zero.
 
