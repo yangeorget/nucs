@@ -33,6 +33,8 @@ The script prevents these errors, each of which gave wrong results before:
 - it stops when fzn-nucs does not import NuCS from this checkout, warms the Numba cache first
   (scripts/warm_cache.py), and notes each run that compiles a function;
 - it ignores the objective of a run with no solution: Choco prints the bound of the objective variable;
+- it reports a solver that stops before the cap with no answer as ERROR: MiniZinc gives UNKNOWN and the exit code 0
+  for a crash of Choco;
 - it writes each run to the CSV at once, with its arm and flags; the CSV name has the NuCS commit and the cap, and
   the same command continues a round: it skips the done runs and runs the failed ones (ERROR, KILLED) again;
 - at the hard timeout, it also kills the solver, which MiniZinc starts in its own process group;
@@ -67,6 +69,8 @@ DEFAULT_TIME_LIMIT_S = 120
 HARD_KILL_MARGIN_S = 120
 # A run whose wall time is more than the cap by this margin can come from a sleep of the computer.
 OVER_CAP_MARGIN_S = 30
+# A solver with no complete answer runs until the cap: when it stops before this part of the cap, it failed.
+EARLY_STOP_RATIO = 0.95
 # When two arms are complete, the faster one wins only when the other is slower by this ratio and this time.
 FASTER_RATIO = 1.5
 FASTER_MIN_S = 1.0
@@ -89,6 +93,8 @@ FAILED = ("ERROR", "KILLED")
 CSV_FIELDS = ["problem", "instance", "kind", "arm", "solver", "flags", "status", "objective", "wall_s", "rc", "note"]
 
 STAT_RE = re.compile(r"%%%mzn-stat:\s*([A-Za-z0-9_]+)=(.*)")
+# a line of a stack trace, of Java (Choco) or of Abseil (CP-SAT): it does not tell the error
+STACK_TRACE_RE = re.compile(r"\s+at |\s+@ |\s*\.\.\. \d+ more|\*\*\*")
 # the full number: an objective can be a float
 OBJECTIVE_RE = re.compile(r'"_objective"\s*:\s*(-?[0-9][0-9.eE+-]*)')
 
@@ -263,6 +269,41 @@ def parse_output(output: str, kind: str) -> tuple[str, str | None, dict[str, str
     return status, objective, statistics
 
 
+def check_end(status: str, kind: str, rc: int, wall_s: float, time_limit_s: int, stderr: str) -> tuple[str, str]:
+    """
+    Returns the status and the note of a run that ended by itself, after a check that the solver did not fail.
+
+    The exit code is not sufficient: for a crash of Choco, MiniZinc gives UNKNOWN and the exit code 0, as for a run
+    that reaches the cap. A run that fails after a solution keeps its status, because the solution is valid.
+
+    :param status: the status in the output of the run
+    :type status: str
+    :param kind: the kind of the instance
+    :type kind: str
+    :param rc: the exit code of MiniZinc
+    :type rc: int
+    :param wall_s: the wall time in seconds
+    :type wall_s: float
+    :param time_limit_s: the cap in seconds
+    :type time_limit_s: int
+    :param stderr: the standard error of the run
+    :type stderr: str
+
+    :return: the status and the note, which is empty when the run did not fail
+    :rtype: tuple[str, str]
+    """
+    stopped_early = wall_s < EARLY_STOP_RATIO * time_limit_s
+    if rank({"status": status, "kind": kind}) == 2 or (rc == 0 and not stopped_early):
+        return status, ""
+    note = "stopped before the cap" if stopped_early else f"exit code {rc}"
+    if status == STATUS_SAT:
+        note += " with no proof"
+    errors = [line.strip() for line in stderr.splitlines() if line.strip() and not STACK_TRACE_RE.match(line)]
+    if errors:
+        note += f", last error line: {errors[-1][:200]}"
+    return STATUS_ERROR if status == STATUS_UNKNOWN else status, note
+
+
 def run_one(
     instance: Instance, arm: Arm, time_limit_s: int, environment: dict[str, str]
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -305,13 +346,14 @@ def run_one(
     wall_s = time.monotonic() - start
     status, objective, statistics = parse_output(stdout, instance.kind)
     rc = process.returncode
-    errors = [line for line in stderr.splitlines() if line.strip()]
     if killed:
         notes.append("killed at the hard timeout")
         if status == STATUS_UNKNOWN:
             status = STATUS_KILLED
-    elif rc != 0 and status == STATUS_UNKNOWN:
-        status = STATUS_ERROR
+    else:
+        status, failure = check_end(status, instance.kind, rc, wall_s, time_limit_s, stderr)
+        if failure:
+            notes.append(failure)
     if wall_s > time_limit_s + OVER_CAP_MARGIN_S:
         notes.append("wall over the cap: sleep or long flattening")
     compiled = compiled_nb() - compiled_before
@@ -321,8 +363,6 @@ def run_one(
         )
     if not statistics and status != STATUS_KILLED:
         notes.append("no statistics")
-    if status == STATUS_ERROR and errors:  # an UNKNOWN can have warnings of the flattening on stderr
-        notes.append(errors[-1][:200])
     row = {
         "problem": instance.problem,
         "instance": instance.name,

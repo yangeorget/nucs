@@ -60,6 +60,11 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
 - **Status**: `OPT` or `UNSAT` is a proof; `SAT` is a solution with no proof; `UNKNOWN` is nothing in the cap.
   `ERROR` and `KILLED` are failures of the run: read the note. A run that the hard timeout killed keeps the
   solutions that it printed before.
+- **An `ERROR` is not a lost search.** The solver crashed, or it does not support the model: for example, Choco 6.0.5
+  with `-lcg` has no power constraint (gbac). The tally still counts it as a run with no answer, so give the tally
+  also without these instances. MiniZinc can give `UNKNOWN` and the exit code 0 for a crash, so the script reports
+  each run that stops before the cap with no answer as `ERROR`. The same command runs it again, and a limit of the
+  solver fails again.
 - **The tally** compares each arm with the reference, one instance at a time: first the completeness, then the
   objective, then the wall time when the two runs are complete. A faster arm wins only when the other is 1.5 times
   slower and slower by 1 s or more.
@@ -71,7 +76,9 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
   and a second run of the same instance would be faster. Run it again (delete its row from the CSV), and make
   `warm_cache.py` cover that path: `tests/scripts/test_warm_cache.py` checks the modes of `fzn-nucs`.
 - **The notes**: "wall over the cap" means a sleep or a long flattening; run the instance again. "no statistics"
-  means that the solver printed no statistics, so the JSON has nothing to explain the run.
+  means that the solver printed no statistics, so the JSON has nothing to explain the run. "stopped before the cap
+  with no proof" on a `SAT` means that the solver failed after its last solution: the solution counts, but a complete
+  run can be better.
 
 ## 4. Check a surprising result before you report it
 

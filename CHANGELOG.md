@@ -293,6 +293,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `scripts/bash/build.sh` updated it, which the publication to PyPI does not run. The release now updates the file, and a
   test compares it with the version of the package. Only the label was wrong, and `fzn-nucs --register` always wrote the
   correct version.
+- **`scripts/compare_solvers.py` reports the crash of a solver as `ERROR`.** For a crash of Choco, MiniZinc prints
+  `=====UNKNOWN=====` and gives the exit code 0, as for a run that reaches the cap. The script then reported `UNKNOWN`
+  with no note, so the crash looked like a search with no result. A round on 16 instances showed it: Choco 6.0.5 with
+  `-lcg` stopped after 0.5 s on `gbac` ("Power constraint is not supported in LCG mode"). A solver with no complete
+  answer runs until the cap, so the script now reports a run that stops before it with no answer as `ERROR`, with the
+  last error line in the note. A run that fails after a solution keeps `SAT`, and gets a note.
 
 ## 20.2.0
 
