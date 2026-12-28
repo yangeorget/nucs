@@ -73,25 +73,16 @@ Rules for `compute_domains_<name>`:
 
 ### Decide idempotence (for each propagator)
 
-A `compute_domains` is idempotent when a second call, immediately after the first, changes nothing. The engine never
-starts an idempotent propagator again because of its own changes (the `skip_prop_idx` parameter of `update_domains`
-in `nucs/solvers/propagation_steps.py`).
+A `compute_domains` is idempotent when a second call, immediately after the first, changes nothing. The engine does not
+start an idempotent propagator again because of its own changes.
+[Idempotence](../../../design/propagators.md#idempotence) gives the reasons, and compares the two ways below.
 
-Some propagators can leave filtering that is not done after one pass. An example is a set of pairwise or cascading
-rules, where a change to one variable makes a change possible on a variable that the pass already did. Make such a
-propagator correct in one of two ways:
-
-- Register it with `idempotent=False`. The engine then puts it in the queue again after each call that changed a
-  domain, and cheaper propagators can run between two calls. Examples: `cumulative`, `diffn`, `disjunctive`,
-  `regular`.
-- Loop to the fixpoint in the call, and keep `idempotent=True`. `linear_eq_c` does this, as the linear propagators of
-  Gecode do: it makes 28-49% fewer calls than one pass that the engine starts again.
-
-The default, `idempotent=True`, is the dangerous direction. If one pass makes an inconsistency that it does not find,
-and nothing starts the propagator again, the solver gives an infeasible assignment as a solution. This was the
-`diffn` bug. Do not assume idempotence: call `compute_domains` two times on random valid inputs, and make sure that
-the second call changes nothing. A propagator that filters each variable one time from data that does not change is
-idempotent.
+1. Call `compute_domains` two times on random valid inputs. When the second call always changes nothing, keep the
+   default, `idempotent=True`. Do not assume it: with a wrong `True`, the solver can give an assignment that violates
+   the constraint as a solution.
+2. When the second call changes something, choose one of two ways:
+   - Loop to the fixpoint in the call, and keep `idempotent=True`, when one pass is cheap (`linear_eq_c`).
+   - Register with `idempotent=False` when one pass is costly (`cumulative`, `diffn`, `disjunctive`, `regular`).
 
 ### Optional declarations
 

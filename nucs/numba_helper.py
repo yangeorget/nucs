@@ -32,7 +32,7 @@ def njit_no_refcount[F: Callable[..., Any]](function: F) -> "Dispatcher[F]":
     Compiles a function without the runtime of Numba that counts the references to the arrays (NRT).
 
     It is for the functions that the search calls and that are not inlined. Such a function cannot make an array. It can
-    call only functions that are inlined, or that also have this decorator (see ARCHITECTURE.md).
+    call only functions that are inlined, or that also have this decorator (design/compilation.md, "The two rules").
 
     :param function: the Python function
     :type function: Callable

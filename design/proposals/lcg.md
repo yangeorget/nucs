@@ -77,7 +77,7 @@ Two features need care. The design keeps the first out of the LCG mode; the seco
   which records reasons. A custom algorithm cannot record them.
 - **Tier B propagator state** (trailed semantic state). These are state cells that a propagator keeps up to date as
   a function of the current domains, and that the engine puts on the undo trail. See
-  [ARCHITECTURE.md](../../ARCHITECTURE.md#propagator-state-a-solver-owned-block-per-propagator). Six propagators use
+  [Trailed cells](../propagators.md#trailed-cells). Six propagators use
   it: `lexleq`, `relation`, and `count_eq`, `count_eq_c`, `count_geq_c` and `count_leq_c` at an arity of
   `LIVE_SET_MIN_ARITY` or more. During conflict analysis, the block has the values of the current node, not of the
   node that made the literal. This does not stop the LCG mode from using them (question 7 of 8.2, answered on

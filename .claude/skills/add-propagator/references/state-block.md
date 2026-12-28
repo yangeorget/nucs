@@ -9,6 +9,9 @@ def get_state_<name>(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     # returns (trailed_nb, hint_nb): a trailed prefix, then a hint suffix that is not trailed, in one block
 ```
 
+[design/propagators.md](../../../../design/propagators.md#the-state-block) describes what the engine does with the
+block, the reports and the guards, and gives the reasons for the rules below.
+
 Give each cell a module constant whose comment tells the part of the block where the cell is, as
 `counts.py` does for the `count_*` propagators:
 

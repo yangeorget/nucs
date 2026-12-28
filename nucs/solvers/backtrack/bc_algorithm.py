@@ -59,9 +59,9 @@ from nucs.statistics import (
 
 # Compiled without the refcount runtime (_nrt=False is a private Numba option: test_bc_algorithm.py pins it). With the
 # runtime, each array argument of an inlined helper gets an incref and a decref, and this is the hottest loop of the
-# solver (see ARCHITECTURE.md). Two rules follow. No code here may allocate an array or use a typed list: the compile
-# fails. Each jitted callee must be inline="always": a callee compiled alone keeps the refcounts of the context that
-# first cached it, and the speed then depends on the cache.
+# solver (design/compilation.md, "No reference counts"). Two rules follow. No code here may allocate an array or use a
+# typed list: the compile fails. Each jitted callee must be inline="always": a callee compiled alone keeps the refcounts
+# of the context that first cached it, and the speed then depends on the cache.
 @njit_no_refcount
 def bc_algorithm(
     statistics: NDArray,
