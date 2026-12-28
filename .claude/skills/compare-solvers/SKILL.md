@@ -19,13 +19,17 @@ of NuCS on the speed, use `measure-speed`, not this skill.
 - **NuCS in MiniZinc.** MiniZinc runs the `fzn-nucs` of its registration. The script stops when that `fzn-nucs`
   does not import this checkout: then run `fzn-nucs --register` here. The development venv installs NuCS in editable
   mode, so a run uses the working tree.
+- **The other solvers.** The script uses the `minizinc` of the PATH and adds no solver to it: `minizinc --solvers`
+  lists what it can run. `shell.nix` gives MiniZinc with Gecode, and adds Chuffed, Choco and CP-SAT with
+  `MZN_SOLVER_PATH`. The first run of a solver after an update can be slow, because macOS checks the new files: solve
+  a small model with each solver before a round.
 - **The computer.** Connect the power, and do not run another heavy job at the same time. The script keeps the
   computer awake, but another job makes the times of some arms longer.
 
 ## 2. Choose the arms and the cap
 
-An arm is `LABEL=SOLVER[,FLAG...]`. With no `--arm`, the arms are `nucs`, `gecode`, `choco`, `cp-sat` and `chuffed`,
-when MiniZinc finds them. The first arm is the reference of the tally (`--reference` changes it).
+An arm is `LABEL=SOLVER[,FLAG...]`. With no `--arm`, the arms are `nucs`, `gecode`, `choco_lcg`, `cp-sat` and
+`chuffed`, when MiniZinc finds their solvers. The first arm is the reference of the tally (`--reference` changes it).
 
 ```bash
 python scripts/compare_solvers.py ~/dev/mzn-challenge/2026/medium.txt
@@ -37,6 +41,8 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
   last-conflict and Luby restarts; `-f --no-lcg` is `BacktrackSolver` with dom/wdeg (the `-f` of NuCS before step
   26 of `design/proposals/lcg.md`). Without `-f`, each solver follows the search annotations of the model. Compare
   arms with the same choice.
+- `-lcg` enables the lazy clause generation of Choco. The default arm `choco_lcg=choco,-lcg` has it. For a peer of
+  `BacktrackSolver`, without clause learning, use `--arm choco`.
 - The cap of the medium rounds is 120 s. A full round with five arms takes up to 16 x 5 x 120 s, about 2.7 hours.
   Test a change first with `--only` and a cap of 10 to 20 s.
 - After a crash, run the same command again. The script skips the runs that are done (same instance, arm and
@@ -66,16 +72,9 @@ python scripts/compare_solvers.py medium.txt --time-limit 20 --only kitchen --on
 - **A conflict is a possible soundness bug.** The script reports a proof that another arm contradicts: an optimum
   that another arm beats, or an UNSAT where another arm found a solution. Fix the assignment of the solution, and
   solve it with a third solver. A round found the `diffn` bug in this way.
-- **The win of another solver can be wrong.** By default, Choco branches only on the output variables (`-ocs
-  OUTPUT`). On a model whose output is only the objective, and whose globals are decomposed, it can accept an
-  assignment that is not a solution (surface-based-tsp). Run Choco again with `-ocs ALL`. The MiniZinc wrapper of
-  Choco does not pass this option, so flatten with the library of Choco and run `ChocoFZN` directly:
-
-  ```bash
-  minizinc -c --solver choco <model.mzn> <data> --output-fzn-to-file <scratch>/choco.fzn
-  java -cp ~/.minizinc/choco/choco-parsers-4.10.18-jar-with-dependencies.jar \
-    org.chocosolver.parser.flatzinc.ChocoFZN <scratch>/choco.fzn -ocs ALL -limit '[120s]'
-  ```
+- **The win of another solver can be wrong.** Check its solution in the model. Choco 4.10.18 branched only on the
+  output variables (`-ocs OUTPUT`), and gave an assignment that is not a solution on surface-based-tsp. In Choco
+  6.0.5, the default is `-ocs ALL`.
 - **Compare the trees with Gecode only with `-c-d 1`**
   (`--arm gecode_cd1=gecode,--fzn-flags,-c-d 1`). With recomputation, Gecode counts the nodes of branch and bound
   differently.

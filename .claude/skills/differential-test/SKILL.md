@@ -23,10 +23,11 @@ wrong learned clause, or a library file that reads an index set wrong.
 The test is skipped when `minizinc` lists neither Gecode nor Chuffed, and a seed is skipped when only Chuffed gives an
 answer. Until #275, Gecode did not start on CI (no `libEGL.so.1`), and 39 of the 40 seeds were skipped with no
 failure. The step "Verify MiniZinc" of the workflow now solves a model with each reference, and pytest runs with
-`-rs`: when a CI log shows skips of this test, read their reasons. Locally, Chuffed comes from the MiniZinc IDE:
+`-rs`: when a CI log shows skips of this test, read their reasons. Locally, Chuffed comes from `shell.nix`, which sets
+`MZN_SOLVER_PATH`:
 
 ```bash
-export MZN_SOLVER_PATH=/Applications/MiniZincIDE.app/Contents/Resources/share/minizinc/solvers
+minizinc --solvers  # must list Gecode and Chuffed
 pytest tests/fzn/test_differential.py -q -rs
 ```
 
@@ -80,8 +81,10 @@ depends on the index sets of its arrays.
    `IncompleteSearchError` that comes back when the seed runs alone is a NuCS search that does not end: a bug.
 2. **Check the references.** Solve the model with each reference and with a third solver
    (`minizinc --solver cp-sat -a model.mzn`). Known errors of the references:
-   - Chuffed 0.13.2 is wrong on some models with `div` or `mod` on negative values, and it rejects `div` and `mod` on
-     a variable whose sign is not fixed.
+   - Chuffed (0.13.2 and 0.14.0) is wrong on some models with `div` or `mod` on negative values, and it rejects `div`
+     and `mod` on a variable whose sign is not fixed. Example: `z = x mod y` with x in -7..-1 and y in 1..4 has 28
+     solutions, and Chuffed 0.14.0 finds 13.
+   - CP-SAT 9.15 gives `UNKNOWN` for a `mod` whose divisor can be negative.
    - With `s = t`, Gecode accepts t in `value_precede(s, t, x)`; the decomposition of MiniZinc forbids it. The
      generator gives two different values.
    - The Gecode of the MiniZinc 2.10.1 bundle of the CI rejected two models that Gecode 6.4.0 solves.

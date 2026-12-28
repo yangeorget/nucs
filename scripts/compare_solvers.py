@@ -22,7 +22,8 @@ The list file has one instance per line: a model, then its data file if any, rel
 that starts with # is a comment. The problem is the name of the directory of the model.
 
 An arm is LABEL=SOLVER[,FLAG...]: a MiniZinc solver (nucs, gecode, choco, cp-sat, chuffed) and flags for MiniZinc.
-Without --arm, the arms are the solvers of DEFAULT_ARMS that MiniZinc finds.
+Without --arm, the arms are those of DEFAULT_ARMS whose solver MiniZinc finds. The script uses the minizinc of the PATH
+and adds no solver to it: "minizinc --solvers" lists what it can run.
 
 The script prevents these errors, each of which gave wrong results before:
 
@@ -58,10 +59,9 @@ from rich.table import Table
 
 ROOT = Path(__file__).resolve().parent.parent
 NUMBA_CACHE_DIR = ROOT / ".numba" / "cache"
-# The MiniZinc IDE has the solvers that the minizinc of the PATH does not list (Chuffed, CP-SAT).
-IDE_SOLVER_DIR = Path("/Applications/MiniZincIDE.app/Contents/Resources/share/minizinc/solvers")
 
-DEFAULT_ARMS = ["nucs", "gecode", "choco", "cp-sat", "chuffed"]
+# Choco runs with lazy clause generation; "--arm choco" runs it without.
+DEFAULT_ARMS = ["nucs", "gecode", "choco_lcg=choco,-lcg", "cp-sat", "chuffed"]
 DEFAULT_TIME_LIMIT_S = 120
 # --time-limit does not stop the flattening, so the process gets this time more before it is stopped.
 HARD_KILL_MARGIN_S = 120
@@ -186,16 +186,12 @@ def read_instances(list_file: Path, only: list[str]) -> list[Instance]:
 
 def solver_environment() -> dict[str, str]:
     """
-    Returns the environment of the MiniZinc runs: the Numba cache of this checkout and the solvers of the IDE.
+    Returns the environment of the MiniZinc runs, with the Numba cache of this checkout.
 
     :return: the environment
     :rtype: dict[str, str]
     """
-    environment = dict(os.environ, NUMBA_CACHE_DIR=str(NUMBA_CACHE_DIR), PYTHONUNBUFFERED="1")
-    if IDE_SOLVER_DIR.is_dir():
-        paths = [path for path in environment.get("MZN_SOLVER_PATH", "").split(os.pathsep) if path]
-        environment["MZN_SOLVER_PATH"] = os.pathsep.join([*paths, str(IDE_SOLVER_DIR)])
-    return environment
+    return dict(os.environ, NUMBA_CACHE_DIR=str(NUMBA_CACHE_DIR), PYTHONUNBUFFERED="1")
 
 
 def find_solver(solvers: list[dict], name: str) -> dict | None:
@@ -552,7 +548,7 @@ def main() -> None:
         if missing:
             sys.exit(f"MiniZinc does not find these solvers: {', '.join(missing)}")
     else:
-        arms = [Arm(name, name) for name in DEFAULT_ARMS if find_solver(solvers, name) is not None]
+        arms = [arm for arm in map(parse_arm, DEFAULT_ARMS) if find_solver(solvers, arm.solver) is not None]
     reference = args.reference or arms[0].label
     if reference not in {arm.label for arm in arms}:
         sys.exit(f"the reference {reference} is not the label of an arm")

@@ -18,8 +18,8 @@ A wrong learned clause silently removes solutions. Each random model mixes linea
 constraints over a few small variables; the solutions (or the optima) must be equal. The debug mode of LcgSolver also
 checks the explanations and the trail at each node.
 
-Skipped unless ``minizinc`` is on PATH and lists Gecode or Chuffed; ``MZN_SOLVER_PATH`` adds other solvers, such as
-those of the MiniZinc IDE.
+Skipped unless ``minizinc`` is on PATH and lists Gecode or Chuffed; ``MZN_SOLVER_PATH`` adds other solvers
+(``shell.nix`` adds Chuffed).
 """
 
 import json
@@ -186,8 +186,8 @@ def assert_agrees_with_the_references(seed: int, reference_solvers: list[str], o
         # not an AssertionError: a sweep reports it as an error of the references, not as a failure of NuCS
         raise ReferenceSolverError(f"a reference solver failed on seed {seed}: {error}") from error
     if set(reference_answers) <= {CHUFFED}:
-        # Chuffed 0.13.2 rejects a div or a mod on a variable whose sign is not fixed, and is wrong on some models; the
-        # Gecode of the CI bundle rejected two seeds
+        # Chuffed (0.13.2 and 0.14.0) rejects a div or a mod on a variable whose sign is not fixed, and is wrong on some
+        # models; the Gecode of the CI bundle rejected two seeds
         pytest.skip(f"no reference answer to trust on seed {seed}: {rejected}")
     if len(set(reference_answers.values())) > 1:
         pytest.skip(f"the reference solvers disagree on seed {seed}")

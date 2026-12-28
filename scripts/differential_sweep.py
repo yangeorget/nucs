@@ -30,7 +30,7 @@ The outcome of a seed:
   is a NuCS search that stopped at NUCS_TIME_LIMIT_MS: its answer is not complete, but not wrong. Run the seed alone:
   a search that does not end alone is a bug.
 
-Set MZN_SOLVER_PATH when minizinc does not list Chuffed (for example to the MiniZinc IDE solvers). Do not change
+Set MZN_SOLVER_PATH when minizinc does not list Chuffed (shell.nix sets it). Do not change
 the sources of NuCS during a sweep: each process imports them when it starts.
 """
 

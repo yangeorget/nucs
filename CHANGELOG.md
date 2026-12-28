@@ -205,6 +205,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `get_state_change_report`. A program that imported a removed function, for example `get_triggers_sum_leq_c`, imports
   the shared function instead. The search does not change: an A/B on 5 FlatZinc models and `queens_12` gave the same
   trees and no measurable difference in solve or wall time.
+- **`scripts/compare_solvers.py` uses only the solvers of the `minizinc` of the PATH.** It added the solvers of the
+  MiniZinc IDE application, for Chuffed and CP-SAT. MiniZinc then also took the Gecode of the IDE (6.3.0) in place of
+  its own (6.4.0). `shell.nix` now gives Chuffed, Choco and CP-SAT. Without it, set `MZN_SOLVER_PATH` to the
+  directories of their `.msc` files. The default arm of Choco is now `choco_lcg`, with lazy clause generation (`-lcg`),
+  which needs Choco 5 or later; `--arm choco` runs Choco without it.
 
 ### Removed
 
