@@ -283,6 +283,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `ValueError`. The index of the cell is the new constant `STATE_REPORT` of `nucs.constants`, for a block with no
   trailed cell. No propagator of NuCS was affected: each one gave its `get_state_fct`. Found when the registrations
   were simplified.
+- **`minizinc --solvers` showed "NuCS 14.1.0" for each release since 14.1.0 when `MZN_SOLVER_PATH` gave the `share`
+  directory of the package.** The file `nucs/fzn/share/nucs.msc` has a copy of the version, and only
+  `scripts/bash/build.sh` updated it, which the publication to PyPI does not run. The release now updates the file, and a
+  test compares it with the version of the package. Only the label was wrong, and `fzn-nucs --register` always wrote the
+  correct version.
 
 ## 20.2.0
 

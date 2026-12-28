@@ -94,7 +94,7 @@ def user_solvers_dir() -> Path:
 
 def sync_template_msc() -> Path:
     """
-    Sets the version of the packaged ``nucs.msc`` template to the package version. The build script runs it.
+    Sets the version of the packaged ``nucs.msc`` template to the package version. The release skill runs it.
 
     :return: the path of the updated template
     :rtype: Path

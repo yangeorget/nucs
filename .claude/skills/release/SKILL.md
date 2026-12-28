@@ -39,7 +39,15 @@ the program of a user break with no warning. Before you edit, say the level and 
 ## 2. Edit the files
 
 - `pyproject.toml`: `version = "X.Y.Z"`, with the lower fields set to 0 (16.3.1 becomes 17.0.0 for a major, 16.4.0
-  for a minor). This is the only version string: `docs/source/conf.py` reads it.
+  for a minor). `docs/source/conf.py` reads it.
+- `nucs/fzn/share/nucs.msc`: it has a copy of the version, which MiniZinc shows. Do not edit it: after the change of
+  `pyproject.toml`, run the function that copies the version, then the test that compares the two. The CI is too late
+  to find an error: it runs after the push of the release commit.
+
+  ```bash
+  python -c "from nucs.fzn.register import sync_template_msc; sync_template_msc()"
+  pytest tests/fzn/test_register.py -q
+  ```
 - `CHANGELOG.md`: rename `## Unreleased` to `## X.Y.Z`, and add a new empty `## Unreleased` above it. The headings
   have no date; the tag records it.
 - `README.md`: the line that points to the changelog lists the releases that have a migration note. Add this release
@@ -50,7 +58,7 @@ the program of a user break with no warning. Before you edit, say the level and 
 ## 3. Commit
 
 ```bash
-git add pyproject.toml CHANGELOG.md README.md
+git add pyproject.toml nucs/fzn/share/nucs.msc CHANGELOG.md README.md
 git commit   # subject "release X.Y.Z"; the body gives the level and the entry that sets it
 ```
 
