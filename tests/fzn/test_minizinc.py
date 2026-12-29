@@ -53,6 +53,8 @@ DECOMPOSED_GLOBALS = {
     ),
 }
 
+SQUARE_GRAPH = "array[0..3] of var bool: ns; array[1..4] of var bool: es;"
+
 # global name as used in a model -> (model snippet, predicate that must survive in the FlatZinc,
 #                                    redefinition file that keeps it native)
 KEPT_GLOBALS = {
@@ -256,6 +258,43 @@ KEPT_GLOBALS = {
         "fzn_value_precede_chain_int",
         "fzn_seq_precede_chain_int.mzn",
     ),
+    "connected": (
+        "array[1..3] of var bool: ns; array[1..2] of var bool: es; constraint connected([1, 2], [2, 3], ns, es);",
+        "nucs_connected",
+        "fzn_connected.mzn",
+    ),
+    "reachable": (
+        (
+            "array[1..3] of var bool: ns; array[1..2] of var bool: es; var 1..3: r; "
+            "constraint reachable(3, 2, [1, 2], [2, 3], r, ns, es);"
+        ),
+        "nucs_connected",
+        "fzn_reachable_int.mzn",
+    ),
+    "reachable_enum": (
+        (
+            "array[1..3] of var bool: ns; array[1..2] of var bool: es; var 1..3: r; "
+            "constraint reachable([1, 2], [2, 3], r, ns, es);"
+        ),
+        "nucs_connected",
+        "fzn_reachable_enum.mzn",
+    ),
+    "tree": (
+        (
+            "array[1..3] of var bool: ns; array[1..2] of var bool: es; var 1..3: r; "
+            "constraint tree(3, 2, [1, 2], [2, 3], r, ns, es);"
+        ),
+        "nucs_tree",
+        "fzn_tree_int.mzn",
+    ),
+    "tree_enum": (
+        (
+            "array[1..3] of var bool: ns; array[1..2] of var bool: es; var 1..3: r; "
+            "constraint tree([1, 2], [2, 3], r, ns, es);"
+        ),
+        "nucs_tree",
+        "fzn_tree_enum.mzn",
+    ),
     "subcircuit": (
         "array[1..4] of var 1..4: x; constraint subcircuit(x);",
         "nucs_subcircuit",
@@ -444,6 +483,22 @@ def _seq_precede_chain(x: tuple[int, ...]) -> bool:
                 if (*x, v, 1).count(v) >= n
             ),
         ),
+        # the square 0 - 1 - 2 - 3 - 0, with 0-based nodes: 4 nodes, 4 paths of 2 nodes, 4 of 3, 4 of 4, and the cycle,
+        # which is not a tree. The root is one of the selected nodes: 4 + 8 + 12 + 16, and 4 more for the cycle
+        (f"{SQUARE_GRAPH} constraint connected([0, 1, 2, 3], [1, 2, 3, 0], ns, es);", 17),
+        (f"{SQUARE_GRAPH} var 0..3: r; constraint reachable([0, 1, 2, 3], [1, 2, 3, 0], r, ns, es);", 44),
+        (f"{SQUARE_GRAPH} var 0..3: r; constraint tree([0, 1, 2, 3], [1, 2, 3, 0], r, ns, es);", 40),
+        # a root that can be out of the nodes
+        (f"{SQUARE_GRAPH} var 2..7: r; constraint tree([0, 1, 2, 3], [1, 2, 3, 0], r, ns, es);", 20),
+        # nodes of an enumeration, and a graph with no node
+        (
+            (
+                "enum N = {a, b, c}; array[N] of var bool: ns; array[1..2] of var bool: es; var N: r; "
+                "constraint tree([a, b], [b, c], r, ns, es);"
+            ),
+            3 * 1 + 2 * 2 + 1 * 3,
+        ),
+        ("array[1..0] of var bool: ns; array[1..0] of var bool: es; constraint connected([], [], ns, es);", 0),
         # a fixed count outside 0..n: no solution
         ("array[1..3] of var 0..3: x; constraint count(x, 2) = -1;", 0),
         ("array[1..3] of var 0..3: x; constraint count(x, 2) = 4;", 0),

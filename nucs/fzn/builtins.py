@@ -33,6 +33,7 @@ from nucs.propagators.propagators import (
     ALG_ARG_MIN,
     ALG_BIN_PACKING_LOAD,
     ALG_CIRCUIT_CHAINS,
+    ALG_CONNECTED,
     ALG_COUNT_EQ,
     ALG_COUNT_EQ_C,
     ALG_COUNT_GEQ_C,
@@ -85,6 +86,7 @@ from nucs.propagators.propagators import (
     ALG_SUM_EQ_C,
     ALG_SUM_GEQ_C,
     ALG_SUM_LEQ_C,
+    ALG_TREE,
     ALG_VALUE_PRECEDE,
     ALG_VALUE_PRECEDE_CHAIN,
 )
@@ -887,6 +889,27 @@ def _subcircuit(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_SUBCIRCUIT, succ, [model.const_of(args[1])])
 
 
+def _subgraph(alg: int) -> Handler:
+    """
+    Returns the handler of ``nucs_connected(from, to, offset, ns, es)`` and ``nucs_tree(from, to, offset, ns, es)``: the
+    nodes ns and the edges es form a connected subgraph, or a tree. The offset is the label of ns[1] in from and to.
+
+    :param alg: the propagator
+    :type alg: int
+
+    :return: the handler
+    :rtype: Handler
+    """
+
+    def handler(model: "FznModel", args: list[Term]) -> None:
+        offset = model.const_of(args[2])
+        nodes = model.var_list_of(args[3])
+        ends = [label - offset for term in args[:2] for label in model.int_list_of(term)]
+        model.problem.add_propagator(alg, nodes + model.var_list_of(args[4]), [len(nodes), *ends])
+
+    return handler
+
+
 def _inverse(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``nucs_inverse(f, invf, f_value_offset, invf_value_offset)`` as f[i] = j <=> invf[j] = i. The propagator
@@ -1255,8 +1278,10 @@ BUILTINS: dict[str, Handler] = {
     "fzn_strictly_decreasing_int": _strictly_decreasing,
     "fzn_strictly_increasing_int": _strictly_increasing,
     "nucs_circuit": _circuit,
+    "nucs_connected": _subgraph(ALG_CONNECTED),
     "nucs_inverse": _inverse,
     "nucs_subcircuit": _subcircuit,
+    "nucs_tree": _subgraph(ALG_TREE),
     "fzn_value_precede_chain_int": _value_precede_chain,
     "fzn_value_precede_int": _value_precede,
     "global_cardinality_low_up": _global_cardinality_low_up,

@@ -48,6 +48,7 @@ from nucs.propagators.circuit_chains_propagator import (
     explain_circuit_chains,
     get_state_circuit_chains,
 )
+from nucs.propagators.connected_propagator import compute_domains_connected, explain_connected
 from nucs.propagators.count_eq_c_propagator import compute_domains_count_eq_c
 from nucs.propagators.count_eq_propagator import compute_domains_count_eq, explain_count_eq
 from nucs.propagators.count_geq_c_propagator import compute_domains_count_geq_c
@@ -140,10 +141,12 @@ from nucs.propagators.regular_propagator import (
 from nucs.propagators.relation_propagator import compute_domains_relation, get_state_relation
 from nucs.propagators.strictly_increasing_propagator import compute_domains_strictly_increasing
 from nucs.propagators.subcircuit_propagator import compute_domains_subcircuit, get_state_subcircuit
+from nucs.propagators.subgraphs import get_state_subgraph
 from nucs.propagators.sum_eq_c_propagator import compute_domains_sum_eq_c, explain_sum_eq_c
 from nucs.propagators.sum_eq_propagator import compute_domains_sum_eq, explain_sum_eq
 from nucs.propagators.sum_geq_c_propagator import compute_domains_sum_geq_c, explain_sum_geq_c, get_triggers_sum_geq_c
 from nucs.propagators.sum_leq_c_propagator import compute_domains_sum_leq_c, explain_sum_leq_c, get_triggers_sum_leq_c
+from nucs.propagators.tree_propagator import compute_domains_tree, explain_tree
 from nucs.propagators.value_precede_chain_propagator import compute_domains_value_precede_chain
 from nucs.propagators.value_precede_propagator import compute_domains_value_precede
 
@@ -563,6 +566,13 @@ ALG_CIRCUIT_CHAINS = register_propagator(
     get_state_fct=get_state_circuit_chains,
     explain_fct=explain_circuit_chains,
 )
+ALG_CONNECTED = register_propagator(
+    get_triggers_min_max,
+    get_complexity_linear,
+    compute_domains_connected,
+    get_state_fct=get_state_subgraph,
+    explain_fct=explain_connected,
+)
 ALG_COUNT_EQ = register_propagator(
     get_triggers_min_max,
     get_complexity_linear,
@@ -833,6 +843,13 @@ ALG_SUM_LEQ_C = register_propagator(
     compute_domains_sum_leq_c,
     reports_changes=True,
     explain_fct=explain_sum_leq_c,
+)
+ALG_TREE = register_propagator(
+    get_triggers_min_max,
+    get_complexity_linear,
+    compute_domains_tree,
+    get_state_fct=get_state_subgraph,
+    explain_fct=explain_tree,
 )
 ALG_VALUE_PRECEDE = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_value_precede)
 ALG_VALUE_PRECEDE_CHAIN = register_propagator(

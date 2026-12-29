@@ -84,6 +84,8 @@ depends on the index sets of its arrays.
    - Chuffed (0.13.2 and 0.14.0) is wrong on some models with `div` or `mod` on negative values, and it rejects `div`
      and `mod` on a variable whose sign is not fixed. Example: `z = x mod y` with x in -7..-1 and y in 1..4 has 28
      solutions, and Chuffed 0.14.0 finds 13.
+   - Chuffed 0.14.0 accepts the subgraph with no node in `connected`, which MiniZinc and Gecode refuse, and it loses a
+     solution when two edges have the same ends. The generator makes neither form.
    - CP-SAT 9.15 gives `UNKNOWN` for a `mod` whose divisor can be negative.
    - With `s = t`, Gecode accepts t in `value_precede(s, t, x)`; the decomposition of MiniZinc forbids it. The
      generator gives two different values.

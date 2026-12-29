@@ -85,6 +85,7 @@ date and a link to the new entry.
 |---|---|---|---|
 | [`neq` and `leq_c` for a linear constraint on a difference](#neq-and-leq_c-for-a-linear-constraint-on-a-difference) | 2026-12-23 | rejected, 1% to 2% | |
 | [Splitting a wide sum into partial sums](#splitting-a-wide-sum-into-partial-sums) | 2026-12-25 | adopted, up to 1.66× | the order of the model; later buckets of the queue; the objective outside |
+| [Native `connected` and `tree`](#native-connected-and-tree) | 2026-12-29 | adopted, 22 runs won and 1 lost of 24 with `-f` | the propagator as the first one in the queue |
 
 ## The entries, by date
 
@@ -965,3 +966,54 @@ than a repair of `LcgSolver`. The same clauses, written by hand in the model, al
 
 **Lesson.** Judge a rule on other runs than those that chose it. The rule for two columns passed the criterion that was
 fixed before the first round, and failed it on the second one.
+
+### Native `connected` and `tree`
+
+*2026-12-29, #381.* **Adopted.** With `-f`, 22 runs won, 1 equal and 1 lost of 24. With the search of the model, a
+solution on 7 instances that had none.
+
+The adapter used the decompositions of the standard library: a parent and a distance for each node, and reified
+constraints. Chuffed has these two globals, and without them it also finds nothing on 7 of the 10 instances below. So
+the propagators, not the learning, make the difference.
+
+The instances are 5 of `hitori` (2025, `connected`, maximize) and 5 of `surface-based-tsp` (2026, `tree`, minimize), 60
+s for each run, 4 processes at a time. "Proved" is the time to the proof:
+
+| instance | before, `BacktrackSolver` and `--lcg` | before, `-f` | `BacktrackSolver` | `--lcg` | `-f` | Chuffed |
+|---|---|---|---|---|---|---|
+| `h11-1` | none, none | 230 | 232, proved in 0.3 s | 232, 0.4 s | 232, 0.4 s | 232, less than 0.1 s |
+| `h14-1` | none, none | none | 554 | 559 | **568** | 558 |
+| `h15-1` | none, none | none | 594, 1.4 s | 594, 1.1 s | 594, 1.1 s | 594, 0.4 s |
+| `h20-2` | none, none | none | 1,528 | 1,546 | **1,573** | 1,539 |
+| `berlin52` | none, none | 8,066 | 8,433 | 8,523 | 8,143 | 8,523 |
+| `st70` | none, none | 770 | 777 | 800 | **764** | 800 |
+| `ch130` | none, none | 7,869 | 9,031 | 9,031 | **7,737** | 9,040 |
+
+The smallest three (`h5-1`, `burma14`, `ulysses16`) are proved in less than 0.5 s. Before, `BacktrackSolver` found
+nothing on `h5-1` in 5 s. In 120 s, `berlin52` gives 8,433 with the search of the model and 8,046 with `-f`.
+
+One order of the constraints is not a result with `-f`. With 4 random orders and 20 s for each run:
+
+| instance | before | after |
+|---|---|---|
+| `h11-1` | 232, 195, 190, 221 | 232, 232, 232, 232 |
+| `h14-1` | none | 567, 565, 566, 568 |
+| `h20-2` | 1,096, none, none, none | 1,578, 1,567, 1,569, 1,565 |
+| `berlin52` | 8,218, 8,417, 8,474, 8,253 | 7,944, 8,233, 8,483, 8,207 |
+| `st70` | 804, 763, 797, 818 | 787, 757, 784, 790 |
+| `ch130` | 8,617, 8,588, 8,146, 8,423 | 7,706, 7,798, 7,704, 7,666 |
+
+The FlatZinc of `h20-2` goes from 8,561 variables and 11,404 constraints to 2,753 and 2,649, and that of `berlin52` from
+2,914 and 4,143 to 496 and 477.
+
+**The explanation counts for `connected`.** With the naive explanation, the proof of `h11-1` takes 420 conflicts in
+place of 132, and that of `h15-1` 15,400 in place of 3,336. For `tree`, the difference is small on the two proofs that
+are short enough: 1,190 in place of 1,144, and 502 in the two cases.
+
+**The speed of a call.** Unsigned indices, the other end of an edge beside its number, and local variables in the inner
+loop make a call 2.1 times faster (8.2 to 3.9 µs on a grid of 20 by 20). For the same tree, `BacktrackSolver` is then
+1.21 to 1.38 times faster on 6 instances.
+
+**What lost: the propagator as the first one in the queue.** A failure of the graph is then found early, but each call
+sees less. The trees of `BacktrackSolver` are the same, and the time is 2.3 to 9.3 times longer. A cost of n and a cost
+of n² put the propagator in the same place, after the others.

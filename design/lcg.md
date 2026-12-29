@@ -771,7 +771,7 @@ this part gives the ideas behind them. The propagators have the prefix `ALG_` in
 | `ELEMENT_EQ`, `ELEMENT_L_EQ`, `ELEMENT_L_EQ_C` | `explain_element` | [5.3] |
 | `MAX_EQ`, `MIN_EQ` | `explain_extremum` | [5.3] |
 | `ARG_MAX`, `ARG_MIN` | `explain_arg_extremum` | [5.3] |
-| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ` | `explain_<name>` | [5.3] |
+| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE` | `explain_<name>` | [5.3] |
 
 The other propagators have the naive explanation, for example `CUMULATIVE`, `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and
 `RELATION`. For `RELATION`, see [5.4].
@@ -895,6 +895,11 @@ measurements).
 - **`CIRCUIT_CHAINS`**. A label is not a possible successor of a node because another node has it, or because it starts
   the fixed chain that the node ends ([francis-circuit]). By deletion for a literal that comes from a successor that the
   same call fixed.
+- **`CONNECTED`, `TREE`**. An edge that makes a cycle is explained by the selected edges of the shortest path between
+  its ends. Two parts of the graph that no possible edge connects are explained by something selected in each part and
+  the cut around one of them: the impossible nodes and edges at its border. The part with the smallest border is the one
+  that is kept. A node (or an edge) that must be selected has the same explanation, on the graph without it. A removed
+  one is in one of the two parts, and this part needs nothing selected.
 - **`MUL_EQ`**, `x * y = z`. By deletion only: no bound that is left can be removed.
 
 The literature also has the explanations of `cumulative` ([schutt-cumulative], [schutt-ttef]), which NuCS does not have.
