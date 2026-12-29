@@ -37,9 +37,14 @@ from nucs.heuristics.variable.smallest_minimal_value_var_heuristic import smalle
 
 VAR_HEURISTIC_FCTS: list[Callable] = []
 VAR_HEURISTIC_IGNORES_BOUND: list[bool] = []  # whether the search can leave out the bound variables
+VAR_HEURISTIC_PARAMS_COLUMN_NBS: list[int | None] = []  # the columns of params[variable], None when nothing checks them
 DOM_HEURISTIC_FCTS: list[Callable] = []
+DOM_HEURISTIC_PARAMS_COLUMN_NBS: list[int | None] = []
 VAR_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
 DOM_HEURISTICS: dict[str, int] = {}  # for a selection by name, such as from the CLI
+
+# params[variable][value] is read for each value of the domain of an unbound variable, as in a table of costs
+PARAMS_COLUMN_PER_VALUE = -1
 
 # A domain heuristic returns where to split, as (kind, value); the solver applies the decision. Only the saved-value
 # heuristic reads the saved values. The pair must be int32: Numba infers `return DECISION_LE, domains[variable,
@@ -70,7 +75,12 @@ SIGN_VAR_HEURISTIC = int64(
 TYPE_VAR_HEURISTIC = types.FunctionType(SIGN_VAR_HEURISTIC)
 
 
-def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None, ignores_bound: bool = False) -> int:
+def register_var_heuristic(
+    var_heuristic_fct: Callable,
+    name: str | None = None,
+    ignores_bound: bool = False,
+    params_column_nb: int | None = None,
+) -> int:
     """
     Registers a variable heuristic by adding it function to the corresponding list of functions.
 
@@ -82,19 +92,26 @@ def register_var_heuristic(var_heuristic_fct: Callable, name: str | None = None,
                           are all bound; the search can then give a list without them, which is faster to scan, defaults
                           to False
     :type ignores_bound: bool
+    :param params_column_nb: the number of columns that the heuristic reads in params[variable], for each decision
+                             variable, or PARAMS_COLUMN_PER_VALUE; the solver then refuses a smaller table, defaults to
+                             None, no check
+    :type params_column_nb: Optional[int]
 
     :return: the index of the variable heuristic
     :rtype: int
     """
     VAR_HEURISTIC_FCTS.append(var_heuristic_fct)
     VAR_HEURISTIC_IGNORES_BOUND.append(ignores_bound)
+    VAR_HEURISTIC_PARAMS_COLUMN_NBS.append(params_column_nb)
     if name is None:
         name = var_heuristic_fct.__name__.removesuffix("_var_heuristic").upper()
     VAR_HEURISTICS[name] = len(VAR_HEURISTIC_FCTS) - 1
     return len(VAR_HEURISTIC_FCTS) - 1
 
 
-def register_dom_heuristic(dom_heuristic_fct: Callable, name: str | None = None) -> int:
+def register_dom_heuristic(
+    dom_heuristic_fct: Callable, name: str | None = None, params_column_nb: int | None = None
+) -> int:
     """
     Registers a domain heuristic by adding it function to the corresponding list of functions.
 
@@ -102,11 +119,14 @@ def register_dom_heuristic(dom_heuristic_fct: Callable, name: str | None = None)
     :type dom_heuristic_fct: Callable
     :param name: the name of the heuristic, defaults to the function name without its _dom_heuristic suffix, uppercased
     :type name: Optional[str]
+    :param params_column_nb: as in register_var_heuristic, defaults to None, no check
+    :type params_column_nb: Optional[int]
 
     :return: the index of the domain heuristic
     :rtype: int
     """
     DOM_HEURISTIC_FCTS.append(dom_heuristic_fct)
+    DOM_HEURISTIC_PARAMS_COLUMN_NBS.append(params_column_nb)
     if name is None:
         name = dom_heuristic_fct.__name__.removesuffix("_dom_heuristic").upper()
     DOM_HEURISTICS[name] = len(DOM_HEURISTIC_FCTS) - 1
@@ -141,13 +161,15 @@ def get_dom_heuristic_name(dom_heuristic: int) -> str:
 
 VAR_HEURISTIC_ACTIVITY = register_var_heuristic(activity_var_heuristic, ignores_bound=True)
 # reads the bound start times: they are a part of the load of a resource
-VAR_HEURISTIC_CRITICAL_RESOURCE = register_var_heuristic(critical_resource_var_heuristic)
+VAR_HEURISTIC_CRITICAL_RESOURCE = register_var_heuristic(critical_resource_var_heuristic, params_column_nb=2)
 VAR_HEURISTIC_DOM_WDEG = register_var_heuristic(dom_wdeg_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_FIRST_NOT_INSTANTIATED = register_var_heuristic(first_not_instantiated_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_GREATEST_DOMAIN = register_var_heuristic(greatest_domain_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE = register_var_heuristic(largest_maximal_value_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_MAX_DEGREE = register_var_heuristic(max_degree_var_heuristic, ignores_bound=True)
-VAR_HEURISTIC_MAX_REGRET = register_var_heuristic(max_regret_var_heuristic, ignores_bound=True)
+VAR_HEURISTIC_MAX_REGRET = register_var_heuristic(
+    max_regret_var_heuristic, ignores_bound=True, params_column_nb=PARAMS_COLUMN_PER_VALUE
+)
 VAR_HEURISTIC_MIN_EARLIEST_START = register_var_heuristic(min_earliest_start_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_SMALLEST_DOMAIN = register_var_heuristic(smallest_domain_var_heuristic, ignores_bound=True)
 VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE = register_var_heuristic(
@@ -157,7 +179,7 @@ VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE = register_var_heuristic(smallest_minimal_v
 
 DOM_HEURISTIC_MAX_VALUE = register_dom_heuristic(max_value_dom_heuristic)
 DOM_HEURISTIC_MID_VALUE = register_dom_heuristic(mid_value_dom_heuristic)
-DOM_HEURISTIC_MIN_COST = register_dom_heuristic(min_cost_dom_heuristic)
+DOM_HEURISTIC_MIN_COST = register_dom_heuristic(min_cost_dom_heuristic, params_column_nb=PARAMS_COLUMN_PER_VALUE)
 DOM_HEURISTIC_MIN_VALUE = register_dom_heuristic(min_value_dom_heuristic)
 DOM_HEURISTIC_RANDOM_VALUE = register_dom_heuristic(random_value_dom_heuristic)
 DOM_HEURISTIC_SAVED_VALUE = register_dom_heuristic(saved_value_dom_heuristic)

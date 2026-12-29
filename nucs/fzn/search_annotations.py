@@ -34,7 +34,6 @@ from nucs.heuristics.heuristics import (
     VAR_HEURISTIC_GREATEST_DOMAIN,
     VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
     VAR_HEURISTIC_MAX_DEGREE,
-    VAR_HEURISTIC_MAX_REGRET,
     VAR_HEURISTIC_SMALLEST_DOMAIN,
     VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
     VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
@@ -59,7 +58,9 @@ _VAR_HEURISTICS = {
     "first_fail": VAR_HEURISTIC_SMALLEST_DOMAIN,
     "dom_w_deg": VAR_HEURISTIC_DOM_WDEG,
     "anti_first_fail": VAR_HEURISTIC_GREATEST_DOMAIN,
-    "max_regret": VAR_HEURISTIC_MAX_REGRET,
+    # the difference between the two smallest values of the domain: 1 for each unbound variable, because the domains are
+    # intervals, so the first variable wins. VAR_HEURISTIC_MAX_REGRET is another rule, on costs that no annotation gives.
+    "max_regret": VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
     "smallest": VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE,
     "largest": VAR_HEURISTIC_LARGEST_MAXIMAL_VALUE,
     "occurrence": VAR_HEURISTIC_MAX_DEGREE,

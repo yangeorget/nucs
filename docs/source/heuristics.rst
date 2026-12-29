@@ -73,6 +73,34 @@ the heuristic gets all the decision variables of its search.
 
    MY_VAR_HEURISTIC = register_var_heuristic(my_var_heuristic, ignores_bound=True)
 
+Parameters
+##########
+
+:code:`params` is the two-dimensional table that the :code:`Search` gives in :code:`var_heuristic_params`, or in
+:code:`dom_heuristic_params` for a domain heuristic. Three heuristics of NuCS need one, with a row for each variable of
+the problem up to the last decision variable:
+
+- :code:`VAR_HEURISTIC_MAX_REGRET` and :code:`DOM_HEURISTIC_MIN_COST`: :code:`params[x][v]` is the cost of the value
+  :code:`v` of the variable :code:`x`. A cost that is not positive is ignored.
+- :code:`VAR_HEURISTIC_CRITICAL_RESOURCE`: :code:`params[x]` is the resource and the duration of the task :code:`x`.
+
+The compiled code does not check the indices, so the solver checks the size of the table when it is made, and raises a
+:code:`ValueError` when it is too small. To get this check for a custom heuristic, give the number of columns that it
+reads:
+
+.. code-block:: python
+   :linenos:
+
+   MY_VAR_HEURISTIC = register_var_heuristic(my_var_heuristic, params_column_nb=2)
+   MY_COST_HEURISTIC = register_dom_heuristic(my_cost_heuristic, params_column_nb=PARAMS_COLUMN_PER_VALUE)
+
+With :code:`PARAMS_COLUMN_PER_VALUE`, each unbound decision variable needs one column for each value up to the maximum
+of its initial domain, and no negative value.
+
+The FlatZinc selector :code:`max_regret` has no costs: it is the difference between the two smallest values of a domain.
+The domains of NuCS are intervals, so this difference is always 1, and :code:`fzn-nucs` reads the selector as
+:code:`input_order`.
+
 Failure-count search
 ####################
 
