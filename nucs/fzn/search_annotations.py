@@ -313,12 +313,15 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
                 Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables
             ]
     if lcg:
-        return [
+        searches = [
             Search(variables, VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)
             for variables in (annotated, remaining)
             if variables
         ]
-    return [Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables]
+    else:
+        searches = [Search(variables, VAR_HEURISTIC_DOM_WDEG) for variables in (annotated, remaining) if variables]
+    # A model with no variables gives no search. Keep the default search, as ``search_heuristics`` does.
+    return searches or list(SEARCHES_DEFAULT)
 
 
 def warm_start_values(model: FznModel) -> dict[int, int]:
