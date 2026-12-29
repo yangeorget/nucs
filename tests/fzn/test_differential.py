@@ -241,7 +241,7 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
     :return: the optimum (None when there is no solution), or the number of solutions of a satisfaction model
     :rtype: Optional[int]
     """
-    model = build_model(parse(fzn))
+    model = build_model(parse(fzn), lcg)
     last_conflict, restart_policy, _ = search_options(model, False, None, None, lcg)
     searches = search_heuristics(model)
     solver: TreeSearchSolver = (
@@ -252,6 +252,7 @@ def _solve_directly(fzn: str, lcg: bool) -> int | None:
             restart_policy=restart_policy,
             last_conflict=last_conflict,
             debug=True,
+            clauses=model.clauses,
         )
         if lcg
         else BacktrackSolver(

@@ -327,6 +327,30 @@ class TestBuiltins:
         assert [prop[1] for prop in model.problem.propagators] == [ALG_SUM_GEQ_C, ALG_SUM_LEQ_C]
         assert [prop[2] for prop in model.problem.propagators] == [[1], [1]]
 
+    @pytest.mark.parametrize(
+        "constraint,literals",
+        [
+            ("bool_clause([a, b], [c])", [(0, 1), (2, 1), (5, 0)]),  # [a >= 1], [b >= 1], [c <= 0]
+            ("bool_clause_imp([a], [b], c)", [(0, 1), (3, 0), (5, 0)]),
+            ("bool_or_imp(a, b, c)", [(0, 1), (2, 1), (5, 0)]),
+            ("array_bool_or_imp([a, b], c)", [(0, 1), (2, 1), (5, 0)]),
+        ],
+    )
+    def test_build_model_for_lcg_keeps_the_clauses(self, constraint: str, literals: list[tuple[int, int]]) -> None:
+        text = f"var bool: a;\nvar bool: b;\nvar bool: c;\nconstraint {constraint};\nsolve satisfy;"
+        model = build_model(parse(text), lcg=True)
+        assert model.clauses == [literals]
+        assert model.problem.propagators == []
+        model = build_model(parse(text))
+        assert model.clauses == []
+        assert len(model.problem.propagators) == 1
+
+    @pytest.mark.parametrize("lcg", [False, True])
+    def test_solve_fzn_bool_clause_with_no_literal(self, lcg: bool) -> None:
+        # the clause store takes no clause with no literal: it stays a propagator
+        out = solve_fzn("var bool: a :: output_var;\nconstraint bool_clause([], []);\nsolve satisfy;", lcg=lcg)
+        assert out == "=====UNSATISFIABLE=====\n"
+
     def test_solve_fzn_bool_clause_semantics_are_unchanged(self) -> None:
         out = solve_fzn(
             "var bool: a :: output_var;\nvar bool: b :: output_var;\n"

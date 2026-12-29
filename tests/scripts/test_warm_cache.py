@@ -21,6 +21,7 @@ import pytest
 from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.runner import run
+from nucs.fzn.search_annotations import uses_lcg
 from nucs.numba_helper import NUMBA_DISABLE_JIT
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
@@ -59,6 +60,9 @@ COLORING_FZN = "\n".join(
         *(f"var 1..{MYCIELSKI_VERTEX_NB}: c{v} :: output_var;" for v in range(MYCIELSKI_VERTEX_NB)),
         f"var 1..{MYCIELSKI_VERTEX_NB}: m :: output_var;",
         *(f"constraint int_ne(c{u}, c{v});" for u, v in mycielski_edges(MYCIELSKI_VERTEX_NB)),
+        # a clause that always holds: LcgSolver loads the clauses of the model before its first conflict
+        "var bool: b;",
+        "constraint bool_clause([b], [b]);",
         f"constraint array_int_maximum(m, [{', '.join(f'c{v}' for v in range(MYCIELSKI_VERTEX_NB))}]);",
         "solve minimize m;",
     ]
@@ -113,7 +117,7 @@ def jit_events_after_warm_up() -> tuple[int, int]:
     with watch_jit() as activity:
         for fzn, all_solutions, free_search, lcg in runs:
             run(
-                build_model(parse(fzn)),
+                build_model(parse(fzn), uses_lcg(free_search, lcg)),
                 io.StringIO(),
                 all_solutions=all_solutions,
                 statistics=True,

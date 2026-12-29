@@ -90,7 +90,8 @@ search is not always the better choice.
 **Lazy clause generation.** :code:`LcgSolver` (see :doc:`solvers`) learns a clause from each failure, and jumps
 back over the decisions that the clause does not need. It is the default with :code:`-f`. With :code:`--lcg`, it also
 solves a model that follows its own search annotations; the search annotations and the restart options do not
-change.
+change. With this solver, the clauses of the model (:code:`bool_clause` and the half-reified disjunctions) are not
+propagators: they go into the store of the learned clauses.
 
 .. code-block:: bash
 

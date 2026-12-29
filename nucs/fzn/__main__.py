@@ -24,6 +24,7 @@ from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.register import register
 from nucs.fzn.runner import run
+from nucs.fzn.search_annotations import uses_lcg
 from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX
 from nucs.solvers.restart_policies import RestartPolicy, parse_restart
 
@@ -178,7 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with open(args.fzn, "r") as f:
             text = f.read()
-        model = build_model(parse(text))
+        lcg = uses_lcg(args.free_search, args.lcg)
+        model = build_model(parse(text), lcg)
         run(
             model,
             sys.stdout,
@@ -193,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             last_conflict=args.last_conflict,
             free_search=args.free_search,
             restart=args.restart,
-            lcg=args.lcg,
+            lcg=lcg,
             random_seed=args.random_seed,
             start_time=start_time,
         )

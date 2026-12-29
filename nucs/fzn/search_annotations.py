@@ -137,6 +137,21 @@ RELAX_AND_RECONSTRUCT = "relax_and_reconstruct"
 RESTART_POLICY_NEIGHBORHOOD = RESTART_POLICY_FREE_SEARCH
 
 
+def uses_lcg(free_search: bool, lcg: bool | None) -> bool:
+    """
+    Returns whether LcgSolver solves the model.
+
+    :param free_search: whether the search is free (-f)
+    :type free_search: bool
+    :param lcg: whether LcgSolver solves the model, as the command line gives it, or None for the mode's default
+    :type lcg: Optional[bool]
+
+    :return: true iff LcgSolver solves the model
+    :rtype: bool
+    """
+    return (FREE_SEARCH_LCG and free_search) if lcg is None else lcg
+
+
 def search_options(
     model: FznModel, free_search: bool, last_conflict: bool | None, restart: RestartPolicy | None, lcg: bool | None
 ) -> tuple[bool, RestartPolicy, bool]:
@@ -172,9 +187,7 @@ def search_options(
             restart = RESTART_POLICY_NEIGHBORHOOD
         else:
             restart = restart_policy_of(model)
-    if lcg is None:
-        lcg = FREE_SEARCH_LCG if free_search else False
-    return last_conflict, restart, lcg
+    return last_conflict, restart, uses_lcg(free_search, lcg)
 
 
 def neighborhood_of(model: FznModel, seed: int = 0) -> RandomNeighborhood | None:

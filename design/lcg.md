@@ -16,7 +16,7 @@ in `nucs/solvers/lcg/`:
 | `decisions.py` | the decisions as literals, and the assumptions | [4.2], [4.7] |
 | `explanations.py` | the explanation of a row, and its debug check | [4.3], [7.3] |
 | `conflict_analysis.py` | the first unique implication point | [1.6], [4.5] |
-| `clause_store.py` | the learned clauses, their propagation and their reduction | [3.5], [4.4], [4.8], [6.4] |
+| `clause_store.py` | the clauses of the problem and the learned clauses, their propagation and their reduction | [3.5], [4.4], [4.8], [6.4] |
 | `lcg_solver.py` | the search loop, and what follows a conflict | [4.6], [4.7] |
 
 **The numbers of the sections.** The code refers to the sections by number, so do not change a number. They are the
@@ -345,9 +345,10 @@ in its list and as its count, and it can narrow one copy and not the other. The 
 one variable, so `VAR_SIDE` does not tell which copy the call narrowed. An exact explanation needs it: the reason of
 `[x1 >= 1]` is not the same for `x1` as an element of the list and for `x1` as the count.
 
-### 3.5 The learned-clause store
+### 3.5 The clause store
 
-The clauses are in flat arrays, CSR style, as the propagator tables are:
+The store holds the clauses of the problem and the learned clauses. They are in flat arrays, CSR style, as the
+propagator tables are:
 
 | array | shape | dtype | holds |
 |---|---|---|---|
@@ -357,7 +358,7 @@ The clauses are in flat arrays, CSR style, as the propagator tables are:
 | `clause_used` | `(C + 1,)` | uint8 | 1 for each clause that set a literal or failed since the last reduction ([6.4]) |
 | `watches` | `(2 * C,)` | int32 | for each watch, the next watch of the same node. Clause `c` owns the watches `2c` and `2c + 1`, on its first two literals |
 | `nodes`, `bound_head`, `bound_start` | | int32 | the watch lists, one node for each value of a bound ([4.8]) |
-| `unit_lits` | `(U, 2)` | int32 | the learned clauses with one literal: `[VAR_SIDE, VALUE]`; they have no watches ([4.7]) |
+| `unit_lits` | `(U, 2)` | int32 | the clauses with one literal: `[VAR_SIDE, VALUE]`; they have no watches ([4.7]) |
 | `store_top` | `(STORE_WIDTH,)` | int64 | the numbers of clauses, literals, unit clauses and nodes in use, and the number of conflicts at the next reduction |
 
 **Which bound wakes which watch.** A literal `[x >= v]` becomes false when the *upper* bound of `x` goes below `v`.
@@ -369,8 +370,9 @@ length, the conflict stays pending, the compiled loop returns `SOLVER_CLAUSES_FU
 that are full. The reduction ([6.4]) compacts the store at once: it moves the clauses that it keeps down, so no
 clause is marked as deleted.
 
-**Why the learned clauses are not propagators.** A clause is a constraint, so it could be a propagator, as the model
-clauses of a FlatZinc model are (`_post_clause`). For the learned clauses, the store is better for five reasons:
+**Why the clauses are not propagators.** A clause is a constraint, so it could be a propagator: `BacktrackSolver`, which
+has no store, gets the clauses of a FlatZinc model as sums (`_post_clause`). The store is better for five reasons. The
+first two are for all the clauses, the others for the learned ones:
 
 1. **Wake-up.** The engine wakes a propagator on each `MIN` or `MAX` change of each of its variables. A clause can
    only become unit or fail when one of its literals becomes false: `[x >= 5]` only when `x.max` goes below 5. With
@@ -396,8 +398,15 @@ would need to know which bounds changed, to visit only their watches. NuCS gives
 delta was [measured slower](experiments.md#giving-the-propagator-a-record-of-the-changes). The implication trail is a
 delta for the clauses only, and the propagators do not pay for it.
 
-The model clauses stay propagators: there are few of them, they do not change, and they wake as the other
-propagators do. Chuffed and CP-SAT divide the clauses in the same way.
+**The clauses of the problem** come from the `clauses` parameter of `LcgSolver`: the FlatZinc adapter gives it the
+clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)). They are not
+redundant, so three rules apply:
+
+- **Each search loads them again** (`_store_problem_clauses`), because a new search empties the store ([4.7]).
+- **The reduction never deletes them**: they have the LBD of the nogoods of the decisions ([6.4]).
+- **They are simplified one time, with the root domains** (`simplify_clauses`). The watches of a clause must be on
+  literals that are not false at the root, because no row of the trail tells that such a literal is false. A clause with
+  one literal left goes to `unit_lits`, and a clause with no literal left gives a unit clause that is false at the root.
 
 ### 3.6 Activities
 
@@ -610,8 +619,9 @@ The propagation then continues at level `L`.
   literals. It does not find the clauses with one literal: they have no second watch, and nothing wakes them. Thus
   `unit_lits` keeps them ([3.5]), and `_record_root` applies them again after each reset, before the root propagation
   (`apply_units`). Without this, the solver of [1.11] would forget `v = 0` at the first restart.
-- **A new search** empties the store. A clause is valid only in the search that learned it: it can remove the solutions
-  found before it, or those not better than the best one.
+- **A new search** empties the store of its learned clauses. Such a clause is valid only in the search that learned it: it
+  can remove the solutions found before it, or those not better than the best one. The clauses of the problem stay
+  ([3.5]).
 - **Neighborhoods** (Large Neighborhood Search). A fixing at the root would be a fact of level 0, and a clause learned
   from it would remove solutions of the next neighborhoods. Thus the fixings are **assumptions**, as in MiniSat: at
   level 0, before the decisions of the heuristics, `decide_assumptions` fixes all the variables of the neighborhood with
@@ -930,7 +940,7 @@ comes after 2,000 conflicts, and each interval is 300 conflicts longer than the 
 
 **At a conflict interval, not at a restart.** At a restart, no clause is the reason of a row that the analysis can
 explain, so a reduction there would need no test. But a search can have no restart: most models have no restart
-annotation. Thus the reduction runs between two conflicts, at any level, as in MiniSat and Glucose, and it needs three
+annotation. Thus the reduction runs between two conflicts, at any level, as in MiniSat and Glucose, and it needs four
 rules:
 
 - **Locked clauses.** A clause that is the reason of a row of the implication trail (`REASON_CLAUSE`) is kept: the
@@ -943,6 +953,7 @@ rules:
   let the search find the solution again. These clauses are stored with an LBD of 0 (`KEPT_CLAUSE_LBD`), which the
   reduction always keeps. The test is on the kind of the conflict, so the clauses of the other nogoods of the decisions
   are kept too: the constraints imply them, but they are rare.
+- **The clauses of the problem.** No other part of the solver knows them ([3.5]), so they have the same LBD of 0.
 
 **By use.** A reduction keeps what the search uses, and deletes what it does not use first, as the used mark of
 CaDiCaL ([cadical]) does:
@@ -950,8 +961,8 @@ CaDiCaL ([cadical]) does:
 1. **The mark** (`clause_used`), one byte for each clause. The walk of [4.4] sets it when the clause sets a literal or
    fails; `attach_clause` does not, because each new clause sets its literal once at the backjump. The walk only writes
    the mark, and never reads it.
-2. **Kept:** the locked clauses, the nogoods of the decisions, and the clauses that are marked and have an LBD of at
-   most 2 (the "glue" clauses, `REDUCTION_GLUE_LBD`).
+2. **Kept:** the locked clauses, the clauses of the problem, the nogoods of the decisions, and the clauses that are
+   marked and have an LBD of at most 2 (the "glue" clauses, `REDUCTION_GLUE_LBD`).
 3. **Candidates:** all the others. The order of deletion: the clauses with no mark first, then the highest LBD, then the
    oldest. The first half goes.
 4. **After the reduction**, the marks of the kept clauses are cleared: each window starts again.
@@ -1143,7 +1154,7 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
 [3.2]: #32-literal-encoding
 [3.3]: #33-the-implication-trail
 [3.4]: #34-reasons
-[3.5]: #35-the-learned-clause-store
+[3.5]: #35-the-clause-store
 [3.6]: #36-activities
 [Part 4]: #part-4--the-algorithms
 [4.1]: #41-the-propagation-loop-lcg_algorithm

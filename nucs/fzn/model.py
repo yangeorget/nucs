@@ -109,10 +109,16 @@ class FznModel:
     A symbol table and NuCS problem built from parsed FlatZinc statements.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, lcg: bool = False) -> None:
         """
         Inits an empty model.
+
+        :param lcg: whether LcgSolver will solve the model: the clauses are then not in the problem, but in the clauses
+                    attribute, which the solver needs. Defaults to False
+        :type lcg: bool
         """
+        self.lcg = lcg
+        self.clauses: list[list[tuple[int, int]]] = []  # as (var_side, value) literals, see LcgSolver
         self.problem = Problem([])
         self.consts: dict[str, int | list[int]] = {}
         self.vars: dict[str, int] = {}
@@ -620,14 +626,16 @@ def _index_set_bounds(decl: ArrayDecl, ann) -> tuple[int, int]:  # type: ignore[
     return 1, len(decl.elems)
 
 
-def build_model(statements: list[Statement]) -> FznModel:
+def build_model(statements: list[Statement], lcg: bool = False) -> FznModel:
     """
     Builds a :class:`FznModel` from parsed statements.
 
     :param statements: the parsed statements
     :type statements: List[Statement]
+    :param lcg: whether LcgSolver will solve the model (see FznModel), defaults to False
+    :type lcg: bool
 
     :return: the built model
     :rtype: FznModel
     """
-    return FznModel().build(statements)
+    return FznModel(lcg).build(statements)

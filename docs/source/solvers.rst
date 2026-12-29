@@ -75,8 +75,20 @@ It takes the same searches, restart policy, last-conflict and neighborhood param
 and finds the same solutions and optima, with another tree. Its propagation is always bound consistency. The fixings
 of a neighborhood are not facts of the root but assumptions: decisions on one level before those of the heuristics.
 Thus a learned clause has the negation of each fixing that it uses and stays true in the next neighborhoods, and the
-empty clause still proves the optimum. It has one more parameter, :code:`activity_decay`, for :code:`VAR_HEURISTIC_ACTIVITY`, a variable
-heuristic that only :code:`LcgSolver` feeds (see :doc:`heuristics`).
+empty clause still proves the optimum.
+
+It has two more parameters. :code:`activity_decay` is for :code:`VAR_HEURISTIC_ACTIVITY`, a variable heuristic that only
+:code:`LcgSolver` feeds (see :doc:`heuristics`). :code:`clauses` gives clauses that each solution must satisfy, in
+addition to the propagators of the problem. They go into the store with the learned clauses, where a clause costs less
+than a propagator. A literal is a pair: :code:`(2 * x + DOMAIN_MIN, v)` is x >= v, and :code:`(2 * x + DOMAIN_MAX, v)`
+is x <= v. For example, "x >= 3 or y <= 5":
+
+.. code-block:: python
+   :linenos:
+
+   solver = LcgSolver(problem, clauses=[[(2 * x + DOMAIN_MIN, 3), (2 * y + DOMAIN_MAX, 5)]])
+
+:code:`BacktrackSolver` has no such parameter: post the clause as a propagator there.
 
 .. code-block:: python
    :linenos:

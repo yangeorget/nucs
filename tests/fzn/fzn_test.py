@@ -63,7 +63,7 @@ def solve_fzn(
     """
     out = io.StringIO()
     run(
-        build_model(parse(fzn)),
+        build_model(parse(fzn), lcg),
         out,
         all_solutions=all_solutions,
         num_solutions=num_solutions,

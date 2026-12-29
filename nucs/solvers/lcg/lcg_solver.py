@@ -49,7 +49,9 @@ from nucs.solvers.lcg.clause_store import (
     apply_units,
     assert_literal,
     attach_clause,
+    rebuild_nodes,
     reduce_clause_store,
+    simplify_clauses,
     store_clause,
     store_has_room,
     store_unit,
@@ -108,7 +110,7 @@ from nucs.solvers.lcg.lcg_algorithm import (
     PROBLEM_ITRAIL_FULL,
     lcg_algorithm,
 )
-from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, lit_negate
+from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH, lit_negate
 from nucs.solvers.neighborhoods import RandomNeighborhood
 from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
@@ -184,6 +186,7 @@ class LcgSolver(TreeSearchSolver):
         activity_decay: float = ACTIVITY_DECAY_DEFAULT,
         debug: bool = False,
         neighborhood: RandomNeighborhood | None = None,
+        clauses: Sequence[Sequence[tuple[int, int]]] = (),
     ):
         """
         Initializes the solver.
@@ -218,6 +221,11 @@ class LcgSolver(TreeSearchSolver):
                              Its fixings are assumptions, so an exhausted neighborhood restarts, and the empty clause
                              still proves the optimum.
         :type neighborhood: Optional[RandomNeighborhood]
+        :param clauses: clauses that each solution must satisfy, in addition to the propagators of the problem, defaults
+                        to none. Each one is a sequence of (var_side, value) literals, as in learned_clauses: 2 * x + side
+                        and v, for [x >= v] with the side DOMAIN_MIN and for [x <= v] with DOMAIN_MAX. They are in the
+                        clause store with the learned clauses, and the reductions keep them.
+        :type clauses: Sequence[Sequence[Tuple[int, int]]]
         """
         # before TreeSearchSolver.__init__, which calls _record_root
         self.itrail, self.itrail_top, self.itrail_last = allocate_itrail(problem.domain_nb)
@@ -239,7 +247,7 @@ class LcgSolver(TreeSearchSolver):
             self.unit_lits,
             self.store_top,
             self.clause_head,
-        ) = allocate_clause_store(problem.domain_nb)
+        ) = allocate_clause_store(problem.domain_nb, len(clauses), sum(map(len, clauses)))
         # it grows at each reduction
         self.reduction_interval = REDUCTION_FIRST
         # 1 when a unit clause is false at the root
@@ -253,6 +261,12 @@ class LcgSolver(TreeSearchSolver):
             problem, searches, log_level, weight_decay, restart_policy, last_conflict, activity_decay, neighborhood
         )
         logger.info(f"{type(self).__name__} uses an activity decay of {activity_decay}")
+        self.problem_lits, self.problem_lit_nbs, self.problem_units = simplify_clauses(
+            clauses, self.problem.initial_domains
+        )
+        logger.info(
+            f"The clause store starts with {len(self.problem_lit_nbs)} clauses and {len(self.problem_units)} unit clauses"
+        )
         # as compute_domains_addrs: only the algorithms of the problem, a placeholder without the JIT
         self.explain_addrs = addresses_from_functions(
             EXPLAIN_FCTS, SIGN_EXPLAIN, np.unique(self.problem.propagator_infos[:, INFO_ALGORITHM]), ALG_DUMMY
@@ -366,10 +380,10 @@ class LcgSolver(TreeSearchSolver):
 
     def _start_search(self) -> None:
         """
-        Empties the clause store, and the debug log, before a new search.
+        Empties the clause store of its learned clauses, and the debug log, before a new search.
 
-        A clause is valid only in the search that learned it: it can remove the solutions found before it, or those not
-        better than the best one.
+        A learned clause is valid only in the search that learned it: it can remove the solutions found before it, or
+        those not better than the best one. The clauses of the problem are always valid.
         """
         self.store_top.fill(0)
         self.reduction_interval = REDUCTION_FIRST
@@ -380,6 +394,38 @@ class LcgSolver(TreeSearchSolver):
         self.bound_start.fill(0)
         self.clause_log_top.fill(0)
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
+        self._store_problem_clauses()
+
+    def _store_problem_clauses(self) -> None:
+        """
+        Puts the clauses of the problem in the empty store, and links their watches.
+
+        Each literal is not false at the root, so the watches can be on any two of them.
+        """
+        unit_nb = len(self.problem_units)
+        self.unit_lits[:unit_nb] = self.problem_units
+        self.store_top[STORE_UNIT_NB] = unit_nb
+        clause_nb = len(self.problem_lit_nbs)
+        if clause_nb == 0:
+            return
+        lit_nb = len(self.problem_lits)
+        self.clause_lits[:lit_nb, :LIT_WIDTH] = self.problem_lits
+        self.clause_start[1 : clause_nb + 1] = np.cumsum(self.problem_lit_nbs)
+        self.clause_lbd[:clause_nb] = KEPT_CLAUSE_LBD
+        self.clause_used[:clause_nb] = 0
+        self.store_top[STORE_CLAUSE_NB] = clause_nb
+        self.store_top[STORE_LIT_NB] = lit_nb
+        rebuild_nodes(
+            self.clause_lits,
+            self.clause_start,
+            self.bound_head,
+            self.nodes,
+            self.bound_start,
+            self.watches,
+            self.store_top,
+            self.itrail,
+            0,  # the root has no row yet
+        )
 
     def _reset_to_root(self) -> None:
         """

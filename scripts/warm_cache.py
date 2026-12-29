@@ -32,6 +32,7 @@ from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.model import build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.runner import run
+from nucs.fzn.search_annotations import uses_lcg
 from nucs.heuristics.heuristics import DOM_HEURISTIC_FCTS, SIGN_DOM_HEURISTIC, SIGN_VAR_HEURISTIC, VAR_HEURISTIC_FCTS
 from nucs.numba_helper import addresses_from_functions
 from nucs.problems.problem import Problem
@@ -52,13 +53,17 @@ from nucs.solvers.solver import OPTIM_RESET
 # 9 pigeons in 8 holes: LcgSolver needs about 15,000 conflicts to prove it, so the clause reduction runs and the stores
 # grow
 PIGEON_NB = 9
-# an optimization model, so that the solvers compile the objective bound and the walk to the optimum
+# an optimization model, so that the solvers compile the objective bound and the walk to the optimum; its clause goes to
+# the clause store of LcgSolver, which links the watches before the search
 OPTIMIZATION_FZN = """var 0..9: x :: output_var;
 var 0..9: y :: output_var;
 var 0..18: z :: output_var;
+var bool: b;
+var bool: c;
 constraint int_lin_eq([1, 1, -1], [x, y, z], 0);
 constraint int_ne(x, y);
 constraint int_lin_le([-1, -2], [x, y], -7);
+constraint bool_clause([b, c], []);
 solve :: int_search([x, y], input_order, indomain_min, complete) minimize z;
 """
 # the modes of fzn-nucs: the search of the model with each solver, all the solutions, and the free search
@@ -98,7 +103,7 @@ def warm() -> None:
     for fzn in (pigeonhole_fzn(PIGEON_NB), OPTIMIZATION_FZN):
         for all_solutions, free_search, lcg in FZN_MODES:
             run(
-                build_model(parse(fzn)),
+                build_model(parse(fzn), uses_lcg(free_search, lcg)),
                 io.StringIO(),
                 all_solutions=all_solutions,
                 statistics=True,
