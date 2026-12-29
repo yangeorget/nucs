@@ -93,7 +93,9 @@ solves a model that follows its own search annotations; the search annotations a
 change. With this solver, the clauses of the model (:code:`bool_clause` and the half-reified disjunctions) are not
 propagators: they go into the store of the learned clauses. There is one exception: they stay propagators when a search
 annotation has the selector :code:`occurrence`, :code:`most_constrained` or :code:`dom_w_deg`, which count or weigh the
-propagators of a variable.
+propagators of a variable. When some columns of a small table are functions of the same variable (:code:`div`,
+:code:`mod`, or a sum with a constant), the store also gets redundant clauses on the values of this variable. With them,
+a learned clause can exclude one value inside a domain.
 
 .. code-block:: bash
 

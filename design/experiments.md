@@ -77,6 +77,7 @@ date and a link to the new entry.
 | [Deleting all the learned clauses that the search did not use](#deleting-all-the-learned-clauses-that-the-search-did-not-use) | 2026-12-11 | rejected, 0.95× | |
 | [The conflict analysis without reference counts](#the-conflict-analysis-without-reference-counts) | 2026-12-15 | adopted, 1.79× | |
 | [The clauses of the model in the clause store](#the-clauses-of-the-model-in-the-clause-store) | 2026-12-29 | adopted, 12 runs won and 5 lost of 24 with `-f` | |
+| [Clauses on the values of the variables of a table](#clauses-on-the-values-of-the-variables-of-a-table) | 2026-12-29 | adopted around a join, 18 runs won of 18 on `orthorio` | the clauses for all the small tables; one 0/1 variable for each row |
 
 **The FlatZinc adapter**
 
@@ -918,3 +919,49 @@ conflict 2 to 7 times more expensive.
 
 **A trap of the measurement.** `NUMBA_CACHE_DIR` can be a relative path. A run in a temporary directory then has an empty
 cache, and all its time goes into the compilation. Look at the number of conflicts before you read an objective.
+
+### Clauses on the values of the variables of a table
+
+*2026-12-29, #380.* **Adopted.** Only around a join: 18 runs won of 18 on `orthorio`, no effect elsewhere.
+
+A table cannot remove a value inside an interval domain, and no learned clause can say it. The adapter can add 0/1
+variables for the values and clauses for the tables ([the encoding](lcg.md#54-clauses-on-the-values-of-the-variables)).
+The question was: for which tables? Three rules were measured with `LcgSolver`, on the instances of the MiniZinc
+Challenge archive that have tables, 4 processes at a time, in a random order. The cells are the runs won, equal and lost
+against no clauses:
+
+| rule | runs, without `orthorio` | `--lcg` | `-f` |
+|---|---|---|---|
+| all the tables of at most 200 values and 2,000 rows | 18 instances, 1 order, 15 s | 1, 14, 3 | 2, 10, 6 |
+| the tables with two columns after a join, or without one | 12 instances, 3 orders, 10 s | 9, 24, 3 | 12, 14, 10 |
+| the same rule, 3 new orders | 12 instances, 3 orders, 10 s | 8, 25, 3 | 10, 14, 12 |
+| **the tables around a join** | the same model as before | | |
+
+- **All the tables.** A table with three columns or more needs one 0/1 variable for each row. On `spot5` 509, with 3,927
+  such tables, the conflicts per second go from 9,400 to 900.
+- **Two columns.** The encoding is 4 to 30 times smaller, and the first round looked good. The second round, on new
+  orders of the constraints, did not confirm it: with `-f`, the two rounds together have 22 runs won and 22 lost. The
+  gain with `--lcg` is small (for example 180096 to 180071 on a `spot5`). `black-hole` does 30 to 40% fewer conflicts
+  per second.
+- **Around a join.** Only the models with a join get clauses: `orthorio`, `is` and `code-generator`. 58 of 67 FlatZinc
+  models are identical to those without the clauses.
+
+`orthorio`, 15 s, with 3 random orders of the constraints. Each cell has the objective (min) of the 3 runs:
+
+| instance | `--lcg` before | `--lcg` after | `-f` before | `-f` after |
+|---|---|---|---|---|
+| `challenge_01` | 48, 48, none | 43, 43, 43, proved in 4.1 to 4.5 s | 48, 45, 47 | 43, 43, 43, proved in 12.8 to 14.1 s |
+| `challenge_03` | none | 50, 50, 50 | 57, 57, 57 | 52, 52, 51 |
+| `challenge_04` | none | 58, 58, 58 | none | 59, 60, 58 |
+
+In 120 s, `challenge_04` gives 56 with `--lcg` (none before) and 56 with `-f` (61 before). On 5 instances of `is` with 3
+orders, and on 2 of `code-generator`, all the 34 runs are equal; `is` takes less than 0.3 s.
+
+**Each part helps.** Without the clauses of the elements and of the permutation, `challenge_04` gives 61 in place of 58
+with `--lcg`, and `challenge_01` is not proved in 15 s.
+
+**What it is.** The join applies to one family of models in the archive, so this is a reformulation of `orthorio` more
+than a repair of `LcgSolver`. The same clauses, written by hand in the model, also helped Chuffed.
+
+**Lesson.** Judge a rule on other runs than those that chose it. The rule for two columns passed the criterion that was
+fixed before the first round, and failed it on the second one.

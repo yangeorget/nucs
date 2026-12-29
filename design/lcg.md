@@ -399,10 +399,11 @@ delta was [measured slower](experiments.md#giving-the-propagator-a-record-of-the
 delta for the clauses only, and the propagators do not pay for it.
 
 **The clauses of the problem** come from the `clauses` parameter of `LcgSolver`: the FlatZinc adapter gives it the
-clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)). The degree and
-the failure weight of a variable count its propagators, so they do not see these clauses: the adapter keeps the clauses
-as propagators when the search of the model reads one of the two (`DEGREE_SELECTORS`). The clauses are not redundant, so
-three rules apply:
+clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)), and redundant
+clauses for some of its tables ([5.4]). The degree and the failure weight of a variable count its propagators, so they
+do not see these clauses: when the search of the model reads one of the two (`DEGREE_SELECTORS`), the adapter keeps the
+clauses of the model as propagators, and adds no redundant one. The clauses of the model are not redundant, so three
+rules apply:
 
 - **Each search loads them again** (`_store_problem_clauses`), because a new search empties the store ([4.7]).
 - **The reduction never deletes them**: they have the LBD of the nogoods of the decisions ([6.4]).
@@ -773,7 +774,7 @@ this part gives the ideas behind them. The propagators have the prefix `ALG_` in
 | `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ` | `explain_<name>` | [5.3] |
 
 The other propagators have the naive explanation, for example `CUMULATIVE`, `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and
-`RELATION`.
+`RELATION`. For `RELATION`, see [5.4].
 
 **Which one to write next.** The statistics count the explanations of each propagator
 (`LCG_PROPAGATOR_EXPLANATION_NB_<NAME>`). A propagator with the naive explanation and a large share of the explanations
@@ -897,6 +898,41 @@ measurements).
 - **`MUL_EQ`**, `x * y = z`. By deletion only: no bound that is left can be removed.
 
 The literature also has the explanations of `cumulative` ([schutt-cumulative], [schutt-ttef]), which NuCS does not have.
+
+### 5.4 Clauses on the values of the variables
+
+`RELATION` has the naive explanation, but a better one would not repair the real limit: a literal is a bound ([1.2]). A
+table that forbids the value 3 of `x` in 0..5 cannot say it, and no learned clause can say "`x` is not 3". So the
+FlatZinc adapter adds redundant clauses around some tables (`nucs/fzn/value_clauses.py`), when `LcgSolver` solves the
+model. The propagators stay.
+
+**The join starts everything.** Often, some columns of a table are functions of one variable `x`: the quotient and the
+remainder of a cell number give the line and the column of the cell. The propagator of the table then speaks of the line
+and of the column, and the other constraints speak of the cell. When `int_div`, `int_mod` and the linear equalities that
+define a variable show such functions, their columns become one column on `x`. If two columns are left at most, the new
+table gets clauses. The clauses then continue on the same variables:
+
+- **Table on two variables**, a joined one or another one that has a variable of a joined one: each value of one
+  variable needs one of the values that the rows give with it.
+- **Element**, `y = l[i]`, when the values of `i` have literals: if `i = v`, then `l[v]` and `y` have the same value.
+- **Permutation**, an `all_different` with as many values as variables, one of which has literals: one of the variables
+  has each value.
+
+**The literals.** Each possible value `v` of a variable `x` of these constraints gets a literal, true iff `x = v`. For
+the first and the last value it is a bound literal, `[x <= v]` or `[x >= v]`. For another one it is a new 0/1 variable
+`b`, with three clauses: `b -> x >= v`, `b -> x <= v`, and `b` or `x <= v - 1` or `x >= v + 1`. When `b` is false, the
+third clause moves a bound of `x` that reaches `v` past it. So no propagator links `b` to `x`. The values that no row
+permits have no literal: a clause `x <= v` or `x >= w` removes a hole between the values `v` and `w`.
+
+**A model with no join gets no clauses.** Around a join, the clauses decide whether the search finds a solution
+([the measurements](experiments.md#clauses-on-the-values-of-the-variables-of-a-table)). On the other tables with two
+columns, they win as often as they lose with `-f`. A table with three columns or more needs one 0/1 variable for each
+row, and these variables cost more than they give. The other limits are 200 values for a variable and 2,000 rows
+(`MAX_VALUE_NB`, `MAX_ROW_NB`). `BacktrackSolver` does not get the clauses: without learning, they gave fewer failures,
+but a longer solve.
+
+The new variables are the last ones of the problem, so the search of the model fixes them after its own variables, by
+propagation. With `-f`, the activity search can branch on them, after the variables of the search annotations ([6.3]).
 
 ## Part 6 — Search with learning
 
@@ -1171,9 +1207,11 @@ A shorter student lecture that goes from CP to SAT to LCG: [Lal, *From CP to SAT
 [5.1]: #51-reified-and-half-reified-comparisons
 [5.2]: #52-linear-inequalities
 [5.3]: #53-the-other-propagators
+[5.4]: #54-clauses-on-the-values-of-the-variables
 [Part 6]: #part-6--search-with-learning
 [6.1]: #61-activity
 [6.2]: #62-value-choice
+[6.3]: #63-restarts-and-the-free-search-of-fzn-nucs
 [6.4]: #64-clause-database-reduction
 [7.3]: #73-a-debug-mode-for-explanations
 [proposal 4.8]: proposals/lcg.md#48-watches-by-threshold-step-23

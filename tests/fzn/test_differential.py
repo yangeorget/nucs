@@ -507,6 +507,18 @@ def _table(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]
     return [f"constraint table([{', '.join(columns)}], [| {' | '.join(rows)} |]);"]
 
 
+def _table_of_functions(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # a table on a variable, and on the quotient and the remainder of another one: LcgSolver joins these two columns
+    x, y = rng.sample(xs, 2)
+    size = rng.randint(2, 3)
+    rows = [
+        f"{rng.randint(lo, hi)}, {rng.randint(0, (hi - lo) // size)}, {rng.randrange(size)}"
+        for _ in range(rng.randint(6, 14))
+    ]
+    columns = f"[{x}, ({y} - {lo}) div {size}, ({y} - {lo}) mod {size}]"
+    return [f"constraint table({columns}, [| {' | '.join(rows)} |]);"]
+
+
 def _order(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
     a, b, c, d = rng.sample(xs, 4)
     # two values: with s = t, Gecode accepts t, and the decomposition of MiniZinc forbids it
@@ -708,6 +720,7 @@ CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]
     _element,
     _count,
     _table,
+    _table_of_functions,
     _order,
     _scheduling,
     _regular,
