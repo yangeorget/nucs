@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -949,3 +950,40 @@ def test_graph_global_needs_no_shift_variables(model, constraint, variable_nb, t
     problem = build_model(parse(fzn)).problem
     assert len(problem.domains) == variable_nb
     assert not any(prop[1] == ALG_ADD_C_EQ for prop in problem.propagators)
+
+
+@pytest.mark.skipif(MINIZINC is None, reason="minizinc is not installed")
+@pytest.mark.parametrize("options", [["-f"], ["-f", "--lcg"]])
+@pytest.mark.parametrize(
+    "model,expected",
+    [
+        # MiniZinc fixes x at compile time, so the FlatZinc has no variables
+        ("var 1..3: x;\nconstraint x = 2;\nsolve satisfy;\n", "----------"),
+        ("constraint false;\nsolve satisfy;\n", "=====UNSATISFIABLE====="),
+    ],
+)
+def test_free_search_solves_a_flatzinc_with_no_variables(options, model, expected, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The free search (-f) solves a FlatZinc with no variables instead of crashing (#326)."""
+    assert MINIZINC is not None
+    model_path = tmp_path / "model.mzn"
+    model_path.write_text(model)
+    fzn_path = tmp_path / "model.fzn"
+    env = dict(os.environ, MZN_SOLVER_PATH=SHARE_DIR)
+    compiled = subprocess.run(
+        [MINIZINC, "-c", "--solver", "nucs", str(model_path), "-o", str(fzn_path)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run(
+        [sys.executable, "-m", "nucs.fzn", *options, str(fzn_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert expected in result.stdout

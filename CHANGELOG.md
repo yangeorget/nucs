@@ -252,6 +252,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`fzn-nucs -f` stopped with `ValueError: need at least one array to concatenate` on a FlatZinc with no variables.**
+  For example, `var 1..3: x; constraint x = 2; solve satisfy;`, where MiniZinc fixes `x` at compile time. Without
+  `-f`, the same FlatZinc solved correctly. `free_search_heuristics` keeps only the searches that have variables, so a
+  model with no variables gave no search, and `flatten_arrays` cannot concatenate zero arrays. The free search now
+  keeps the default search when it has no search, as `search_heuristics` does. The bug was found during the timings
+  of #325.
 - **The FlatZinc selector `max_regret` gave arbitrary choices.** `fzn-nucs` used `VAR_HEURISTIC_MAX_REGRET`, which reads
   a table of costs, but an annotation gives no costs: the compiled code read memory outside an empty table, and two runs
   could give another first solution. The solutions were correct. In MiniZinc, `max_regret` is the difference between the
