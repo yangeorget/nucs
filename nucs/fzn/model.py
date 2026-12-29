@@ -19,6 +19,7 @@ equal variables, and posts each constraint through the builtin registry.
 
 from dataclasses import dataclass
 from functools import cached_property
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -26,6 +27,7 @@ from numpy.typing import NDArray
 from nucs.fzn.builtins import BUILTINS
 from nucs.fzn.errors import FznParseError, FznUnsupportedError
 from nucs.fzn.parser import (
+    Ann,
     ArrayAccess,
     ArrayDecl,
     Constraint,
@@ -44,6 +46,8 @@ from nucs.propagators.propagators import ALG_MEMBER
 # The builtins that state that two variables are equal: an equality class gives them for free. int_lin_eq can also state
 # it (see _alias_operands).
 _ALIAS_BUILTINS = ("bool2int", "bool_eq", "int_eq")
+# The variable selectors that count or weigh the propagators of a variable: they do not see the clauses of a clause store.
+DEGREE_SELECTORS = ("occurrence", "most_constrained", "dom_w_deg")
 
 
 @dataclass(frozen=True)
@@ -109,10 +113,17 @@ class FznModel:
     A symbol table and NuCS problem built from parsed FlatZinc statements.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, lcg: bool = False) -> None:
         """
         Inits an empty model.
+
+        :param lcg: whether LcgSolver will solve the model: the clauses are then not in the problem, but in the clauses
+                    attribute, which the solver needs, unless the search uses one of DEGREE_SELECTORS. Defaults to False
+        :type lcg: bool
         """
+        self.lcg = lcg
+        self.stores_clauses = lcg  # build changes it for a search that uses one of DEGREE_SELECTORS
+        self.clauses: list[list[tuple[int, int]]] = []  # as (var_side, value) literals, see LcgSolver
         self.problem = Problem([])
         self.consts: dict[str, int | list[int]] = {}
         self.vars: dict[str, int] = {}
@@ -155,6 +166,7 @@ class FznModel:
                 self.solve = statement
             elif isinstance(statement, Constraint):
                 constraints.append(statement)
+        self.stores_clauses = self.lcg and not _has_degree_selector(self.solve.annotations)
         # after all the declarations, so that the forward references resolve
         constraints = self._absorb_aliases(constraints) + self.deferred_constraints
         self._allocate_variables()
@@ -620,14 +632,34 @@ def _index_set_bounds(decl: ArrayDecl, ann) -> tuple[int, int]:  # type: ignore[
     return 1, len(decl.elems)
 
 
-def build_model(statements: list[Statement]) -> FznModel:
+def _has_degree_selector(terms: list[Any]) -> bool:
+    """
+    Returns whether a search annotation, at any depth, uses one of DEGREE_SELECTORS.
+
+    :param terms: the annotations of the solve item, or the arguments of one of them
+    :type terms: list[Any]
+
+    :return: true iff one of the terms is such a selector or contains one
+    :rtype: bool
+    """
+    for term in terms:
+        if isinstance(term, (Id, Ann)) and term.name in DEGREE_SELECTORS:
+            return True
+        if _has_degree_selector(term if isinstance(term, list) else term.args if isinstance(term, Ann) else []):
+            return True
+    return False
+
+
+def build_model(statements: list[Statement], lcg: bool = False) -> FznModel:
     """
     Builds a :class:`FznModel` from parsed statements.
 
     :param statements: the parsed statements
     :type statements: List[Statement]
+    :param lcg: whether LcgSolver will solve the model (see FznModel), defaults to False
+    :type lcg: bool
 
     :return: the built model
     :rtype: FznModel
     """
-    return FznModel().build(statements)
+    return FznModel(lcg).build(statements)

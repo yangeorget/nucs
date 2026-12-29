@@ -20,6 +20,8 @@ import signal
 import socket
 import threading
 import time
+from collections.abc import Callable
+from functools import partial
 from typing import TextIO
 
 from numpy.typing import NDArray
@@ -78,7 +80,7 @@ def run(
 
     All the output that the FlatZinc interface defines goes to ``out``; stderr is for diagnostics.
 
-    :param model: the built model
+    :param model: the built model; one built for LcgSolver must have it as its solver (see build_model)
     :type model: FznModel
     :param out: the solution output stream
     :type out: TextIO
@@ -132,8 +134,10 @@ def run(
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
-    solver_class: type[LcgSolver | BacktrackSolver] = LcgSolver if lcg else BacktrackSolver
-    solver = solver_class(
+    if model.stores_clauses and not lcg:
+        raise ValueError("the clauses of a model built for LcgSolver are not in its problem")
+    new_solver: Callable[..., TreeSearchSolver] = partial(LcgSolver, clauses=model.clauses) if lcg else BacktrackSolver
+    solver = new_solver(
         model.problem,
         searches=searches,
         log_level="ERROR",

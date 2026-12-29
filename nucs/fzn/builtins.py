@@ -21,6 +21,7 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.parser import Term
 from nucs.propagators.propagators import (
@@ -453,9 +454,11 @@ def _bool_not(model: "FznModel", args: list[Term]) -> None:
 
 def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
     """
-    Posts the clause (or of pos) or (or of not neg) as sum(pos) - sum(neg) >= 1 - len(neg).
+    Posts the clause (or of pos) or (or of not neg).
 
-    Through ``_post_linear``, so that a single-polarity clause uses the sum propagator.
+    A model for LcgSolver keeps the clause for the clause store. Else the clause is sum(pos) - sum(neg) >= 1 - len(neg),
+    through ``_post_linear``, so that a single-polarity clause uses the sum propagator. So is a clause with no literal,
+    which the clause store does not take.
 
     :param model: the model
     :type model: FznModel
@@ -464,6 +467,10 @@ def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
     :param neg: the negative literals
     :type neg: list[int]
     """
+    if model.stores_clauses and pos + neg:
+        # the literals [b >= 1] and [b <= 0]
+        model.clauses.append([((b << 1) | DOMAIN_MIN, 1) for b in pos] + [((b << 1) | DOMAIN_MAX, 0) for b in neg])
+        return
     coeffs = [1] * len(pos) + [-1] * len(neg)
     _post_linear(model, coeffs, pos + neg, 1 - len(neg), ALG_LINEAR_GEQ_C, ALG_SUM_GEQ_C, ALG_SUM_LEQ_C)
 

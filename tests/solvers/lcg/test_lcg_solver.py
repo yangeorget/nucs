@@ -327,6 +327,40 @@ class TestLcgSolver:
         assert sorted(tuple(solution.tolist()) for solution in solver.find_all()) == expected
         assert solver.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] > 0
 
+    def test_clauses_against_brute_force(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The clauses of the problem on small boxes, with a propagator. The second search must have them too: each search
+        # empties the store. Frequent reductions must keep them.
+        monkeypatch.setattr(lcg_solver, "REDUCTION_FIRST", 2)
+        monkeypatch.setattr(lcg_solver, "REDUCTION_INCREMENT", 1)
+        rng = random.Random(20261228)
+        reduction_nb = 0
+        for _ in range(100):
+            bounds = [(lo, lo + rng.randint(0, 3)) for lo in (rng.randint(-2, 2) for _ in range(4))]
+            clauses = [
+                [(rng.randrange(8), rng.randint(-3, 6)) for _ in range(rng.randint(1, 4))]
+                for _ in range(rng.randint(1, 8))
+            ]
+            problem = Problem(bounds)
+            problem.add_propagator(ALG_NEQ, [0, 1], [0])
+            expected = [
+                point
+                for point in itertools.product(*[range(lo, hi + 1) for lo, hi in bounds])
+                if point[0] != point[1]
+                and all(
+                    any(point[b >> 1] >= v if b & 1 == DOMAIN_MIN else point[b >> 1] <= v for b, v in clause)
+                    for clause in clauses
+                )
+            ]
+            solver = LcgSolver(problem, debug=True, log_level=LOG_LEVEL_ERROR, clauses=clauses)
+            for _ in range(2):
+                found = sorted(tuple(solution.tolist()) for solution in solver.find_all())
+                assert found == expected, f"{bounds} {clauses}"
+            for mode in (OPTIM_PRUNE, OPTIM_RESET):  # the reset goes back to the root, where the unit clauses hold
+                best = solver.find_best(3, DOMAIN_MIN, mode)
+                assert (None if best is None else best[3]) == min((x[3] for x in expected), default=None)
+            reduction_nb += solver.lcg_statistics[STATS_LCG_IDX_REDUCTION_NB]
+        assert reduction_nb > 100
+
     def test_find_all_with_copies_against_brute_force(self) -> None:
         # the write-back of copies writes rows and can fail after some of them: the debug mode checks these rows and the
         # explanation of the failure

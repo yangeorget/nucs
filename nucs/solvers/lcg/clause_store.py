@@ -11,8 +11,8 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 """
-The store of the learned clauses, and their propagation with two watched literals (design/lcg.md, 1.8, 3.5,
-4.4 and 4.8).
+The store of the clauses of the problem and of the learned clauses, and their propagation with two watched literals
+(design/lcg.md, 1.8, 3.5, 4.4 and 4.8).
 
 The literals of all the clauses are in clause_lits, CSR style, with the start of each clause in clause_start. Clause c
 owns the watches 2c and 2c + 1, on its first two literals.
@@ -30,11 +30,13 @@ watch, so the store keeps it in unit_lits, and the search applies it again at ea
 (design/lcg.md, 4.7).
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 from numba import njit  # type: ignore
 from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MIN
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.explanations import INT32_MIN
 from nucs.solvers.choicepoints import bounds_after_tightening
@@ -79,7 +81,8 @@ STORE_WIDTH = 5
 REDUCTION_FIRST = 2000
 REDUCTION_INCREMENT = 300
 REDUCTION_GLUE_LBD = 2  # the reduction keeps a marked clause with an LBD of at most this value
-# the LBD of the clause of a nogood of the decisions (such as that of a solution): the reduction always keeps it
+# the LBD of a clause of the problem, and of the clause of a nogood of the decisions (such as that of a solution): the
+# reduction always keeps it
 KEPT_CLAUSE_LBD = 0
 
 # What propagate_clauses returns when no clause fails; a failed clause returns its index.
@@ -1020,17 +1023,65 @@ def rebuild_nodes(
         )
 
 
+def simplify_clauses(
+    clauses: Sequence[Sequence[tuple[int, int]]], domains: NDArray
+) -> tuple[NDArray, NDArray, NDArray]:
+    """
+    Simplifies clauses with the root domains, for the clause store.
+
+    A clause that a literal makes true goes away, and so does a literal that is false: the watches of a clause must be
+    on literals that are not false at the root. Of two literals on the same bound, the weaker one stays. A clause with
+    one literal left is a unit clause. A clause with no literal left gives a unit clause that is false at the root, so
+    the search finds no solution.
+
+    :param clauses: the clauses, each one as (var_side, value) literals, at least one
+    :type clauses: Sequence[Sequence[Tuple[int, int]]]
+    :param domains: the root domains
+    :type domains: NDArray
+
+    :return: the literals of the clauses with two literals or more, one row [LIT_VAR_SIDE, LIT_VALUE] for each; the
+             number of literals of each of these clauses; the literals of the unit clauses
+    :rtype: Tuple[NDArray, NDArray, NDArray]
+    """
+    if not all(clauses):
+        raise ValueError("a clause must have at least one literal")
+    clause_nb = len(clauses)
+    owners = np.repeat(np.arange(clause_nb), [len(clause) for clause in clauses])
+    lits = np.array([lit for clause in clauses for lit in clause], dtype=np.int32).reshape(-1, LIT_WIDTH)
+    var_sides, values = lits[:, LIT_VAR_SIDE], lits[:, LIT_VALUE]
+    is_min = var_sides & 1 == DOMAIN_MIN
+    domain_mins, domain_maxs = domains[var_sides >> 1, DOMAIN_MIN], domains[var_sides >> 1, DOMAIN_MAX]
+    holds = np.zeros(clause_nb, dtype=np.bool_)
+    holds[owners[np.where(is_min, domain_mins >= values, domain_maxs <= values)]] = True
+    is_false = np.where(is_min, domain_maxs < values, domain_mins > values)
+    # the literals of a clause by bound, the weakest first: the lowest value of a MIN, the highest value of a MAX
+    order = np.lexsort((np.where(is_min, values, -values.astype(np.int64)), var_sides, owners))
+    is_weakest = np.ones(len(lits), dtype=np.bool_)
+    is_weakest[1:] = (np.diff(owners[order]) != 0) | (np.diff(var_sides[order]) != 0)
+    kept = order[is_weakest & ~is_false[order] & ~holds[owners[order]]]
+    lit_nbs = np.bincount(owners[kept], minlength=clause_nb)
+    is_unit = lit_nbs[owners[kept]] == 1
+    # a clause that is false at the root gives its first literal, which is false there
+    first_lits = np.nonzero(np.diff(owners, prepend=-1))[0]
+    failed_lits = first_lits[~holds & (lit_nbs == 0)]
+    return lits[kept[~is_unit]], lit_nbs[lit_nbs > 1], lits[np.concatenate((kept[is_unit], failed_lits))]
+
+
 def allocate_clause_store(
-    domain_nb: int,
+    domain_nb: int, problem_clause_nb: int = 0, problem_lit_nb: int = 0
 ) -> tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]:
     """
-    Allocates an empty store of learned clauses.
+    Allocates an empty clause store, with room for the clauses of the problem and for the first learned clauses.
 
     There are never more nodes than literals, so the store has as many nodes as literals: when clause_lits grows, nodes
     must grow with it.
 
     :param domain_nb: the number of variables of the problem
     :type domain_nb: int
+    :param problem_clause_nb: the number of clauses of the problem, defaults to 0
+    :type problem_clause_nb: int
+    :param problem_lit_nb: the number of literals of the clauses of the problem, defaults to 0
+    :type problem_lit_nb: int
 
     :return: clause_lits; clause_start; clause_lbd and clause_used, as long as clause_start so that store_has_room
              tests them;
@@ -1038,9 +1089,9 @@ def allocate_clause_store(
              REDUCTION_FIRST conflicts; clause_head
     :rtype: Tuple[NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray, NDArray]
     """
-    clause_nb = 1 << 10
+    clause_nb = problem_clause_nb + (1 << 10)
     # a learned clause has at most one literal for each bound
-    lit_nb = max(1 << 14, 2 * (domain_nb << 1))
+    lit_nb = problem_lit_nb + max(1 << 14, 2 * (domain_nb << 1))
     clause_lits = np.empty((lit_nb, CLAUSE_LIT_WIDTH), dtype=np.int32)
     clause_start = np.zeros(clause_nb + 1, dtype=np.int32)
     clause_lbd = np.zeros(clause_nb + 1, dtype=np.int32)
@@ -1049,7 +1100,8 @@ def allocate_clause_store(
     nodes = np.empty((lit_nb, NODE_WIDTH), dtype=np.int32)
     bound_start = np.zeros((domain_nb << 1) + 1, dtype=np.int32)
     watches = np.empty(clause_nb << 1, dtype=np.int32)
-    unit_lits = np.empty((1 << 6, LIT_WIDTH), dtype=np.int32)
+    # a clause of the problem can become a unit clause at the root
+    unit_lits = np.empty((problem_clause_nb + (1 << 6), LIT_WIDTH), dtype=np.int32)
     store_top = np.zeros(STORE_WIDTH, dtype=np.int64)
     store_top[STORE_REDUCTION_CONFLICT_NB] = REDUCTION_FIRST
     clause_head = np.zeros(1, dtype=np.int64)

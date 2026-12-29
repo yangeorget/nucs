@@ -23,7 +23,7 @@ from nucs.fzn import runner
 from nucs.fzn.model import FznModel, build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.runner import run
-from nucs.fzn.search_annotations import free_search_heuristics
+from nucs.fzn.search_annotations import free_search_heuristics, uses_lcg
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 from nucs.solvers.searches import Search
 from tests.fzn.fzn_test import solve_fzn
@@ -245,6 +245,13 @@ class TestRunner:
         run(build_model(parse(text)), out, statistics=True, free_search=free_search, lcg=lcg)
         assert "=====UNSATISFIABLE=====" in out.getvalue()
         assert ("%%%mzn-stat: LCG_CONFLICT_NB=" in out.getvalue()) == expected_lcg
+        assert uses_lcg(free_search, lcg) == expected_lcg
+
+    def test_run_refuses_backtrack_solver_for_a_model_of_lcg_solver(self) -> None:
+        # the clauses of the model are not in its problem: BacktrackSolver would give wrong solutions
+        model = build_model(parse("var bool: a;\nconstraint bool_clause([a], []);\nsolve satisfy;"), lcg=True)
+        with pytest.raises(ValueError, match="built for LcgSolver"):
+            run(model, io.StringIO())
 
     @pytest.mark.parametrize("free_search,lcg", [(False, False), (True, False), (False, True), (True, True)])
     def test_run_free_search_finds_the_optimum(self, free_search: bool, lcg: bool) -> None:

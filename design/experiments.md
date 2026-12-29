@@ -76,6 +76,7 @@ date and a link to the new entry.
 | [A blocking literal in the watches of the learned clauses](#a-blocking-literal-in-the-watches-of-the-learned-clauses) | 2026-12-11 | rejected, the walk is 5% to 8% slower | |
 | [Deleting all the learned clauses that the search did not use](#deleting-all-the-learned-clauses-that-the-search-did-not-use) | 2026-12-11 | rejected, 0.95× | |
 | [The conflict analysis without reference counts](#the-conflict-analysis-without-reference-counts) | 2026-12-15 | adopted, 1.79× | |
+| [The clauses of the model in the clause store](#the-clauses-of-the-model-in-the-clause-store) | 2026-12-29 | adopted, 12 runs won and 5 lost of 24 with `-f` | |
 
 **The FlatZinc adapter**
 
@@ -884,3 +885,36 @@ the same time on six instances (0.999).
 
 **Nothing is left to win here.** A probe with no count at all (`NRTContext._call_incref_decref` replaced by a function
 that does nothing) gives no more: 0.994 with `-f` on six instances, 1.004 with `BacktrackSolver` on three.
+
+### The clauses of the model in the clause store
+
+*2026-12-29, #380.* **Adopted.** With `-f`, 12 runs won, 7 equal and 5 lost.
+
+The clauses of a FlatZinc model were propagators, a sum for each clause, also with `LcgSolver`. They now go into its
+clause store with the learned clauses, and the reduction keeps them. The two versions ran on the 8 instances of the
+medium list that have clauses, in a random order, 4 processes at a time, 15 s for each run. With `-f`, each instance ran
+with 3 random orders of its constraints, because one other order alone changes the search:
+
+| instance, `-f` | won, equal, lost | what changed |
+|---|---|---|
+| `sdn-chain` | 3, 0, 0 | time to the proof: 4.00 to 3.54 s, 4.86 to 0.08 s, 6.92 to 3.51 s |
+| `saeling` | 2, 1, 0 | 1.23× to 1.36× more conflicts per second; objective 177 to 177, 182 to 181, 184 to 176 |
+| `kitchen`, `rect-euler`, `surface-based-tsp` | 2, 0, 1 each | the objective, in the two directions |
+| `atp-stage2` | 1, 0, 2 | the objective, in the two directions |
+| `multiple-constant-multiplication`, `orthorio` | 0, 3, 0 each | nothing; 0.94× to 0.97× and 0.96× to 1.02× conflicts per second |
+
+With `--lcg`, one order for each instance: 2 won (`saeling` 187 to 179, `kitchen` 285 to 286), 6 equal, none lost. The
+conflicts per second go from 0.67× (`rect-euler`, which finds no solution in the two versions) to 1.25× (`saeling`).
+
+`BacktrackSolver` has no clause store, and gets the same problem as before on 38 models. The start of the process takes
+the same time (0.30 s, within 2 ms).
+
+**How sure is it?** Only `sdn-chain` and `saeling` gain with each order. For the others, a different search explains the
+differences as well as the change does.
+
+**Why it is worth more than these numbers.** The clauses of a model are few here. An encoding that adds many clauses,
+such as the 0/1 variables of a small table, needs the store: in a prototype, the same clauses as propagators made each
+conflict 2 to 7 times more expensive.
+
+**A trap of the measurement.** `NUMBA_CACHE_DIR` can be a relative path. A run in a temporary directory then has an empty
+cache, and all its time goes into the compilation. Look at the number of conflicts before you read an objective.

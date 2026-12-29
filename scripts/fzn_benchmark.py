@@ -37,6 +37,7 @@ before the timed solve.
 """
 
 import argparse
+import inspect
 import json
 import os
 import shutil
@@ -227,7 +228,11 @@ def _search(
     from nucs.fzn.search_annotations import search_heuristics
     from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 
-    model = build_model(parse(fzn.read_text()))
+    statements = parse(fzn.read_text())
+    # an old commit cannot put the clauses of the model in the clause store
+    clauses_in_store = lcg and "lcg" in inspect.signature(build_model).parameters
+    model = build_model(statements, lcg=True) if clauses_in_store else build_model(statements)
+    clauses: dict[str, Any] = {"clauses": model.clauses} if clauses_in_store else {}
     problem = model.problem
     objective = None if model.solve.objective is None else model.var_index_of(model.solve.objective)
     if lcg:
@@ -243,6 +248,7 @@ def _search(
             log_level="ERROR",
             restart_policy=restart_policy,
             last_conflict=last_conflict,
+            **clauses,
         )
     else:
         solver = BacktrackSolver(problem, searches=search_heuristics(model), log_level="ERROR")

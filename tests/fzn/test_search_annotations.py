@@ -15,10 +15,11 @@ import logging
 
 import pytest
 
-from nucs.fzn.model import build_model
+from nucs.fzn.model import DEGREE_SELECTORS, build_model
 from nucs.fzn.parser import Id, parse
 from nucs.fzn.runner import run
 from nucs.fzn.search_annotations import (
+    _VAR_HEURISTICS,
     RESTART_POLICY_FREE_SEARCH,
     RESTART_POLICY_NEIGHBORHOOD,
     free_search_heuristics,
@@ -117,6 +118,31 @@ class TestSearchAnnotations:
             f"solve :: int_search([x, y, z], {selector}, indomain_max, complete) satisfy;"
         )
         assert all(line in out for line in solution), out
+
+    # max_regret needs a table of costs, which a FlatZinc annotation does not give: its choices are arbitrary
+    @pytest.mark.parametrize("selector", [selector for selector in _VAR_HEURISTICS if selector != "max_regret"])
+    def test_solve_fzn_selectors_give_the_same_search_with_the_clauses_in_the_store(self, selector: str) -> None:
+        # the degree of z comes from its clauses only: "occurrence" branched on p first when they were in the store
+        text = "".join(f"var bool: {name} :: output_var;\n" for name in "pqwz") + (
+            "constraint bool_clause([z, p], []);\nconstraint bool_clause([z, q], []);\n"
+            "constraint bool_clause([z, q], [w]);\nconstraint int_lin_le([1, 1], [p, w], 1);\n"
+            f"solve :: seq_search([bool_search([p, q, w, z], {selector}, indomain_min, complete)]) satisfy;"
+        )
+        streams = []
+        for lcg in (False, True):  # the clauses as propagators, then in the store when the selector permits it
+            out = io.StringIO()
+            run(build_model(parse(text), lcg), out, lcg=True)
+            streams.append(out.getvalue())
+        assert streams[0] == streams[1]
+
+    def test_build_model_for_lcg_stores_the_clauses_unless_a_selector_reads_the_degrees(self) -> None:
+        text = "var bool: a;\nvar bool: b;\nconstraint bool_clause([a, b], []);\nsolve :: {} satisfy;"
+        stored = [
+            selector
+            for selector in _VAR_HEURISTICS
+            if build_model(parse(text.format(f"bool_search([a, b], {selector}, indomain_min, complete)")), True).clauses
+        ]
+        assert set(_VAR_HEURISTICS) - set(stored) == set(DEGREE_SELECTORS)
 
     def test_build_model_search_heuristics_default_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nsolve satisfy;"))

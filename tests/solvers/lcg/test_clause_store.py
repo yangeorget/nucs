@@ -36,6 +36,7 @@ from nucs.solvers.lcg.clause_store import (
     bound_key,
     propagate_clauses,
     reduce_clause_store,
+    simplify_clauses,
     store_clause,
     store_unit,
 )
@@ -54,7 +55,7 @@ from nucs.solvers.lcg.implication_trail import (
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.lcg.literals import LIT_VALUE, LIT_VAR_SIDE, LIT_WIDTH
 from nucs.solvers.tree_search_solver import SOLVER_INTERRUPTED, SOLVER_NO_SOLUTION, SOLVER_SOLUTION
-from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_IDX_SOLVER_CHOICE_NB
+from nucs.statistics import STATS_IDX_SOLUTION_NB, STATS_IDX_SOLVER_CHOICE_NB, STATS_LCG_IDX_DELETED_CLAUSE_NB
 
 
 def ge(variable: int, value: int) -> tuple[int, int]:
@@ -66,6 +67,36 @@ def le(variable: int, value: int) -> tuple[int, int]:
 
 
 class TestClauseStore:
+    @pytest.mark.parametrize(
+        "clauses,expected_clauses,expected_units",
+        [
+            ([], [], []),
+            ([[ge(0, 5), le(1, 3)]], [[ge(0, 5), le(1, 3)]], []),
+            # x0 is in 0..9: a literal that is true at the root removes the clause, one that is false goes away
+            ([[ge(0, 5), le(1, 3), ge(2, 0)], [ge(0, 5), le(1, 3), ge(2, 10)]], [[ge(0, 5), le(1, 3)]], []),
+            # the weakest of the literals on the same bound stays
+            ([[ge(0, 5), ge(0, 3), le(1, 3), le(1, 4)]], [[ge(0, 3), le(1, 4)]], []),
+            # a clause with one literal left is a unit clause, also when two of its literals were the same
+            ([[ge(0, 5), le(1, -1)], [le(2, 4), le(2, 4)]], [], [ge(0, 5), le(2, 4)]),
+            # a clause with no literal left gives one literal that is false at the root
+            ([[ge(1, 1), ge(2, 2)], [ge(0, 10), le(1, -1)]], [[ge(1, 1), ge(2, 2)]], [ge(0, 10)]),
+        ],
+    )
+    def test_simplify_clauses(
+        self,
+        clauses: list[list[tuple[int, int]]],
+        expected_clauses: list[list[tuple[int, int]]],
+        expected_units: list[tuple[int, int]],
+    ) -> None:
+        lits, lit_nbs, units = simplify_clauses(clauses, np.array([[0, 9]] * 3, dtype=np.int32))
+        ends = np.cumsum(lit_nbs)
+        assert [[tuple(lit) for lit in lits[e - n : e].tolist()] for e, n in zip(ends, lit_nbs)] == expected_clauses
+        assert [tuple(unit) for unit in units.tolist()] == expected_units
+
+    def test_simplify_clauses_refuses_a_clause_with_no_literal(self) -> None:
+        with pytest.raises(ValueError, match="at least one literal"):
+            simplify_clauses([[ge(0, 5)], []], np.array([[0, 9]], dtype=np.int32))
+
     def test_attach_clause_watches_two_literals_that_are_not_false(self) -> None:
         solver = new_solver(3)
         clause, attached = add_clause(solver, [ge(0, 5), le(1, 3), ge(2, 1)])
@@ -370,6 +401,20 @@ class TestClauseStore:
         assert solutions == [(0, 0, 0), (0, 0, 1), (0, 1, 0)]
         # the clause fails at the root once the search has learned [x0 >= 1]: the empty clause ends the search
         assert solver.learned_clauses()[-1] == ([], 0, -1, 3)
+
+    def test_a_reduction_keeps_the_clauses_of_the_problem(self) -> None:
+        # no propagator implies them: a search without one of them would find wrong solutions. The two added clauses are
+        # the only ones that the reduction can delete, and it deletes half of them.
+        clauses = [[ge(x, 5), le(x + 1, 3)] for x in range(4)]
+        solver = LcgSolver(Problem([(0, 9)] * 5), log_level=LOG_LEVEL_ERROR, clauses=clauses)
+        solver._start_search()
+        solver._reset_to_root()
+        for x in range(2):
+            add_clause(solver, [ge(x, 7), le(x + 1, 1)], lbd=5)
+        solver._reduce_clause_store()
+        assert solver.lcg_statistics[STATS_LCG_IDX_DELETED_CLAUSE_NB] == 1
+        assert [watched(solver, clause) for clause in range(4)] == clauses
+        check_watches(solver)
 
     def test_a_new_search_empties_the_store(self) -> None:
         # the clauses of an enumeration remove the solutions that it found: the next search must not keep them

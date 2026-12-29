@@ -126,14 +126,15 @@ concepts, then how each part works and why:
   learned clause gives the next branch. After a solution, the nogood of the solution is a conflict too: the bound of
   the objective, or the decisions of the path. `LcgSolver._backtrack` only writes it as the pending conflict, and the
   search loop analyzes it when it starts again.
-- **The clause store** (`clause_store.py`). The literals of all the clauses are in flat arrays, CSR style, and each
-  clause has two watched literals. The watches of a bound are in nodes, one for each value, in the order in which the
-  values become false, so a bound change visits only the watches that it makes false. The implication trail is the
-  queue of the propagation of the clauses: `clause_head` is its first row that the walk has not visited.
+- **The clause store** (`clause_store.py`). It holds the clauses of the problem, which the FlatZinc adapter gives, and
+  the learned clauses. The literals of all the clauses are in flat arrays, CSR style, and each clause has two watched
+  literals. The watches of a bound are in nodes, one for each value, in the order in which the values become false, so
+  a bound change visits only the watches that it makes false. The implication trail is the queue of the propagation of
+  the clauses: `clause_head` is its first row that the walk has not visited.
 - **The reduction** (`reduce_clause_store`). After a number of conflicts that grows at each reduction, the store
   deletes half of the clauses that it can delete: the clauses that the search did not use since the last reduction
-  first, then the highest LBD. It keeps the reasons of the rows of the trail, the nogoods of the decisions and the
-  glue clauses (LBD of at most 2) that the search used.
+  first, then the highest LBD. It keeps the reasons of the rows of the trail, the clauses of the problem, the nogoods
+  of the decisions and the glue clauses (LBD of at most 2) that the search used.
 
 `fzn-nucs -f` uses `LcgSolver` (`--no-lcg` keeps `BacktrackSolver`, and `--lcg` uses `LcgSolver` without `-f`).
 It chooses the variables by activity (`VAR_HEURISTIC_ACTIVITY`) and their values by phase saving
