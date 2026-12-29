@@ -105,6 +105,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   s instead of 6.92 s; `saeling` does 23 to 36% more conflicts per second. A program that calls `build_model` for
   `LcgSolver` can get the same with `build_model(statements, lcg=True)` and `LcgSolver(model.problem,
   clauses=model.clauses)`; `build_model(statements)` keeps the clauses in propagators, as before.
+- **With `LcgSolver`, the FlatZinc adapter adds redundant clauses around the tables whose columns are functions of one
+  variable.** The domains of NuCS are intervals, so a table could not remove a value inside a domain, and no learned
+  clause could exclude it. When some columns of a `table` constraint are functions of the same variable (`div`, `mod`,
+  or a sum with a constant), the adapter now adds 0/1 variables for the values of this variable, and clauses for the
+  table and for the tables, the `element` and the `all_different` constraints on the same variables. The solutions do
+  not change. In the MiniZinc Challenge archive, this changes `orthorio`, and has no measurable effect on `is` and
+  `code-generator`; the other models that we checked stay the same. On `orthorio/challenge_04` in 120 s, `--lcg` gives
+  56 and gave no solution before, and `-f` gives 56 instead of 61. `challenge_01` is proved in 4 s with `--lcg` and in
+  14 s with `-f`, and was not proved in 15 s. `BacktrackSolver` does not get these clauses.
 - **`neq` and `linear_neq_c` filter more: with `BacktrackSolver`, the search makes 12 to 43% fewer choices on the five
   models of `datasets/fzn` that use them.** They woke only when a variable became bound. With one unbound variable `y`
   and its forbidden value 5 inside its domain, a later `y >= 5` woke nothing, and the search tried `y = 5`. They now see

@@ -40,6 +40,7 @@ from nucs.fzn.parser import (
     Term,
     VarDecl,
 )
+from nucs.fzn.value_clauses import ValueClauses
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_MEMBER
 
@@ -125,6 +126,7 @@ class FznModel:
         self.stores_clauses = lcg  # build changes it for a search that uses one of DEGREE_SELECTORS
         self.clauses: list[list[tuple[int, int]]] = []  # as (var_side, value) literals, see LcgSolver
         self.problem = Problem([])
+        self.sparse_values: dict[int, list[int]] = {}  # the values of the NuCS variables whose domain has holes
         self.consts: dict[str, int | list[int]] = {}
         self.vars: dict[str, int] = {}
         self.arrays: dict[str, list[Term]] = {}
@@ -175,6 +177,8 @@ class FznModel:
             if handler is None:
                 raise FznUnsupportedError(f"constraint '{constraint.name}' is not supported")
             handler(self, constraint.args)
+        if self.stores_clauses:
+            ValueClauses(self).add(constraints)
         return self
 
     def _find(self, name: str) -> str:
@@ -314,6 +318,7 @@ class FznModel:
                 if values is not None:
                     # a domain with holes: its interval plus a member constraint
                     self.problem.add_propagator(ALG_MEMBER, [index], values)
+                    self.sparse_values[index] = values
         for name in self.alias_parent:
             self.vars[name] = allocated[self._find(name)]
 
