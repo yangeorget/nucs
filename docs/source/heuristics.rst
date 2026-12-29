@@ -23,7 +23,9 @@ The following code registers the :code:`SPLIT_LOW` heuristic.
 Variable heuristics
 ###################
 
-A variable heuristic chooses the variable to branch on, and returns :code:`-1` when it can claim none.
+A variable heuristic chooses the variable to branch on, and returns :code:`-1` when it chooses none: the next search of
+the list then chooses. When no search chooses a variable and one is still unbound, the solver raises a
+:code:`ValueError`, because it would lose solutions.
 
 .. code-block:: python
    :linenos:
@@ -82,7 +84,8 @@ the problem up to the last decision variable:
 
 - :code:`VAR_HEURISTIC_MAX_REGRET` and :code:`DOM_HEURISTIC_MIN_COST`: :code:`params[x][v]` is the cost of the value
   :code:`v` of the variable :code:`x`. A cost that is not positive is ignored.
-- :code:`VAR_HEURISTIC_CRITICAL_RESOURCE`: :code:`params[x]` is the resource and the duration of the task :code:`x`.
+- :code:`VAR_HEURISTIC_CRITICAL_RESOURCE`: :code:`params[x]` is the resource and the duration of the task :code:`x`. The
+  heuristic never chooses a task on a negative resource: another search must choose it.
 
 The compiled code does not check the indices, so the solver checks the size of the table when it is made, and raises a
 :code:`ValueError` when it is too small. To get this check for a custom heuristic, give the number of columns that it

@@ -108,6 +108,28 @@ class FlatSearches:
                 domains,
             )
 
+    def no_decision_message(self, domains: NDArray) -> str:
+        """
+        Returns the message for a node where a variable is unbound and no search chooses one.
+
+        :param domains: the domains at this node
+        :type domains: NDArray
+
+        :return: the message, with the unbound variables and what to do
+        :rtype: str
+        """
+        unbound = np.flatnonzero(domains[:, DOMAIN_MIN] < domains[:, DOMAIN_MAX])
+        in_no_search = unbound[self.variable_searches[unbound] < 0].tolist()
+        reason = (
+            f"variables {format_variables(in_no_search)} are in no search"
+            if in_no_search
+            else "the variable heuristics of their searches return -1"
+        )
+        return (
+            f"No search chooses one of the unbound variables {format_variables(unbound.tolist())}: {reason}. A backtrack "
+            "would lose solutions. Add a last search that chooses them, for example Search()"
+        )
+
     def searches_as_printable(self) -> list[str]:
         """
         Returns, for each search, its decision variables and its heuristics by name, as the solver logs them.

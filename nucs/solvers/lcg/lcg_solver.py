@@ -24,7 +24,7 @@ from numpy.typing import NDArray
 from nucs.constants import BB_BOUND, BB_VALUE, BB_VARIABLE, DOMAIN_MAX, DOMAIN_MIN, LOG_LEVEL_INFO
 from nucs.heuristics.heuristics import TYPE_DOM_HEURISTIC
 from nucs.numba_helper import addresses_from_functions, function_at, njit_no_refcount
-from nucs.problems.problem import INFO_ALGORITHM, PROBLEM_BOUND, PROBLEM_INCONSISTENT, PROBLEM_UNBOUND, Problem
+from nucs.problems.problem import INFO_ALGORITHM, PROBLEM_BOUND, PROBLEM_INCONSISTENT, Problem
 from nucs.propagators.propagators import (
     ALG_DUMMY,
     EXPLAIN_FCTS,
@@ -117,6 +117,7 @@ from nucs.solvers.search_steps import record_decision, record_failure, record_le
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.state import utrail_undo
 from nucs.solvers.tree_search_solver import (
+    SOLVER_NO_DECISION,
     SOLVER_NO_SOLUTION,
     SOLVER_RESTART,
     SOLVER_RUNNING,
@@ -141,12 +142,12 @@ logger = logging.getLogger(__name__)
 
 # Why the search loop of LcgSolver, or learn_and_backjump, returned, in addition to the SOLVER_* statuses. LcgSolver
 # handles these itself.
-SOLVER_ITRAIL_FULL = 7
-SOLVER_ITRAIL_INVALID = 8  # debug mode: the implication trail does not agree with the state
-SOLVER_EXPLANATION_INVALID = 9  # debug mode: an explanation is not proven correct
-SOLVER_CLAUSES_FULL = 10  # the clause store, or the clause log, is full: the conflict stays pending
-SOLVER_NO_UIP = 11  # a nogood of the decisions has no UIP: a level has two decisions, which the search never does
-SOLVER_REDUCE_CLAUSES = 12  # the conflicts reached the limit of the next reduction
+SOLVER_ITRAIL_FULL = 8
+SOLVER_ITRAIL_INVALID = 9  # debug mode: the implication trail does not agree with the state
+SOLVER_EXPLANATION_INVALID = 10  # debug mode: an explanation is not proven correct
+SOLVER_CLAUSES_FULL = 11  # the clause store, or the clause log, is full: the conflict stays pending
+SOLVER_NO_UIP = 12  # a nogood of the decisions has no UIP: a level has two decisions, which the search never does
+SOLVER_REDUCE_CLAUSES = 13  # the conflicts reached the limit of the next reduction
 
 # The LBD of the clause of a conflict with no UIP at the level of the assumptions: its literals are on that level and
 # below
@@ -714,9 +715,9 @@ def run_search_loop(
     - each decision is one literal on one choice point (decide); the second literal of an interior EQ waits in
       pending_lit and comes first at the next node if it is still open;
     - a decision writes the trail size on its choice point (CHOICEPOINT_ITRAIL_MARK) and adds a REASON_DECISION row;
-    - a conflict (a failure, or a dead end with no variable to branch on) becomes the pending conflict, and
-      learn_and_backjump learns a clause, jumps back and asserts it. The empty clause ends the search; a clause with no
-      room in the store stays pending, and the loop returns for the store to grow;
+    - a failure becomes the pending conflict, and learn_and_backjump learns a clause, jumps back and asserts it. The
+      empty clause ends the search; a clause with no room in the store stays pending, and the loop returns for the store
+      to grow;
     - at level 0, the assumptions of a neighborhood come before the other decisions, all on one choice point, and do
       not count as choices; a false assumption, or a conflict with no UIP at their level, ends the neighborhood with
       SOLVER_RESTART.
@@ -1035,13 +1036,11 @@ def run_search_loop(
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
             return SOLVER_SOLUTION
-        # -1 when there is no variable to branch on; var_side is the bound of the pending literal of an interior EQ, -1
-        # when the heuristics choose
-        search_idx = 0
-        variable = -1
-        var_side = -1
-        value = 0
-        if problem_status == PROBLEM_UNBOUND and choicepoint_top[0] == 0 and len(assumptions) > 0:
+        if problem_status == PROBLEM_INCONSISTENT:
+            # lcg_algorithm wrote the conflict
+            record_failure(search_control)
+            continue
+        if choicepoint_top[0] == 0 and len(assumptions) > 0:
             assumption_level[0] = 0
             assumption_status = decide_assumptions(
                 state,
@@ -1068,40 +1067,35 @@ def run_search_loop(
                 return SOLVER_RESTART
             if assumption_status == ASSUMPTIONS_ROOM:
                 return SOLVER_ITRAIL_FULL
-        if problem_status == PROBLEM_UNBOUND:
-            var_side, value = take_pending_lit(state, pending_lit)
-            if var_side >= 0:
-                variable = var_side >> 1
-            else:
-                search_idx, variable = select_variable(
-                    state,
-                    domains,
-                    entailed,
-                    offsets,
-                    propagator_variables,
-                    triggers,
-                    triggers_offsets,
-                    propagator_weights,
-                    variable_activity,
-                    search_control,
-                    variable_searches,
-                    decision_variables,
-                    decision_variables_offsets,
-                    live_lists,
-                    choicepoint_top,
-                    var_heuristic_addrs,
-                    var_heuristic_params,
-                    var_heuristic_params_offsets,
-                    var_heuristic_params_shapes,
-                )
-        # the problem is inconsistent, or no search can take an unbound variable: a conflict
-        if variable == -1:
-            record_failure(search_control)
-            # lcg_algorithm wrote the conflict
-            if problem_status != PROBLEM_INCONSISTENT:
-                set_conflict(pending_conflict, CONFLICT_DECISIONS, -1, 0, itrail_top[0])
-            continue
-        if var_side < 0:
+        # the bound of the pending literal of an interior EQ, or -1 when the heuristics choose
+        var_side, value = take_pending_lit(state, pending_lit)
+        if var_side >= 0:
+            variable = var_side >> 1
+        else:
+            search_idx, variable = select_variable(
+                state,
+                domains,
+                entailed,
+                offsets,
+                propagator_variables,
+                triggers,
+                triggers_offsets,
+                propagator_weights,
+                variable_activity,
+                search_control,
+                variable_searches,
+                decision_variables,
+                decision_variables_offsets,
+                live_lists,
+                choicepoint_top,
+                var_heuristic_addrs,
+                var_heuristic_params,
+                var_heuristic_params_offsets,
+                var_heuristic_params_shapes,
+            )
+            if variable == -1:
+                # a conflict here would lose the solutions below this node
+                return SOLVER_NO_DECISION
             # decision_literal gives the literal to apply now, and puts the second literal of an interior EQ in
             # pending_lit
             kind, split_value = function_at(dom_heuristic_addrs, search_idx, TYPE_DOM_HEURISTIC)(
