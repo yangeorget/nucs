@@ -150,6 +150,7 @@ class TreeSearchSolver(Solver):
         """
         super().__init__(problem, log_level)
         self.flat_searches = flatten_searches(searches, problem.domain_nb)
+        self.flat_searches.check_params(problem.initial_domains)
         for description in self.flat_searches.searches_as_printable():
             logger.info(f"{type(self).__name__} uses {description}")
         logger.info(f"{type(self).__name__} uses {restart_policy}")

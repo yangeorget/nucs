@@ -12,12 +12,18 @@
 ###############################################################################
 import pytest
 
+from nucs.constants import LOG_LEVEL_ERROR
 from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MAX_VALUE,
+    DOM_HEURISTIC_MIN_COST,
     DOM_HEURISTIC_MIN_VALUE,
+    VAR_HEURISTIC_CRITICAL_RESOURCE,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
+    VAR_HEURISTIC_MAX_REGRET,
     VAR_HEURISTIC_SMALLEST_DOMAIN,
 )
+from nucs.problems.problem import Problem
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.searches import Search, flatten_searches, format_variables
 
 
@@ -59,6 +65,35 @@ class TestSearches:
         assert flat.decision_variables.tolist() == [0, 1, 2]
         assert flat.decision_variables_offsets.tolist() == [0, 3]
         assert flat.variable_searches.tolist() == [0, 0, 0]
+
+    @pytest.mark.parametrize(
+        "search,message",
+        [
+            # the domains are 0..2, 1..3 and 7 (bound): the costs need the rows 0..1 and the columns 0..3
+            (Search(var_heuristic=VAR_HEURISTIC_MAX_REGRET), "MAX_REGRET of search 2 needs at least 2x4 .* 1x0"),
+            (Search(var_heuristic=VAR_HEURISTIC_MAX_REGRET, var_heuristic_params=[[1] * 4]), "2x4 .* 1x4"),
+            (Search(var_heuristic=VAR_HEURISTIC_MAX_REGRET, var_heuristic_params=[[1] * 3] * 2), "2x4 .* 2x3"),
+            (Search(var_heuristic=VAR_HEURISTIC_MAX_REGRET, var_heuristic_params=[[1] * 4] * 2), None),
+            (Search([0], VAR_HEURISTIC_MAX_REGRET, [[1] * 3]), None),  # the decision variables only
+            (Search([2], VAR_HEURISTIC_MAX_REGRET), None),  # nothing to choose
+            (Search([3], VAR_HEURISTIC_MAX_REGRET, [[1] * 4] * 4), "MAX_REGRET .* negative values"),
+            (Search(dom_heuristic=DOM_HEURISTIC_MIN_COST), "domain heuristic MIN_COST of search 2 needs at least 2x4"),
+            (Search(dom_heuristic=DOM_HEURISTIC_MIN_COST, dom_heuristic_params=[[1] * 4] * 2), None),
+            # a resource and a duration, also for the bound variables: they are a part of the load
+            (Search(var_heuristic=VAR_HEURISTIC_CRITICAL_RESOURCE, var_heuristic_params=[[0, 1]] * 2), "3x2 .* 2x2"),
+            (Search(var_heuristic=VAR_HEURISTIC_CRITICAL_RESOURCE, var_heuristic_params=[[0]] * 3), "3x2 .* 3x1"),
+            (Search(var_heuristic=VAR_HEURISTIC_CRITICAL_RESOURCE, var_heuristic_params=[[0, 1]] * 3), None),
+        ],
+    )
+    def test_a_solver_refuses_parameters_that_are_too_small(self, search: Search, message: str | None) -> None:
+        domains = [(0, 2), (1, 3), (7, 7)] + ([(-1, 1)] if search.decision_variables == [3] else [])
+        searches = [Search([0]), search, Search()]  # the last one takes the variables that the case leaves out
+        if message is None:
+            solver = BacktrackSolver(Problem(domains), searches=searches, log_level=LOG_LEVEL_ERROR)
+            assert next(solver.solve(), None) is not None
+        else:
+            with pytest.raises(ValueError, match=message):
+                BacktrackSolver(Problem(domains), searches=searches, log_level=LOG_LEVEL_ERROR)
 
     @pytest.mark.parametrize(
         "variables,expected",

@@ -17,9 +17,13 @@ from itertools import pairwise
 import numpy as np
 from numpy.typing import NDArray
 
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MIN_VALUE,
+    DOM_HEURISTIC_PARAMS_COLUMN_NBS,
+    PARAMS_COLUMN_PER_VALUE,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
+    VAR_HEURISTIC_PARAMS_COLUMN_NBS,
     get_dom_heuristic_name,
     get_var_heuristic_name,
 )
@@ -75,6 +79,34 @@ class FlatSearches:
         :rtype: List[List[int]]
         """
         return [self.decision_variables[a:b].tolist() for a, b in pairwise(self.decision_variables_offsets)]
+
+    def check_params(self, domains: NDArray) -> None:
+        """
+        Checks that the parameters of each heuristic have all the cells that it reads. The compiled code does not check
+        an index: it would read other memory, and the choices would be arbitrary.
+
+        :param domains: the initial domains
+        :type domains: NDArray
+
+        :raises ValueError: if a heuristic can read outside its parameters
+        """
+        for search_idx, (start, end) in enumerate(pairwise(self.decision_variables_offsets)):
+            variables = self.decision_variables[start:end]
+            var_heuristic, dom_heuristic = self.var_heuristics[search_idx], self.dom_heuristics[search_idx]
+            check_params_shape(
+                f"variable heuristic {get_var_heuristic_name(var_heuristic)} of search {search_idx + 1}",
+                VAR_HEURISTIC_PARAMS_COLUMN_NBS[var_heuristic],
+                self.var_heuristic_params_shapes[search_idx],
+                variables,
+                domains,
+            )
+            check_params_shape(
+                f"domain heuristic {get_dom_heuristic_name(dom_heuristic)} of search {search_idx + 1}",
+                DOM_HEURISTIC_PARAMS_COLUMN_NBS[dom_heuristic],
+                self.dom_heuristic_params_shapes[search_idx],
+                variables,
+                domains,
+            )
 
     def searches_as_printable(self) -> list[str]:
         """
@@ -132,6 +164,43 @@ def format_params_shape(shape: NDArray) -> str:
     :rtype: str
     """
     return f" with {'x'.join(str(dim) for dim in shape)} parameters" if shape.prod() > 0 else ""
+
+
+def check_params_shape(
+    heuristic: str, column_nb: int | None, shape: NDArray, variables: NDArray, domains: NDArray
+) -> None:
+    """
+    Checks that the parameters of one heuristic have all the cells that it reads.
+
+    :param heuristic: the description of the heuristic, for the message
+    :type heuristic: str
+    :param column_nb: the number of columns that the heuristic reads, PARAMS_COLUMN_PER_VALUE, or None for no check
+    :type column_nb: Optional[int]
+    :param shape: the shape of the parameters
+    :type shape: NDArray
+    :param variables: the decision variables of the search
+    :type variables: NDArray
+    :param domains: the initial domains
+    :type domains: NDArray
+
+    :raises ValueError: if the heuristic can read outside its parameters
+    """
+    if column_nb is None:
+        return
+    if column_nb == PARAMS_COLUMN_PER_VALUE:
+        # a bound variable needs no choice, so no cost
+        variables = variables[domains[variables, DOMAIN_MIN] < domains[variables, DOMAIN_MAX]]
+    if not len(variables):
+        return
+    if column_nb == PARAMS_COLUMN_PER_VALUE:
+        if domains[variables, DOMAIN_MIN].min() < 0:
+            raise ValueError(f"The {heuristic} needs a parameter for each value: a domain cannot have negative values")
+        column_nb = int(domains[variables, DOMAIN_MAX].max()) + 1
+    row_nb = int(variables.max()) + 1
+    if shape[0] < row_nb or shape[1] < column_nb:
+        raise ValueError(
+            f"The {heuristic} needs at least {row_nb}x{column_nb} parameters, but it has {shape[0]}x{shape[1]}"
+        )
 
 
 def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches:

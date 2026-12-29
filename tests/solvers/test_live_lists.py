@@ -181,6 +181,9 @@ class TestLiveLists:
     )
     def test_the_searches_that_use_the_live_lists(self, var_heuristics: list[int], expected: int) -> None:
         solver = BacktrackSolver(
-            Problem([(0, 1)] * 3), searches=[Search(var_heuristic=h) for h in var_heuristics], log_level=LOG_LEVEL_ERROR
+            Problem([(0, 1)] * 3),
+            # the parameters are for VAR_HEURISTIC_CRITICAL_RESOURCE: the resource and the duration of each task
+            searches=[Search(var_heuristic=h, var_heuristic_params=[[0, 1]] * 3) for h in var_heuristics],
+            log_level=LOG_LEVEL_ERROR,
         )
         assert solver.search_control[SEARCH_CONTROL_LIVE_SEARCH_NB] == expected

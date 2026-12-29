@@ -119,8 +119,21 @@ class TestSearchAnnotations:
         )
         assert all(line in out for line in solution), out
 
-    # max_regret needs a table of costs, which a FlatZinc annotation does not give: its choices are arbitrary
-    @pytest.mark.parametrize("selector", [selector for selector in _VAR_HEURISTICS if selector != "max_regret"])
+    def test_solve_fzn_max_regret_is_input_order_on_intervals(self) -> None:
+        # with VAR_HEURISTIC_MAX_REGRET, which reads a table of costs, the first solution changed from run to run
+        streams = [
+            solve_fzn(
+                "var 0..3: x :: output_var;\nvar 1..2: y :: output_var;\nvar 0..5: z :: output_var;\n"
+                "constraint int_ne(x, y);\nconstraint int_ne(y, z);\n"
+                f"solve :: int_search([y, x, z], {selector}, indomain_max, complete) satisfy;",
+                all_solutions=True,
+            )
+            for selector in ("max_regret", "input_order")
+        ]
+        assert streams[0] == streams[1]
+        assert streams[0].startswith("x = 3;\ny = 2;\nz = 5;\n")
+
+    @pytest.mark.parametrize("selector", _VAR_HEURISTICS)
     def test_solve_fzn_selectors_give_the_same_search_with_the_clauses_in_the_store(self, selector: str) -> None:
         # the degree of z comes from its clauses only: "occurrence" branched on p first when they were in the store
         text = "".join(f"var bool: {name} :: output_var;\n" for name in "pqwz") + (

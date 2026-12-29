@@ -243,6 +243,19 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **The FlatZinc selector `max_regret` gave arbitrary choices.** `fzn-nucs` used `VAR_HEURISTIC_MAX_REGRET`, which reads
+  a table of costs, but an annotation gives no costs: the compiled code read memory outside an empty table, and two runs
+  could give another first solution. The solutions were correct. In MiniZinc, `max_regret` is the difference between the
+  two smallest values of a domain. The domains of NuCS are intervals, so this difference is always 1, and the selector
+  is now the same as `input_order`. The bug was there since 12.1.0. A test of the clauses in the store (see "Changed")
+  found it.
+- **A heuristic with a table of parameters that is too small gave arbitrary choices.** `VAR_HEURISTIC_MAX_REGRET`,
+  `VAR_HEURISTIC_CRITICAL_RESOURCE` and `DOM_HEURISTIC_MIN_COST` read a table. With no table, for example
+  `Search(var_heuristic=VAR_HEURISTIC_MAX_REGRET)`, the compiled code read other memory, with no error. The solvers now
+  raise a `ValueError` that gives the size that the heuristic needs. A program with a cost table smaller than the
+  initial domains must add the missing columns, also when the propagation removes these values before the first choice.
+  For a custom heuristic, `register_var_heuristic` and `register_dom_heuristic` have the new parameter
+  `params_column_nb`; without it, there is no check.
 - **`ALG_GCC` gave wrong solutions when a domain was not inside the values of the parameters.** The parameters are the
   first value, then the bounds of m consecutive values. With `Problem([(-1, 1)] * 2)` and the parameters
   `[0, 0, 0, 1, 1]` (the values 0 and 1, each at most once), the solutions `(0, 1)` and `(1, 0)` were lost, with no
