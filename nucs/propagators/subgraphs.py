@@ -50,8 +50,8 @@ def get_state_subgraph(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     The links are a hint: the graph is a parameter, so what the first call writes is valid in each node of the search.
     The scratch is written before it is read. So nothing is trailed.
 
-    It also raises a ValueError for an edge with an end that is not a node: compute_domains_subgraph would read and
-    write outside its arrays.
+    It also raises a ValueError when the parameters do not agree with the number of variables, or when an end of an edge
+    is not a node: compute_domains_subgraph would read and write outside its arrays.
 
     :param n: the number of variables, the nodes and the edges
     :type n: int
@@ -62,6 +62,11 @@ def get_state_subgraph(n: int, parameters: Sequence[int]) -> tuple[int, int]:
     :rtype: tuple[int, int]
     """
     node_nb = parameters[0]
+    if node_nb > n or len(parameters) != 1 + 2 * (n - node_nb):
+        raise ValueError(
+            f"connected and tree need a variable for each node and each edge, then the two ends of each edge: {n} "
+            f"variables, {node_nb} nodes and {len(parameters) - 1} ends do not agree"
+        )
     for end in parameters[1:]:
         if not 0 <= end < node_nb:
             raise ValueError(f"connected and tree need the ends of the edges in 0..{node_nb - 1}, not {end}")

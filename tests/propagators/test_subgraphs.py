@@ -246,12 +246,23 @@ class TestSubgraphs(PropagatorTest):
         bounds = [(domain, domain) if isinstance(domain, int) else domain for domain in domains]
         self.assert_explain(compute_domains_fct, bounds, parameters, literal, expected_rows)
 
-    @pytest.mark.parametrize("end", [-1, 2])
-    def test_an_end_that_is_not_a_node_is_rejected(self, end: int) -> None:
-        # the jitted code has no check of the indices: the process would stop with a segmentation fault
+    @pytest.mark.parametrize(
+        "parameters,message",
+        [
+            # an end that is not a node
+            ([2, 0, -1], "in 0..1, not -1"),
+            ([2, 0, 2], "in 0..1, not 2"),
+            # the second end is missing, one edge too many, more nodes than variables
+            ([2, 0], "2 nodes and 1 ends do not agree"),
+            ([2, 0, 0, 1, 1], "2 nodes and 4 ends do not agree"),
+            ([4], "4 nodes and 0 ends do not agree"),
+        ],
+    )
+    def test_a_wrong_graph_is_rejected(self, parameters: list[int], message: str) -> None:
+        # the jitted code has no check of the indices: it would stop the process, or read the next propagator
         problem = Problem([FREE] * 3)
-        problem.add_propagator(ALG_TREE, range(3), [2, 0, end])
-        with pytest.raises(ValueError, match=f"in 0..1, not {end}"):
+        problem.add_propagator(ALG_TREE, range(3), parameters)
+        with pytest.raises(ValueError, match=message):
             BacktrackSolver(problem, log_level=LOG_LEVEL_ERROR)
 
     @pytest.mark.parametrize("algorithm,is_tree", [(ALG_CONNECTED, False), (ALG_TREE, True)])
