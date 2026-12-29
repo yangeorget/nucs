@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 # a variable with more values, or a table with more rows, gets no clauses
 MAX_VALUE_NB = 200
 MAX_ROW_NB = 2000
+# and so does an element that needs more clauses: their number is the product of two domains, up to 80,000
+MAX_ELEMENT_CLAUSE_NB = 2000
 
 Literal = tuple[int, int]  # (var_side, value), see LcgSolver
 Function = Callable[[int], int]
@@ -292,7 +294,7 @@ class ValueClauses:
     def _add_element(self, constraint: Constraint) -> None:
         """
         Adds the clauses of a constraint x[i] = y, when the values of i have literals: if i is v, then x[v] and y have
-        the same value.
+        the same value. Adds none when there are more than MAX_ELEMENT_CLAUSE_NB.
 
         :param constraint: the element constraint
         :type constraint: Constraint
@@ -302,7 +304,11 @@ class ValueClauses:
             return
         elements = self.model.var_list_of(constraint.args[1])
         reached = [(value, elements[value - 1]) for value in self.literals[index] if 1 <= value <= len(elements)]
-        if any(self._values_of(variable) is None for variable in (y, *(x for _, x in reached))):
+        columns = [self._values_of(variable) for variable in (y, *(x for _, x in reached))]
+        if None in columns:
+            return
+        y_value_nb, *x_value_nbs = [len(column or ()) for column in columns]
+        if sum(x_value_nbs) + len(reached) * y_value_nb > MAX_ELEMENT_CLAUSE_NB:
             return
         y_literals = self._literals_of(y)
         for value, x in reached:

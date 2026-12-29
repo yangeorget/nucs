@@ -927,9 +927,9 @@ permits have no literal: a clause `x <= v` or `x >= w` removes a hole between th
 **A model with no join gets no clauses.** Around a join, the clauses decide whether the search finds a solution
 ([the measurements](experiments.md#clauses-on-the-values-of-the-variables-of-a-table)). On the other tables with two
 columns, they win as often as they lose with `-f`. A table with three columns or more needs one 0/1 variable for each
-row, and these variables cost more than they give. The other limits are 200 values for a variable and 2,000 rows
-(`MAX_VALUE_NB`, `MAX_ROW_NB`). `BacktrackSolver` does not get the clauses: without learning, they gave fewer failures,
-but a longer solve.
+row, and these variables cost more than they give. The other limits are 200 values for a variable, 2,000 rows for a
+table and 2,000 clauses for an element (`MAX_VALUE_NB`, `MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does
+not get the clauses: without learning, they gave fewer failures, but a longer solve.
 
 The new variables are the last ones of the problem, so the search of the model fixes them after its own variables, by
 propagation. With `-f`, the activity search can branch on them, after the variables of the search annotations ([6.3]).

@@ -140,6 +140,19 @@ class TestValueClauses:
         # x or y is 0, and x or y is 1
         assert {frozenset({le(x, 0), le(y, 0)}), frozenset({ge(x, 1), ge(y, 1)})} <= clauses
 
+    def test_an_element_with_too_many_clauses_gets_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        table = (
+            "var 1..2: i;\nvar 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\nconstraint nucs_table_int([i, i], [1,1, 2,2]);\n"
+        )
+        element = "constraint array_var_int_element(i, [x, y], z);\n"
+        clause_nb = 2 * (4 + 4)  # for each value of i, one clause for each value of x or y, and of z
+        monkeypatch.setattr(value_clauses, "MAX_ELEMENT_CLAUSE_NB", clause_nb)
+        assert len(build_lcg_model(table + element).problem.domains) > 4  # with the 0/1 variables of x, y and z
+        monkeypatch.setattr(value_clauses, "MAX_ELEMENT_CLAUSE_NB", clause_nb - 1)
+        model = build_lcg_model(table + element)
+        assert len(model.problem.domains) == len(build_model(parse(table + element + "solve satisfy;")).problem.domains)
+        assert clauses_of(model) == clauses_of(build_lcg_model(table))
+
     def test_element_with_index_values_out_of_the_array(self) -> None:
         model = build_lcg_model(
             "var -5..3: i;\nvar 0..1: x;\nvar 0..1: y;\nvar 0..1: z;\n"
