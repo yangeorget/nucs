@@ -22,6 +22,7 @@ Skipped unless ``minizinc`` is on PATH and lists Gecode or Chuffed; ``MZN_SOLVER
 (``shell.nix`` adds Chuffed).
 """
 
+import itertools
 import json
 import os
 import random
@@ -566,6 +567,31 @@ def _permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: lis
     return lines + [f"var 1..{m}: {z};" for z in zs] + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]);"]
 
 
+def _subgraph(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    return _subgraph_from(rng, xs, fresh, 1)
+
+
+def _subgraph_from(rng: random.Random, xs: list[str], fresh: list[str], base: int) -> list[str]:
+    # a graph of 4 nodes with 4 or 5 edges, whose first node is base: the nodes are comparisons of the variables, and the
+    # edges have their own variables. Chuffed 0.14.0 is wrong on connected in two cases, so the graph has no parallel
+    # edges, and connected has a selected node: test_subgraphs.py and test_minizinc.py have these cases
+    edge_nb = rng.randint(4, 5)
+    edges = [f"y{len(fresh) + i}" for i in range(1, edge_nb + 1)]
+    fresh += edges
+    lines = [f"var 0..1: {y};" for y in edges]
+    nodes = _array1d(base, [f"({x} {rng.choice(['<', '<=', '!='])} {rng.choice(xs)})" for x in rng.sample(xs, 4)])
+    ends = rng.sample(list(itertools.combinations(range(base, base + 4), 2)), edge_nb)
+    graph = f"{[x for x, _ in ends]}, {[y for _, y in ends]}"
+    selected = f"{nodes}, [{', '.join(f'{y} = 1' for y in edges)}]"
+    kind = rng.choice(["connected", "reachable", "tree"])
+    if kind == "connected":
+        return lines + [f"constraint connected({graph}, {selected});", f"constraint exists({nodes});"]
+    root = f"y{len(fresh) + 1}"
+    fresh.append(root)
+    size = f"4, {edge_nb}, " if base == 1 and rng.randrange(2) == 0 else ""  # the two forms of the library
+    return lines + [f"var {base}..{base + 3}: {root};", f"constraint {kind}({size}{graph}, {root}, {selected});"]
+
+
 def _array1d(base: int, items: list[str]) -> str:
     return f"array1d({base}..{base + len(items) - 1}, [{', '.join(items)}])"
 
@@ -661,6 +687,10 @@ def _offset_permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fre
     )
 
 
+def _offset_subgraph(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    return _subgraph_from(rng, xs, fresh, _offset_base(rng))
+
+
 def _offset_bin_packing(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
     # the bins are positions in the index set of the loads or of the capacities, and one value is not a bin
     bin_nb = rng.randint(2, 3)
@@ -726,6 +756,7 @@ CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]
     _regular,
     _set_union,
     _permutation,
+    _subgraph,
 )
 # the globals whose meaning, or whose library file in NuCS, depends on the index sets of their arrays
 OFFSET_INDEX_SET_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]], list[str]], ...] = (
@@ -738,6 +769,7 @@ OFFSET_INDEX_SET_MAKERS: tuple[Callable[[random.Random, list[str], int, int, lis
     _offset_diffn,
     _offset_permutation,
     _offset_bin_packing,
+    _offset_subgraph,
 )
 # the makers that declare their own variables: a model gets at most one of them
-FRESH_VARIABLE_MAKERS = (_permutation, _offset_permutation, _offset_bin_packing)
+FRESH_VARIABLE_MAKERS = (_permutation, _subgraph, _offset_permutation, _offset_bin_packing, _offset_subgraph)

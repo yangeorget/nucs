@@ -79,6 +79,35 @@ leave work: a rule changes a variable that the pass already did. There are two c
 The loop is better when a pass is cheap: with it, `linear_eq_c` makes 28% to 49% fewer calls. A propagator that filters
 each variable one time, from data that the call does not change, is idempotent with no loop.
 
+### A subgraph in one pass
+
+`connected` and `tree` (`nucs/propagators/subgraphs.py`) have a boolean for each node and for each edge of a fixed
+graph. A node or an edge is *possible* when it can still be selected. A call does these steps one time:
+
+1. The ends of a selected edge are selected, and an edge with an impossible end is removed. For a tree, an edge between
+   two nodes that selected edges already connect is removed too, because it makes a cycle.
+2. When no node is selected and only one is possible, this node is selected: the subgraph is not empty.
+3. A walk from a selected node over the possible edges finds the nodes and the edges that are on all the paths between
+   two selected nodes (the articulation points and the bridges of Tarjan). They are selected.
+4. What the walk did not reach is removed.
+
+**The steps make no work for each other**, so the propagator is idempotent with no loop:
+
+- *A new selected edge makes no cycle.* When a possible edge joins two nodes that selected edges connect through a new
+  edge b, this possible edge is a part of another path between the ends of b. So b was not on all the paths.
+- *A new selected node makes no other node necessary.* The node v is new because it is on all the paths between two
+  selected nodes a and b. Let w be a node that separates v from a selected node s. Without w, v still reaches a or b: if
+  not, the paths from a and from b to v meet w before v, and they give a path from a to b that does not use v. So w
+  separates s from a or from b, which were selected before the call, and step 3 has already selected w. The same is true
+  for an edge in place of w.
+
+**The result is bounds consistent.** After the call, each possible node and edge has a solution where it is selected:
+all that is possible, or, for a tree, a spanning tree that contains the selected edges and this edge. Each node or edge
+that is not selected has a solution without it: the selected nodes are all in one part of the graph without it.
+
+A removed edge of step 1 cannot make a node necessary after the walk, because the walk comes after it. This order is
+necessary.
+
 ### Copies of a variable
 
 A propagator can have a variable more than once: in the magic sequence, `count_eq` has `x[i]` in its list and as its
@@ -122,7 +151,7 @@ but it must not change an answer. There are three uses:
 - **Working memory.** It replaces the arrays that each call would make. A call writes a cell before it reads it, or can
   tell that the value is old: `regular` puts the number of the call in its tables, and does not clear them.
 - **Data that never changes.** `gcc` makes the sums of its capacities in its first call only: they depend on the
-  parameters.
+  parameters. `connected` and `tree` make the list of the edges of each node in the same way.
 - **A start for the next call.** `alldifferent`, `gcc`, `nvalue` and `disjunctive` sort their variables from the
   permutation of the last call. An old permutation is still a permutation, so it is always correct, and it is almost
   sorted when the last call was at a near node.

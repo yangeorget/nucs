@@ -26,6 +26,7 @@ from nucs.propagators.propagators import (
     ALG_ADD_C_EQ,
     ALG_ALLDIFFERENT,
     ALG_CIRCUIT_CHAINS,
+    ALG_CONNECTED,
     ALG_COUNT_EQ,
     ALG_COUNT_EQ_C,
     ALG_COUNT_GEQ_C,
@@ -61,6 +62,7 @@ from nucs.propagators.propagators import (
     ALG_SUM_EQ_C,
     ALG_SUM_GEQ_C,
     ALG_SUM_LEQ_C,
+    ALG_TREE,
     ALG_VALUE_PRECEDE,
     ALG_VALUE_PRECEDE_CHAIN,
 )
@@ -1462,6 +1464,17 @@ class TestBuiltins:
         assert [prop[1] for prop in model.problem.propagators] == [ALG_ALLDIFFERENT, ALG_SUBCIRCUIT]
         assert len(model.problem.domains) == 3
         assert model.problem.propagators[1][2] == [1]
+
+    @pytest.mark.parametrize("name,algorithm", [("nucs_connected", ALG_CONNECTED), ("nucs_tree", ALG_TREE)])
+    def test_build_model_subgraph_shifts_the_labels_of_the_nodes(self, name: str, algorithm: int) -> None:
+        model = build_model(
+            parse(
+                "array [1..3] of var bool: ns;\narray [1..2] of var bool: es;\n"
+                f"constraint {name}([5, 6], [6, 7], 5, ns, es);\nsolve satisfy;"
+            )
+        )
+        # the nodes, then the edges; the number of nodes, then the two ends of the edges, from 0
+        assert model.problem.propagators == [([0, 1, 2, 3, 4], algorithm, [3, 0, 1, 1, 2])]
 
     def test_solve_fzn_subcircuit_solves_without_duplicates(self) -> None:
         # over 3 nodes: all self-loops, three 2-cycles and two 3-cycles = 6, each found once

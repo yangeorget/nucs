@@ -19,6 +19,7 @@ NuCS currently provides the following highly-optimized propagators.
 .. autofunction:: nucs.propagators.arg_min_propagator.compute_domains_arg_min
 .. autofunction:: nucs.propagators.bin_packing_load_propagator.compute_domains_bin_packing_load
 .. autofunction:: nucs.propagators.circuit_chains_propagator.compute_domains_circuit_chains
+.. autofunction:: nucs.propagators.connected_propagator.compute_domains_connected
 .. autofunction:: nucs.propagators.count_eq_c_propagator.compute_domains_count_eq_c
 .. autofunction:: nucs.propagators.count_eq_propagator.compute_domains_count_eq
 .. autofunction:: nucs.propagators.count_geq_c_propagator.compute_domains_count_geq_c
@@ -69,5 +70,6 @@ NuCS currently provides the following highly-optimized propagators.
 .. autofunction:: nucs.propagators.sum_eq_propagator.compute_domains_sum_eq
 .. autofunction:: nucs.propagators.sum_geq_c_propagator.compute_domains_sum_geq_c
 .. autofunction:: nucs.propagators.sum_leq_c_propagator.compute_domains_sum_leq_c
+.. autofunction:: nucs.propagators.tree_propagator.compute_domains_tree
 .. autofunction:: nucs.propagators.value_precede_chain_propagator.compute_domains_value_precede_chain
 .. autofunction:: nucs.propagators.value_precede_propagator.compute_domains_value_precede

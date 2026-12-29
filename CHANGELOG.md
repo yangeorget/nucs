@@ -14,6 +14,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   problem.** A clause is a sequence of literals: `(2 * x + DOMAIN_MIN, v)` is x >= v, and `(2 * x + DOMAIN_MAX, v)` is
   x <= v. The clauses go into the store of the learned clauses, where a clause costs less than a propagator, and the
   solver never deletes them. `BacktrackSolver` has no such parameter. `fzn-nucs` uses it (see "Changed").
+- **Native `connected` and `tree` propagators, `ALG_CONNECTED` and `ALG_TREE`, and their FlatZinc builtins.** The
+  variables are a boolean for each node, then a boolean for each edge of a fixed undirected graph; the parameters are
+  the number of nodes, then the two ends of the edges, from 0. The selected nodes and edges are connected, and `tree`
+  also has no cycle. The propagators are bounds consistent in one pass over the graph, and give explanations to
+  `LcgSolver`. `fzn-nucs` used the decomposition of the standard library, with a parent and a distance for each node.
+  The library of NuCS now keeps `connected`, `reachable` and `tree` native; the forms for directed graphs keep the
+  decomposition. In 60 s, `fzn-nucs` finds a solution with the search of the model on 7 instances of `hitori` (MiniZinc
+  Challenge 2025) and `surface-based-tsp` (2026) where it found none, with and without `--lcg`. With `-f`, on 6 of them
+  and 4 random orders of the constraints, it gives a better objective in 22 runs of 24, and a worse one in 1.
 - **Native `arg_max` and `arg_min` propagators, `ALG_ARG_MAX` and `ALG_ARG_MIN`, and their FlatZinc builtins.** The
   variables are the x_i, then the index; the parameter is the index of x_0. The index is the first maximum (or minimum)
   of the x_i, as in MiniZinc. The propagators are bounds consistent, and give `LcgSolver` explanations of 1.3 to 3.1
