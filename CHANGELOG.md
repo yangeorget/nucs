@@ -252,6 +252,11 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`BacktrackSolver` and `LcgSolver` now give a clear error for an empty sequence of searches.**
+  For example, `searches=[]` caused NumPy to report that it needed an array to concatenate (#388).
+  The solvers now check the sequence first and raise a `ValueError` that names `searches`.
+  Omit `searches` to use the default search.
+
 - **`fzn-nucs -f` stopped with `ValueError: need at least one array to concatenate` on a FlatZinc with no variables.**
   For example, `var 1..3: x; constraint x = 2; solve satisfy;`, where MiniZinc fixes `x` at compile time. Without
   `-f`, the same FlatZinc solved correctly. `free_search_heuristics` keeps only the searches that have variables, so a
