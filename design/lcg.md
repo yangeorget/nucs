@@ -399,8 +399,10 @@ delta was [measured slower](experiments.md#giving-the-propagator-a-record-of-the
 delta for the clauses only, and the propagators do not pay for it.
 
 **The clauses of the problem** come from the `clauses` parameter of `LcgSolver`: the FlatZinc adapter gives it the
-clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)). They are not
-redundant, so three rules apply:
+clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)). The degree and
+the failure weight of a variable count its propagators, so they do not see these clauses: the adapter keeps the clauses
+as propagators when the search of the model reads one of the two (`DEGREE_SELECTORS`). The clauses are not redundant, so
+three rules apply:
 
 - **Each search loads them again** (`_store_problem_clauses`), because a new search empties the store ([4.7]).
 - **The reduction never deletes them**: they have the LBD of the nogoods of the decisions ([6.4]).

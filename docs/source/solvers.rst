@@ -88,7 +88,9 @@ is x <= v. For example, "x >= 3 or y <= 5":
 
    solver = LcgSolver(problem, clauses=[[(2 * x + DOMAIN_MIN, 3), (2 * y + DOMAIN_MAX, 5)]])
 
-:code:`BacktrackSolver` has no such parameter: post the clause as a propagator there.
+:code:`BacktrackSolver` has no such parameter: post the clause as a propagator there. Do this also with a variable
+heuristic that counts or weighs the propagators of a variable, such as :code:`VAR_HEURISTIC_DOM_WDEG`: it does not see
+the clauses of this parameter.
 
 .. code-block:: python
    :linenos:

@@ -224,7 +224,8 @@ class LcgSolver(TreeSearchSolver):
         :param clauses: clauses that each solution must satisfy, in addition to the propagators of the problem, defaults
                         to none. Each one is a sequence of (var_side, value) literals, as in learned_clauses: 2 * x + side
                         and v, for [x >= v] with the side DOMAIN_MIN and for [x <= v] with DOMAIN_MAX. They are in the
-                        clause store with the learned clauses, and the reductions keep them.
+                        clause store with the learned clauses, and the reductions keep them. The variable heuristics that
+                        count or weigh the propagators of a variable do not see them.
         :type clauses: Sequence[Sequence[Tuple[int, int]]]
         """
         # before TreeSearchSolver.__init__, which calls _record_root

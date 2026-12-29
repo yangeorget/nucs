@@ -97,13 +97,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 ### Changed
 
 - **With `LcgSolver`, the clauses of a FlatZinc model are in the clause store, not in propagators.** This is for
-  `bool_clause`, `bool_clause_imp`, `bool_or_imp` and `array_bool_or_imp`, with `-f` and with `--lcg`. The answers do not
-  change, but the search does. On the 8 instances of our medium list that have clauses, with 3 random orders of the
-  constraints and 15 s for each run, `-f` is better on 12 runs, equal on 7 and worse on 5. `sdn-chain` is proved in
-  3.54 s instead of 4.00 s, 0.08 s instead of 4.86 s, and 3.51 s instead of 6.92 s; `saeling` does 23 to 36% more
-  conflicts per second. A program that calls `build_model` for `LcgSolver` can get the same with
-  `build_model(statements, lcg=True)` and `LcgSolver(model.problem, clauses=model.clauses)`; `build_model(statements)`
-  keeps the clauses in propagators, as before.
+  `bool_clause`, `bool_clause_imp`, `bool_or_imp` and `array_bool_or_imp`, with `-f` and with `--lcg`. The answers do
+  not change, but the search does. The clauses stay propagators when a search annotation has the selector `occurrence`,
+  `most_constrained` or `dom_w_deg`, because these count or weigh the propagators of a variable. On the 8 instances of
+  our medium list that have clauses, with 3 random orders of the constraints and 15 s for each run, `-f` is better on 12
+  runs, equal on 7 and worse on 5. `sdn-chain` is proved in 3.54 s instead of 4.00 s, 0.08 s instead of 4.86 s, and 3.51
+  s instead of 6.92 s; `saeling` does 23 to 36% more conflicts per second. A program that calls `build_model` for
+  `LcgSolver` can get the same with `build_model(statements, lcg=True)` and `LcgSolver(model.problem,
+  clauses=model.clauses)`; `build_model(statements)` keeps the clauses in propagators, as before.
 - **`neq` and `linear_neq_c` filter more: with `BacktrackSolver`, the search makes 12 to 43% fewer choices on the five
   models of `datasets/fzn` that use them.** They woke only when a variable became bound. With one unbound variable `y`
   and its forbidden value 5 inside its domain, a later `y >= 5` woke nothing, and the search tried `y = 5`. They now see

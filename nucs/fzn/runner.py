@@ -134,7 +134,7 @@ def run(
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
-    if model.lcg and not lcg:
+    if model.stores_clauses and not lcg:
         raise ValueError("the clauses of a model built for LcgSolver are not in its problem")
     new_solver: Callable[..., TreeSearchSolver] = partial(LcgSolver, clauses=model.clauses) if lcg else BacktrackSolver
     solver = new_solver(

@@ -467,7 +467,7 @@ def _post_clause(model: "FznModel", pos: list[int], neg: list[int]) -> None:
     :param neg: the negative literals
     :type neg: list[int]
     """
-    if model.lcg and pos + neg:
+    if model.stores_clauses and pos + neg:
         # the literals [b >= 1] and [b <= 0]
         model.clauses.append([((b << 1) | DOMAIN_MIN, 1) for b in pos] + [((b << 1) | DOMAIN_MAX, 0) for b in neg])
         return
