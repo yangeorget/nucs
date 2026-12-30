@@ -44,6 +44,11 @@ Each :code:`Search` (:mod:`nucs.solvers.searches`) gives:
        problem, searches=[Search(var_heuristic=VAR_HEURISTIC_SMALLEST_DOMAIN, dom_heuristic=DOM_HEURISTIC_MAX_VALUE)]
    )
 
+The searches can leave out a variable only when the propagation binds it. For the other variables, add a last
+:code:`Search()`, which takes all the variables that are still unbound. When the search comes to a node with an unbound
+variable that no search chooses, the solver raises a :code:`ValueError`. The solutions that it gave before are correct,
+but others can be missing.
+
 The stack of choice points and the undo trail start at sizes taken from the problem, and grow when necessary.
 
 :code:`BacktrackSolver` also takes a :code:`neighborhood`, which makes an optimization a Large Neighborhood Search: at

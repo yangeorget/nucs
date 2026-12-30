@@ -13,11 +13,26 @@
 import numpy as np
 import pytest
 
+from nucs.constants import DOMAIN_MAX, LOG_LEVEL_ERROR
+from nucs.heuristics.heuristics import VAR_HEURISTIC_CRITICAL_RESOURCE
 from nucs.problems.problem import Problem
-from nucs.propagators.propagators import ALG_ALLDIFFERENT
+from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LEQ_C, ALG_SUM_EQ_C
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from nucs.solvers.choicepoints import CHOICEPOINT_WIDTH
+from nucs.solvers.lcg.lcg_solver import LcgSolver
+from nucs.solvers.searches import Search
+from nucs.solvers.solver import OPTIM_PRUNE, OPTIM_RESET
 from nucs.solvers.state import TIGHTENING_UTRAIL_ENTRY_NB
-from nucs.solvers.tree_search_solver import STEP_TIGHTENING_NB, allocate_search_arrays, double_rows
+from nucs.solvers.tree_search_solver import (
+    STEP_TIGHTENING_NB,
+    TreeSearchSolver,
+    allocate_search_arrays,
+    double_rows,
+)
+
+SOLVER_CLASSES = [BacktrackSolver, LcgSolver]
+# the resource and the duration of two tasks: the heuristic ignores a task on a negative resource
+SECOND_TASK_IGNORED = [[0, 1], [-1, 1]]
 
 
 class TestTreeSearchSolver:
@@ -66,3 +81,42 @@ class TestTreeSearchSolver:
         assert grown.shape == (6, width)
         assert grown.dtype == np.int32
         assert grown[:3].tolist() == array.tolist()
+
+    @pytest.mark.parametrize("solver_class", SOLVER_CLASSES)
+    @pytest.mark.parametrize("mode", [OPTIM_PRUNE, OPTIM_RESET])
+    @pytest.mark.parametrize(
+        "search,message",
+        [
+            (Search([0]), "unbound variables 1: variables 1 are in no search"),
+            (
+                Search(var_heuristic=VAR_HEURISTIC_CRITICAL_RESOURCE, var_heuristic_params=SECOND_TASK_IGNORED),
+                "unbound variables 1: the variable heuristics of their searches return -1",
+            ),
+        ],
+    )
+    def test_a_variable_that_no_search_chooses_is_an_error(
+        self, solver_class: type[TreeSearchSolver], mode: str, search: Search, message: str
+    ) -> None:
+        # y <= x: x = 0 binds y, so the search finds this solution, and x = 1 leaves y unbound. A backtrack there gave 0
+        # as the maximum of x, in place of 2
+        problem = Problem([(0, 2), (0, 2)])
+        problem.add_propagator(ALG_LEQ_C, [1, 0], [0])
+        solver = solver_class(problem, searches=[search], log_level=LOG_LEVEL_ERROR)
+        solutions = solver.optimize(0, DOMAIN_MAX, mode)
+        assert next(solutions).tolist() == [0, 0]
+        with pytest.raises(ValueError, match=message):
+            next(solutions)
+        # a last search that chooses the variable gives the optimum
+        solver = solver_class(problem, searches=[search, Search()], log_level=LOG_LEVEL_ERROR)
+        optimum = solver.find_best(0, DOMAIN_MAX, mode)
+        assert optimum is not None and optimum[0] == 2
+        assert len(solver.find_all()) == 6
+
+    @pytest.mark.parametrize("solver_class", SOLVER_CLASSES)
+    def test_a_search_can_leave_out_a_variable_that_the_propagation_binds(
+        self, solver_class: type[TreeSearchSolver]
+    ) -> None:
+        problem = Problem([(0, 1)] * 2)
+        problem.add_propagator(ALG_SUM_EQ_C, [0, 1], [1])
+        solver = solver_class(problem, searches=[Search([0])], log_level=LOG_LEVEL_ERROR)
+        assert sorted(solution.tolist() for solution in solver.find_all()) == [[0, 1], [1, 0]]

@@ -252,6 +252,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **A solver could lose solutions with no error when its searches left out a variable.** The two solvers took a node with
+  an unbound variable that no search chooses for a failure. For example, with x and y in 0..2, y <= x and
+  `searches=[Search([0])]`, where 0 is x, the maximum of x was 0, and the search ended as a normal proof. A variable
+  heuristic that returns -1 for an unbound variable gave the same result, for example `VAR_HEURISTIC_CRITICAL_RESOURCE`
+  with a task on a negative resource. The solvers now raise a `ValueError` that names the unbound variables. A program
+  that gets this error must add a last search on these variables, for example `Search()`. The searches can still leave
+  out a variable that the propagation binds. `fzn-nucs` did not have this bug: it always adds a search on the other
+  variables.
 - **`fzn-nucs -f` stopped with `ValueError: need at least one array to concatenate` on a FlatZinc with no variables.**
   For example, `var 1..3: x; constraint x = 2; solve satisfy;`, where MiniZinc fixes `x` at compile time. Without
   `-f`, the same FlatZinc solved correctly. `free_search_heuristics` keeps only the searches that have variables, so a

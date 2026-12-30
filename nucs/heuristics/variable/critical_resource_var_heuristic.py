@@ -40,7 +40,7 @@ def critical_resource_var_heuristic(
 
     The critical resource has an unbound task and the smallest slack ``max(lct) - min(est) - load``, then the tightest
     start window. In it, the task with the smallest window, then the smallest earliest start, is chosen, to be split
-    low.
+    low. A task on a negative resource is never chosen: another search must choose it.
 
     :param decision_variables: the decision variables, the start times of the tasks
     :type decision_variables: NDArray
@@ -63,7 +63,7 @@ def critical_resource_var_heuristic(
     :param params: a two-dimensional array, ``params[v]`` is ``(resource, duration)`` of task ``v``
     :type params: NDArray
 
-    :return: the variable, or -1 when every resource is sequenced (all start times bound)
+    :return: the variable, or -1 when every resource is sequenced (all the start times of its tasks bound)
     :rtype: int
     """
     inf = sys.maxsize

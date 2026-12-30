@@ -170,7 +170,8 @@ def select_variable(
     :param var_heuristic_params_shapes: the shape of the parameters of each variable heuristic
     :type var_heuristic_params_shapes: NDArray
 
-    :return: the search that owns the decision, and the variable, -1 when no search has an unbound variable
+    :return: the search that owns the decision, and the variable, -1 when no search chooses one: a variable is unbound at
+             this node, so the loop must not take this for a failure
     :rtype: Tuple[int, int]
     """
     level = choicepoint_top[0]
