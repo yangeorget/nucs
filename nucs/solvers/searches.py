@@ -238,6 +238,8 @@ def flatten_searches(searches: Sequence[Search], domain_nb: int) -> FlatSearches
 
     :return: the flattened searches
     :rtype: FlatSearches
+
+    :raises ValueError: if there is no search
     """
     if len(searches) == 0:
         raise ValueError("searches must contain at least one search. Omit searches to use the default search.")
