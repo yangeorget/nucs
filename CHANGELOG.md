@@ -252,6 +252,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`BacktrackSolver` and `LcgSolver` now give a clear error for an empty sequence of searches.**
+  For example, `searches=[]` caused NumPy to report that it needed an array to concatenate (#388).
+  The solvers now check the sequence first and raise a `ValueError` that names `searches`.
+  Omit `searches` to use the default search.
 - **A solver could lose solutions with no error when its searches left out a variable.** The two solvers took a node with
   an unbound variable that no search chooses for a failure. For example, with x and y in 0..2, y <= x and
   `searches=[Search([0])]`, where 0 is x, the maximum of x was 0, and the search ended as a normal proof. A variable

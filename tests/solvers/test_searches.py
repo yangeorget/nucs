@@ -10,6 +10,8 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+from collections.abc import Sequence
+
 import pytest
 
 from nucs.constants import LOG_LEVEL_ERROR
@@ -24,10 +26,19 @@ from nucs.heuristics.heuristics import (
 )
 from nucs.problems.problem import Problem
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.searches import Search, flatten_searches, format_variables
 
 
 class TestSearches:
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
+    @pytest.mark.parametrize("searches", [[], ()])
+    def test_a_solver_refuses_empty_searches(
+        self, solver_class: type[BacktrackSolver] | type[LcgSolver], searches: Sequence[Search]
+    ) -> None:
+        with pytest.raises(ValueError, match="searches.*at least one search"):
+            solver_class(Problem([(0, 1)]), searches=searches)
+
     def test_flatten_searches(self) -> None:
         """Each search is one part of every flat array, and a variable belongs to the first search that lists it."""
         searches = [
