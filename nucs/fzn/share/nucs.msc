@@ -2,7 +2,7 @@
   "id": "org.nucs.nucs",
   "name": "NuCS",
   "description": "Fast constraint solving in Python",
-  "version": "20.2.0",
+  "version": "21.0.0",
   "mznlib": "./minizinc/nucs",
   "executable": "fzn-nucs",
   "tags": ["cp", "lcg", "int"],

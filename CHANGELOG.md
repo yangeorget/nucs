@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 21.0.0
+
 ### Added
 
 - **`LcgSolver(..., clauses=...)`: clauses that each solution must satisfy, in addition to the propagators of the
