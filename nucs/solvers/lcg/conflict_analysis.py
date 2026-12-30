@@ -74,7 +74,7 @@ CONFLICT_NONE = -1  # no conflict waits for its analysis
 CONFLICT_PROPAGATOR = 0  # a propagator failed
 CONFLICT_CLAUSE = 1  # a learned clause failed
 CONFLICT_LITERAL = 2  # [obj >= best] after a solution, when minimizing
-CONFLICT_DECISIONS = 3  # after a solution, or at a dead end
+CONFLICT_DECISIONS = 3  # after a solution, or after a wrong explanation
 
 # The columns of marks, one row for each bound (var_side).
 MARK_ROW = 0  # the row that first made the marked literal true, or MARK_NONE, or MARK_DONE

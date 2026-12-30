@@ -537,7 +537,7 @@ the LBD. There are four kinds of conflicts:
 | `CONFLICT_PROPAGATOR` | the explanation of the failure of a propagator |
 | `CONFLICT_CLAUSE` | the negations of the literals of the clause that failed |
 | `CONFLICT_LITERAL` | the explanation of one literal that must not hold: the negation of the bound of the objective, after a solution ([4.7]) or when this bound fails at the level of a backjump ([4.6]) |
-| `CONFLICT_DECISIONS` | the decisions of the path: after a solution of an enumeration ([4.7]), at a node with no variable to branch on, or after a wrong explanation (below) |
+| `CONFLICT_DECISIONS` | the decisions of the path: after a solution of an enumeration ([4.7]), or after a wrong explanation (below) |
 
 ```
 analyze(conflict):

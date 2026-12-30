@@ -74,6 +74,7 @@ SOLVER_UTRAIL_FULL = 3  # the undo trail is full
 SOLVER_CHOICEPOINTS_FULL = 4  # the choice point stack is full
 SOLVER_INTERRUPTED = 5  # interrupt() stopped the search
 SOLVER_RESTART = 6  # the descent reached its failure limit
+SOLVER_NO_DECISION = 7  # a variable is unbound and no search chooses one: a mistake in the searches
 
 # The cells of search_control: the state of the restarts, of last-conflict and of the live lists. This is solver state:
 # it is not trailed.
@@ -123,7 +124,8 @@ class TreeSearchSolver(Solver):
         :param searches: an ordered sequence of searches defining a sequential search, each with its decision
                          variables, its variable and domain heuristics and their parameters; defaults to
                          SEARCHES_DEFAULT, one search that branches on every variable with the default heuristics of
-                         Search. The union of the searches' decision variables should cover every branchable variable.
+                         Search. A search must choose each variable that the propagation does not bind: the solver
+                         raises a ValueError at the first node where this is not true.
         :type searches: Sequence[Search]
         :param log_level: the log level,
                           defaults to INFO
@@ -313,6 +315,8 @@ class TreeSearchSolver(Solver):
 
         :return: the next solution if it exists or None
         :rtype: Optional[NDArray]
+
+        :raises ValueError: if the search comes to a node with an unbound variable that no search chooses
         """
         while True:
             # the compiled search reads the cell at its first node
@@ -348,6 +352,8 @@ class TreeSearchSolver(Solver):
                 else:
                     logger.info("Timeout reached, stopping the search")
                 return None
+            elif status == SOLVER_NO_DECISION:
+                raise ValueError(self.flat_searches.no_decision_message(self.domains))
             else:
                 raise AssertionError(f"Unknown solver status {status}")
 

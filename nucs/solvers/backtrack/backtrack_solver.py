@@ -24,7 +24,7 @@ from numpy.typing import NDArray
 from nucs.constants import LOG_LEVEL_INFO
 from nucs.heuristics.heuristics import TYPE_DOM_HEURISTIC
 from nucs.numba_helper import addresses_from_functions, function_at
-from nucs.problems.problem import PROBLEM_BOUND, PROBLEM_UNBOUND, Problem
+from nucs.problems.problem import PROBLEM_BOUND, PROBLEM_INCONSISTENT, Problem
 from nucs.solvers.backtrack.consistency_algorithms import (
     CONSISTENCY_ALG_BC,
     CONSISTENCY_ALG_FCTS,
@@ -39,6 +39,7 @@ from nucs.solvers.restart_policies import RESTART_POLICY_NEVER, RestartPolicy
 from nucs.solvers.search_steps import record_decision, record_failure, record_level, select_variable, stop_status
 from nucs.solvers.searches import SEARCHES_DEFAULT, Search
 from nucs.solvers.tree_search_solver import (
+    SOLVER_NO_DECISION,
     SOLVER_NO_SOLUTION,
     SOLVER_RUNNING,
     SOLVER_SOLUTION,
@@ -75,7 +76,8 @@ class BacktrackSolver(TreeSearchSolver):
         :param searches: an ordered sequence of searches defining a sequential search, each with its decision
                          variables, its variable and domain heuristics and their parameters; defaults to
                          SEARCHES_DEFAULT, one search that branches on every variable with the default heuristics of
-                         Search. The union of the searches' decision variables should cover every branchable variable.
+                         Search. A search must choose each variable that the propagation does not bind: the solver
+                         raises a ValueError at the first node where this is not true.
         :type searches: Sequence[Search]
         :param log_level: the log level,
                           defaults to INFO
@@ -356,33 +358,7 @@ def run_search_loop(
         if problem_status == PROBLEM_BOUND:
             statistics[STATS_IDX_SOLUTION_NB] += 1
             return SOLVER_SOLUTION
-        # -1 when there is no variable to branch on
-        search_idx = 0
-        variable = -1
-        if problem_status == PROBLEM_UNBOUND:
-            search_idx, variable = select_variable(
-                state,
-                domains,
-                entailed,
-                offsets,
-                propagator_variables,
-                triggers,
-                triggers_offsets,
-                propagator_weights,
-                variable_activity,
-                search_control,
-                variable_searches,
-                decision_variables,
-                decision_variables_offsets,
-                live_lists,
-                choicepoint_top,
-                var_heuristic_addrs,
-                var_heuristic_params,
-                var_heuristic_params_offsets,
-                var_heuristic_params_shapes,
-            )
-        # the problem is inconsistent, or no search can take an unbound variable: backtrack
-        if variable == -1:
+        if problem_status == PROBLEM_INCONSISTENT:
             record_failure(search_control)
             if not backtrack(
                 statistics,
@@ -401,6 +377,30 @@ def run_search_loop(
             ):
                 return SOLVER_NO_SOLUTION
             continue
+        search_idx, variable = select_variable(
+            state,
+            domains,
+            entailed,
+            offsets,
+            propagator_variables,
+            triggers,
+            triggers_offsets,
+            propagator_weights,
+            variable_activity,
+            search_control,
+            variable_searches,
+            decision_variables,
+            decision_variables_offsets,
+            live_lists,
+            choicepoint_top,
+            var_heuristic_addrs,
+            var_heuristic_params,
+            var_heuristic_params_offsets,
+            var_heuristic_params_shapes,
+        )
+        if variable == -1:
+            # a backtrack here would lose the solutions below this node
+            return SOLVER_NO_DECISION
         # the heuristic gives the split; branch pushes the choice points
         kind, value = function_at(dom_heuristic_addrs, search_idx, TYPE_DOM_HEURISTIC)(
             domains,

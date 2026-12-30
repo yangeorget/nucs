@@ -13,7 +13,10 @@ At each node, the search loop calls the steps of `nucs/solvers/search_steps.py`,
 2. `stop_status` tells if the search must stop: an interruption, the failure limit of the descent, or a full array.
 3. The propagation runs. After a failure, `record_failure` counts it and sets the [conflict variable](#last-conflict).
 4. `select_variable` finds the variable to branch on. The searches are sequential: the first search that has an unbound
-   decision variable chooses with its own heuristics.
+   decision variable chooses with its own heuristics. When no search chooses and a variable is unbound, the loop returns
+   `SOLVER_NO_DECISION`, and the solver raises an error. This node is not a failure: a backtrack would lose the solutions
+   below it, and `LcgSolver` would learn a wrong clause from it. The constructor cannot find this mistake in the
+   searches, because the propagation can bind a variable that no search has.
 5. `record_decision` counts the decision and keeps its variable.
 
 A *descent* is the search from one start at the root to the next restart.
