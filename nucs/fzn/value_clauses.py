@@ -15,8 +15,8 @@ Redundant clauses on the values of the variables of a FlatZinc model, for :class
 
 The domains of NuCS are intervals, and a literal of :class:`LcgSolver` is a bound. So a table cannot remove a value that
 is inside a domain, and no learned clause can say that x is not v. The clauses of this module give the two, with one 0/1
-variable for each such value. design/lcg.md, 5.4, gives the rules and the reasons, and tells why only some tables get
-clauses.
+variable for each such value. design/lcg.md, 5.4, gives the rules and the reasons, and tells why only some constraints
+get clauses.
 """
 
 from collections.abc import Callable, Sequence
@@ -37,16 +37,23 @@ MAX_ELEMENT_CLAUSE_NB = 2000
 
 Literal = tuple[int, int]  # (var_side, value), see LcgSolver
 Function = Callable[[int], int]
+Table = tuple[list[int], list[tuple[int, ...]]]  # the variables, and the rows
+Inverse = tuple[list[int], list[int], int, int]  # the arguments of nucs_inverse
 
 
 class ValueClauses:
     """
     The clauses on the values of the variables, and the 0/1 variables that they need.
 
-    A table with columns that are functions of the same variable x becomes a table on x. Each variable of such a table
-    gets one literal for each value v, true iff the variable is v. The clauses then state these tables, and the other
-    tables, the elements and the permutations that use the same variables. The propagators of these constraints stay:
-    the clauses are redundant. A model with no such table gets no clause.
+    Each variable of the clauses gets one literal for each value v, true iff the variable is v. Two groups of
+    constraints get clauses:
+
+    - the tables around a join or an inverse. A table with columns that are functions of the same variable x is a join:
+      it becomes a table on x. The tables with two columns that use a variable of a join or of an inverse come with it,
+      and then the inverses, the elements and the permutations that use the same variables;
+    - each circuit and subcircuit, alone.
+
+    The propagators of these constraints stay: the clauses are redundant. The other models get no clause.
     """
 
     def __init__(self, model: "FznModel") -> None:
@@ -69,37 +76,29 @@ class ValueClauses:
         :param constraints: the constraints of the model
         :type constraints: list[Constraint]
         """
-        table_constraints = [constraint for constraint in constraints if constraint.name == "nucs_table_int"]
-        if not table_constraints:
-            return
+        by_name: dict[str, list[Constraint]] = {}
         for constraint in constraints:
-            self._read_function(constraint)
-        # all the tables before the first literal: each one can remove values, which then need no literal
-        others: list[tuple[Constraint, list[int]]] = []
-        tables: list[tuple[list[int], list[tuple[int, ...]]]] = []
-        for constraint in table_constraints:
-            columns = self.model.var_list_of(constraint.args[0])
-            joined = self._joined_table(constraint, columns)
-            if joined:
-                tables.append(joined)
-            elif len(columns) == 2:
-                others.append((constraint, columns))
-        if not tables:
-            return
-        joined_variables = set(self.values)
-        for constraint, columns in others:
-            if not joined_variables.isdisjoint(columns) and (
-                table := self._possible_rows(columns, self._rows_of(constraint, 2))
-            ):
-                tables.append(table)
-        for variables, rows in tables:
-            self._add_table(variables, rows)
-        for constraint in constraints:
-            if constraint.name == "array_var_int_element":
+            by_name.setdefault(constraint.name, []).append(constraint)
+        table_constraints = by_name.get("nucs_table_int", [])
+        if table_constraints:
+            for constraint in constraints:
+                self._read_function(constraint)
+            inverses = [inverse for c in by_name.get("nucs_inverse", []) if (inverse := self._read_inverse(c))]
+            # all the tables before the first literal: each one can remove values, which then need no literal
+            for variables, rows in self._read_tables(table_constraints, {x for i in inverses for x in i[0] + i[1]}):
+                self._add_table(variables, rows)
+            for inverse in inverses:
+                self._add_inverse(*inverse)
+            for constraint in by_name.get("array_var_int_element", []):
                 self._add_element(constraint)
-        for constraint in constraints:
-            if constraint.name in ("fzn_all_different_int", "all_different_int"):
-                self._add_permutation(self.model.var_list_of(constraint.args[0]))
+            for constraint in by_name.get("fzn_all_different_int", []) + by_name.get("all_different_int", []):
+                variables = self.model.var_list_of(constraint.args[0])
+                if any(variable in self.literals for variable in variables):
+                    self._add_permutation(variables)
+        # after the elements, which must not see the literals of a circuit: their clauses cost more than they give
+        for name in ("nucs_circuit", "nucs_subcircuit"):
+            for constraint in by_name.get(name, []):
+                self._add_circuit(constraint)
 
     def _read_function(self, constraint: Constraint) -> None:
         """
@@ -162,9 +161,53 @@ class ValueClauses:
         values = self.model.sparse_values.get(variable, range(lo, hi + 1))
         return values if len(values) <= MAX_VALUE_NB else None
 
-    def _joined_table(
-        self, constraint: Constraint, columns: list[int]
-    ) -> tuple[list[int], list[tuple[int, ...]]] | None:
+    def _read_tables(self, constraints: list[Constraint], others: set[int]) -> list[Table]:
+        """
+        Reads the tables that get clauses: the joins, and the tables with two columns that use a variable of a join or
+        one of the other variables.
+
+        :param constraints: the table constraints
+        :type constraints: list[Constraint]
+        :param others: the other variables
+        :type others: set[int]
+
+        :return: the tables, with their possible rows
+        :rtype: list[Table]
+        """
+        tables: list[Table] = []
+        pairs: list[tuple[Constraint, list[int]]] = []
+        for constraint in constraints:
+            columns = self.model.var_list_of(constraint.args[0])
+            joined = self._joined_table(constraint, columns)
+            if joined:
+                tables.append(joined)
+            elif len(columns) == 2:
+                pairs.append((constraint, columns))
+        variables = others.union(self.values)
+        for constraint, columns in pairs:
+            if not variables.isdisjoint(columns) and (
+                table := self._possible_rows(columns, self._rows_of(constraint, 2))
+            ):
+                tables.append(table)
+        return tables
+
+    def _read_inverse(self, constraint: Constraint) -> Inverse | None:
+        """
+        Reads an inverse constraint.
+
+        :param constraint: the inverse constraint
+        :type constraint: Constraint
+
+        :return: its two arrays and their offsets, or None when a variable has too many values
+        :rtype: Optional[Inverse]
+        """
+        f, invf = (self.model.var_list_of(term) for term in constraint.args[:2])
+        if any(self._values_of(variable) is None for variable in f + invf):
+            return None
+        f_offset, invf_offset = (self.model.const_of(term) for term in constraint.args[2:])
+        return f, invf, f_offset, invf_offset
+
+    def _joined_table(self, constraint: Constraint, columns: list[int]) -> Table | None:
         """
         Reads a table, with one column on x in the place of all the columns that are functions of the same variable x.
 
@@ -175,7 +218,7 @@ class ValueClauses:
 
         :return: the variables, two at most, and the possible rows; None when no two columns are functions of the same
                  variable, when more than two columns are left, or when _possible_rows refuses the table
-        :rtype: Optional[tuple[list[int], list[tuple[int, ...]]]]
+        :rtype: Optional[Table]
         """
         roots = [self._root_of(variable) for variable in columns]
         # the first root that two columns share: with another one, more than two columns are left
@@ -209,9 +252,7 @@ class ValueClauses:
         cells = iter(self.model.int_list_of(constraint.args[1]))
         return list(dict.fromkeys(zip(*[cells] * column_nb, strict=True)))
 
-    def _possible_rows(
-        self, variables: list[int], rows: list[tuple[int, ...]]
-    ) -> tuple[list[int], list[tuple[int, ...]]] | None:
+    def _possible_rows(self, variables: list[int], rows: list[tuple[int, ...]]) -> Table | None:
         """
         Removes the rows with an impossible value, and records the values that the others permit.
 
@@ -222,7 +263,7 @@ class ValueClauses:
 
         :return: the variables and the possible rows; None when a variable has too many values, or is there twice, or
                  when there are too many rows or none
-        :rtype: Optional[tuple[list[int], list[tuple[int, ...]]]]
+        :rtype: Optional[Table]
         """
         columns = [self._values_of(variable) for variable in variables]
         if None in columns or len(set(variables)) < len(variables):
@@ -299,9 +340,10 @@ class ValueClauses:
         :param constraint: the element constraint
         :type constraint: Constraint
         """
-        index, y = self.model.var_index_of(constraint.args[0]), self.model.var_index_of(constraint.args[2])
+        index = self.model.var_index_of(constraint.args[0])
         if index not in self.literals:
             return
+        y = self.model.var_index_of(constraint.args[2])  # makes a variable when y is a constant
         elements = self.model.var_list_of(constraint.args[1])
         reached = [(value, elements[value - 1]) for value in self.literals[index] if 1 <= value <= len(elements)]
         columns = [self._values_of(variable) for variable in (y, *(x for _, x in reached))]
@@ -319,16 +361,55 @@ class ValueClauses:
                     for v, literal in literals.items()
                 ]
 
+    def _add_inverse(self, f: list[int], invf: list[int], f_offset: int, invf_offset: int) -> None:
+        """
+        Adds the clauses of an inverse, when a variable has literals: f[i] is j iff invf[j] is i. When one of the two
+        values is impossible, the other one is too.
+
+        :param f: the variables of the first array
+        :type f: list[int]
+        :param invf: the variables of the second array
+        :type invf: list[int]
+        :param f_offset: the value of a variable of f that gives the first variable of invf
+        :type f_offset: int
+        :param invf_offset: the value of a variable of invf that gives the first variable of f
+        :type invf_offset: int
+        """
+        if self.literals.keys().isdisjoint(f + invf):
+            return
+        invf_literals = [self._literals_of(variable) for variable in invf]
+        for i, variable in enumerate(f, invf_offset):
+            f_literals = self._literals_of(variable)
+            for j, others in enumerate(invf_literals, f_offset):
+                literal, other = f_literals.get(j), others.get(i)
+                if literal and other:
+                    self.clauses += [[_negate(literal), other], [literal, _negate(other)]]
+                elif impossible := literal or other:
+                    self.clauses.append([_negate(impossible)])
+
+    def _add_circuit(self, constraint: Constraint) -> None:
+        """
+        Adds the clauses of a circuit or of a subcircuit: each node is the successor of a node. In a circuit, no node is
+        its own successor, except a node that is alone.
+
+        :param constraint: the circuit or subcircuit constraint
+        :type constraint: Constraint
+        """
+        successors = self.model.var_list_of(constraint.args[0])
+        self._add_permutation(successors)
+        if constraint.name == "nucs_circuit" and len(successors) > 1:
+            for node, variable in enumerate(successors, self.model.const_of(constraint.args[1])):
+                if node in self.literals.get(variable, ()):
+                    self.clauses.append([_negate(self.literals[variable][node])])
+
     def _add_permutation(self, variables: list[int]) -> None:
         """
-        Adds the clauses of an all_different with as many values as variables, when a variable has literals: one of the
+        Adds the clauses of variables that are all different, when they have as many values as variables: one of the
         variables has each value.
 
         :param variables: the variables
         :type variables: list[int]
         """
-        if not any(variable in self.literals for variable in variables):
-            return
         columns = [self._values_of(variable) for variable in variables]
         values = {value for column in columns if column is not None for value in column}
         if None in columns or len(values) != len(variables):
