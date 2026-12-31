@@ -917,7 +917,9 @@ of the table then speaks of the line and of the column, and the other constraint
 `int_mod` and the linear equalities that define a variable show such functions, their columns become one column on `x`:
 this is a join. If two columns are left at most, the new table gets clauses. An `inverse` is the other start: a table
 that uses one of its variables permits values that are not one interval, and the propagator of the `inverse` cannot see
-the holes. The clauses then continue on the same variables:
+the holes. The clauses then continue on the same variables. A fixed variable does not count: the model has one variable
+for each constant, so two constraints with the same constant would seem linked. A table with a fixed column gives no
+clause, but it removes values of its other variable.
 
 - **Table on two variables**, a joined one or another one that has a variable of a join or of an `inverse`: each value
   of one variable needs one of the values that the rows give with it.
@@ -947,8 +949,10 @@ limits are 200 values for a variable, 2,000 rows for a table and 2,000 clauses f
 `MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does not get the clauses: without learning, they gave fewer
 failures, but a longer solve.
 
-The new variables are the last ones of the problem, so the search of the model fixes them after its own variables, by
-propagation. With `-f`, the activity search can branch on them, after the variables of the search annotations ([6.3]).
+**The new variables are for the learned clauses, not for the decisions.** They are the last ones of the problem, so the
+search of the model fixes them after its own variables, by propagation. With `-f`, they have a last search of their own
+([6.3]). Together with the other variables, they would be the first choice while the activities are equal, because a tie
+goes to the smallest domain ([6.1]). Such a decision only says that `x` is not `v`.
 
 ## Part 6 — Search with learning
 
@@ -982,9 +986,10 @@ With learning, the restarts (`restart_policies.py`) help more than without it: e
 earlier descents learned.
 
 The free search, `fzn-nucs -f`, uses `LcgSolver` with the activities, the saved values, last-conflict and the Luby
-restarts at the scale 500. `fzn-nucs -f --no-lcg` uses `BacktrackSolver` with dom/wdeg, last-conflict and the same
-restarts. Without `-f`, `fzn-nucs` uses `BacktrackSolver`, so that it follows the search of the model exactly; `--lcg`
-selects `LcgSolver`.
+restarts at the scale 500. It has three searches: the variables of the annotations, the other variables of the model,
+and the 0/1 variables of the values ([5.4]). `fzn-nucs -f --no-lcg` uses `BacktrackSolver` with dom/wdeg, last-conflict
+and the same restarts. Without `-f`, `fzn-nucs` uses `BacktrackSolver`, so that it follows the search of the model
+exactly; `--lcg` selects `LcgSolver`.
 
 ### 6.4 Clause database reduction
 

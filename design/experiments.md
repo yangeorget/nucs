@@ -1076,6 +1076,16 @@ tables only give no solution in 40 s, the `inverse` only needs 45,000 to 49,000 
   already has a 0/1 variable for almost each value. One order is not a result there: in 60 s, the first solution comes
   after 0.4 to 42 s before the change and after 0.5 to 10 s with it, or not at all (1 run of 12, and 3 of 12).
 
+**The new variables must be the last choice.** In the first version, the free search had them in the same search as the
+other variables. The activities are equal before the first conflicts, and a tie goes to the smallest domain, so the
+search started with thousands of decisions "`x` is not `v`". On 10 `subcircuit` of 200 nodes with no search annotation,
+`-f` went from 13,450 nodes and 0.06 s to 396,348 nodes and 44 s. With a last search for the new variables, it has
+13,450 nodes again, in 0.23 s. The gains stay:
+
+- On 17 instances with 2 orders, and on `black-hole`, the two versions have the same objectives and proofs. The search
+  annotations of these models decide everything, so no decision was on a new variable.
+- On 12 instances without their annotations, 10 s, each version has the result 9, 1, 2 against no new clauses.
+
 **What lost.** Each variant was measured with `-f` and 10 s for each run:
 
 - **An `inverse` with no table:** 1, 19, 6 on 13 instances of `p1f`, `p1f-pjs`, `elitserien`, `tdtsp` and
@@ -1088,4 +1098,5 @@ tables only give no solution in 40 s, the `inverse` only needs 45,000 to 49,000 
   with a solution, and 9 with new variables.
 
 **Lesson.** A good result on one instance chooses a variant, it does not judge it. The inverse variable took 9,850
-conflicts in place of 17,649 on the first run of `tsptw`, and it was no better on the 32 runs of the round.
+conflicts in place of 17,649 on the first run of `tsptw`, and it was no better on the 32 runs of the round. Also, a
+round of hard instances does not show the cost on an easy one: the review of the code found the 10 `subcircuit`.
