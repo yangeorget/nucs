@@ -908,20 +908,28 @@ The literature also has the explanations of `cumulative` ([schutt-cumulative], [
 
 `RELATION` has the naive explanation, but a better one would not repair the real limit: a literal is a bound ([1.2]). A
 table that forbids the value 3 of `x` in 0..5 cannot say it, and no learned clause can say "`x` is not 3". So the
-FlatZinc adapter adds redundant clauses around some tables (`nucs/fzn/value_clauses.py`), when `LcgSolver` solves the
-model. The propagators stay.
+FlatZinc adapter adds redundant clauses around some tables and on the circuits (`nucs/fzn/value_clauses.py`), when
+`LcgSolver` solves the model. The propagators stay.
 
-**The join starts everything.** Often, some columns of a table are functions of one variable `x`: the quotient and the
-remainder of a cell number give the line and the column of the cell. The propagator of the table then speaks of the line
-and of the column, and the other constraints speak of the cell. When `int_div`, `int_mod` and the linear equalities that
-define a variable show such functions, their columns become one column on `x`. If two columns are left at most, the new
-table gets clauses. The clauses then continue on the same variables:
+**A join or an `inverse` starts the clauses of the tables.** Often, some columns of a table are functions of one
+variable `x`: the quotient and the remainder of a cell number give the line and the column of the cell. The propagator
+of the table then speaks of the line and of the column, and the other constraints speak of the cell. When `int_div`,
+`int_mod` and the linear equalities that define a variable show such functions, their columns become one column on `x`:
+this is a join. If two columns are left at most, the new table gets clauses. An `inverse` is the other start: a table
+that uses one of its variables permits values that are not one interval, and the propagator of the `inverse` cannot see
+the holes. The clauses then continue on the same variables:
 
-- **Table on two variables**, a joined one or another one that has a variable of a joined one: each value of one
-  variable needs one of the values that the rows give with it.
+- **Table on two variables**, a joined one or another one that has a variable of a join or of an `inverse`: each value
+  of one variable needs one of the values that the rows give with it.
+- **Inverse**, when a variable has literals: `f[i] = j` iff `invf[j] = i`. When one of the two values is impossible, the
+  other one is too.
 - **Element**, `y = l[i]`, when the values of `i` have literals: if `i = v`, then `l[v]` and `y` have the same value.
 - **Permutation**, an `all_different` with as many values as variables, one of which has literals: one of the variables
   has each value.
+
+**Each `circuit` and `subcircuit` gets its own clauses**, with a table or not: the literals of the successors, and one
+clause for each node, which says that it is the successor of a node. In a `circuit`, no node is its own successor. These
+literals start nothing else: the elements that a successor indexes get no clauses from them.
 
 **The literals.** Each possible value `v` of a variable `x` of these constraints gets a literal, true iff `x = v`. For
 the first and the last value it is a bound literal, `[x <= v]` or `[x >= v]`. For another one it is a new 0/1 variable
@@ -929,12 +937,15 @@ the first and the last value it is a bound literal, `[x <= v]` or `[x >= v]`. Fo
 third clause moves a bound of `x` that reaches `v` past it. So no propagator links `b` to `x`. The values that no row
 permits have no literal: a clause `x <= v` or `x >= w` removes a hole between the values `v` and `w`.
 
-**A model with no join gets no clauses.** Around a join, the clauses decide whether the search finds a solution
-([the measurements](experiments.md#clauses-on-the-values-of-the-variables-of-a-table)). On the other tables with two
-columns, they win as often as they lose with `-f`. A table with three columns or more needs one 0/1 variable for each
-row, and these variables cost more than they give. The other limits are 200 values for a variable, 2,000 rows for a
-table and 2,000 clauses for an element (`MAX_VALUE_NB`, `MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does
-not get the clauses: without learning, they gave fewer failures, but a longer solve.
+**The other constraints get no clauses.** Around a join, or between an `inverse` and its tables, the clauses decide
+whether the search finds a solution. The measurements refuse the wider rules ([the
+tables](experiments.md#clauses-on-the-values-of-the-variables-of-a-table), [the
+permutations](experiments.md#clauses-on-the-values-around-an-inverse-and-on-the-circuits)): on the other tables with two
+columns, the clauses win as often as they lose with `-f`, and on an `inverse` with no table they lose. A table with
+three columns or more needs one 0/1 variable for each row, and these variables cost more than they give. The other
+limits are 200 values for a variable, 2,000 rows for a table and 2,000 clauses for an element (`MAX_VALUE_NB`,
+`MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does not get the clauses: without learning, they gave fewer
+failures, but a longer solve.
 
 The new variables are the last ones of the problem, so the search of the model fixes them after its own variables, by
 propagation. With `-f`, the activity search can branch on them, after the variables of the search annotations ([6.3]).
