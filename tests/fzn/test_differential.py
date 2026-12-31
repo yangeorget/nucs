@@ -559,12 +559,23 @@ def _permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: lis
     ys = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
     fresh += ys
     lines = [f"var 1..{m}: {y};" for y in ys] + [f"constraint {ys[0]} != {rng.choice(xs)};"]
+    lines += _table_on_permutation(rng, ys, range(1, m + 1), xs, lo, hi)
     kind = rng.choice(["circuit", "subcircuit", "inverse"])
     if kind != "inverse":
         return lines + [f"constraint {kind}([{', '.join(ys)}]);"]
     zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
     fresh += zs
     return lines + [f"var 1..{m}: {z};" for z in zs] + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]);"]
+
+
+def _table_on_permutation(
+    rng: random.Random, ys: list[str], values: range, xs: list[str], lo: int, hi: int
+) -> list[str]:
+    # LcgSolver gets clauses for a table with two columns on a variable of an inverse
+    if rng.randrange(2) == 0:
+        return []
+    rows = [f"{rng.choice(values)}, {rng.randint(lo, hi)}" for _ in range(rng.randint(5, 12))]
+    return [f"constraint table([{rng.choice(ys)}, {rng.choice(xs)}], [| {' | '.join(rows)} |]);"]
 
 
 def _subgraph(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
@@ -676,6 +687,7 @@ def _offset_permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fre
     fresh += ys
     value_base = other_base if kind == "inverse" else base
     lines = [f"var {value_base}..{value_base + m - 1}: {y};" for y in ys] + [f"constraint {ys[0]} != {rng.choice(xs)};"]
+    lines += _table_on_permutation(rng, ys, range(value_base, value_base + m), xs, lo, hi)
     if kind != "inverse":
         return lines + [f"constraint {kind}({_array1d(base, ys)});"]
     zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]

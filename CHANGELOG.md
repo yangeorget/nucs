@@ -8,6 +8,18 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Changed
+
+- **`fzn-nucs` with `LcgSolver` (`--lcg` or `-f`) learns on the values of a circuit, and of an `inverse` with tables.**
+  The literals of `LcgSolver` are bounds, so no learned clause could say that the successor of a node is not v. The
+  adapter now adds 0/1 variables for the values, and redundant clauses, for each `circuit` and `subcircuit`, and for
+  each `inverse` that shares a variable with a table of two columns. `BacktrackSolver` does not get them, and the
+  answers do not change. With `-f`, on random orders of the constraints: the 9 instances of `black-hole` (MiniZinc
+  Challenge 2011, 2013 and 2025) get a solution in 0.4 to 1.9 s in 27 runs of 27 (before, 7 of 27 in 20 s). `tsptw`
+  `n20w160.001` (2025) is proved in 0.4 to 1.0 s (before, no proof in 120 s). On 22 instances with a circuit, 120 s for
+  each run, the result is better in 10 runs and worse in 2. With `--lcg` and the search of the model, 4 of the 9
+  instances of `black-hole` get a solution (before none), and the models with a circuit do not change.
+
 ## 21.0.0
 
 ### Added

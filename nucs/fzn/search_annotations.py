@@ -281,6 +281,9 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     Builds the free search (``-f``): the annotations give only the decision variables, and NuCS chooses the order and
     the values. The annotated variables come first, in one search, then the others, in a second one.
 
+    The 0/1 variables of ValueClauses come last, in a search of their own: with the others, they would be the first
+    choice until the first conflicts, because a tie of the activities goes to the smallest domain.
+
     Each search uses dom/wdeg and the smallest value, or for LcgSolver the activities and the saved values
     (design/lcg.md, 6.3).
 
@@ -301,7 +304,8 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
         if annotation.name in SEARCH_ANNOTATIONS and annotation.args:
             seen.update(dict.fromkeys(model.var_list_of(annotation.args[0])))
     annotated = list(seen)
-    remaining = [v for v in range(model.problem.domain_nb) if v not in seen]
+    value_variables = set(model.value_variables)
+    remaining = [v for v in range(model.problem.domain_nb) if v not in seen and v not in value_variables]
     if not lcg:
         # dom/wdeg takes the smallest value: the warm start needs its own search that tries the saved values
         warm = list(warm_start_values(model))
@@ -315,7 +319,7 @@ def free_search_heuristics(model: FznModel, lcg: bool = False) -> list[Search]:
     if lcg:
         searches = [
             Search(variables, VAR_HEURISTIC_ACTIVITY, dom_heuristic=DOM_HEURISTIC_SAVED_VALUE)
-            for variables in (annotated, remaining)
+            for variables in (annotated, remaining, model.value_variables)
             if variables
         ]
     else:

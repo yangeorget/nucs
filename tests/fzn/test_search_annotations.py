@@ -242,6 +242,21 @@ class TestSearchAnnotations:
         assert all(s.var_heuristic == VAR_HEURISTIC_ACTIVITY for s in searches)
         assert all(s.dom_heuristic == DOM_HEURISTIC_SAVED_VALUE for s in searches)
 
+    @pytest.mark.parametrize("annotation,groups", [("", ["xyzu"]), (":: int_search([y], a, b, c)", ["y", "xzu"])])
+    def test_free_search_heuristics_value_variables(self, annotation: str, groups: list[str]) -> None:
+        # the 0/1 variables of the values of a circuit come last: with the others, a tie of the activities would give
+        # them first, because their domains are the smallest ones
+        text = (
+            "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..9: u;\nconstraint nucs_circuit([x, y, z], 1);\n"
+            f"solve {annotation} satisfy;"
+        )
+        model = build_model(parse(text), lcg=True)
+        searches = free_search_heuristics(model, lcg=True)
+        expected = [[model.var_index_of(Id(name)) for name in group] for group in groups]
+        assert [list(s.decision_variables or []) for s in searches] == [*expected, model.value_variables]
+        assert len(model.value_variables) == 3  # the value 2 of x, y and z
+        assert all(s.var_heuristic == VAR_HEURISTIC_ACTIVITY for s in searches)
+
     def test_warm_start_values(self) -> None:
         # on the solve item, in a seq_search and in a warm_start_array; a Boolean is 0 or 1, and the first value of a
         # variable stays

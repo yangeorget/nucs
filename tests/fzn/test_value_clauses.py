@@ -37,6 +37,13 @@ constraint int_lin_eq([1,-1],[y,z],1):: defines_var(z);
 constraint int_div(z,2,q):: defines_var(q);
 constraint int_mod(z,2,r):: defines_var(r);
 """
+# f has the indices 1..2 and the values 5..6, invf has the indices 5..6 and the values 1..2, and f[2] = 5
+INVERSE = """var 5..6: f1;
+var 5..5: f2;
+var 1..2: invf5;
+var 1..2: invf6;
+constraint nucs_inverse([f1, f2], [invf5, invf6], 5, 1);
+"""
 
 
 class TestValueClauses:
@@ -95,8 +102,30 @@ class TestValueClauses:
             "var 0..200: x;\nvar 0..3: y;\nconstraint nucs_table_int([x, y, y], [0,1,1, 1,2,2]);\n",
             # no possible row
             "var 0..3: x;\nvar 0..3: y;\nconstraint nucs_table_int([x, y, y], [0,4,4, 4,0,0, 1,2,3]);\n",
+            # an inverse with no table: the clauses win less often than they lose
+            INVERSE,
+            # an inverse with a variable that has too many values: the table on another variable gets nothing
+            (
+                "var 1..2: f1;\nvar 1..300: f2;\nvar 1..2: g1;\nvar 1..2: g2;\nvar 0..3: x;\n"
+                "constraint nucs_inverse([f1, f2], [g1, g2], 1, 1);\nconstraint nucs_table_int([f1, x], [1,1, 2,2]);\n"
+            ),
+            # a table that does not use the variables of the inverse
+            INVERSE + "var 0..3: x;\nvar 0..3: y;\nconstraint nucs_table_int([x, y], [0,1, 1,2]);\n",
+            # a table that shares only a constant with the inverse: the model has one variable for each constant
+            (
+                "var 1..2: f2;\nvar 1..2: g2;\nvar 1..4: x;\nconstraint nucs_inverse([1, f2], [1, g2], 1, 1);\n"
+                "constraint nucs_table_int([x, 1], [1,1, 2,1, 4,1]);\n"
+            ),
+            # a circuit with a variable that has too many values, and one with more values than variables
+            "var 1..3: x;\nvar 1..300: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
+            "var 1..3: x;\nvar 1..4: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
             # no table: the element alone gets no literal
             "var 1..2: i;\nvar 0..3: x;\nvar 0..3: y;\nconstraint array_var_int_element(i, [x, y], x);\n",
+            # an element with a constant result, on an index with no literal: no new variable for the constant
+            (
+                "var 1..2: i;\nvar 0..3: x;\nvar 0..3: y;\nconstraint array_var_int_element(i, [x, y], 2);\n"
+                "constraint nucs_table_int([x, y], [0,1, 1,2]);\n"
+            ),
             # the remainder of a negative value is negative in MiniZinc, so it is not a function here
             (
                 "var 0..1: x;\nvar -3..3: y;\nvar -1..1: r;\nvar -1..1: q;\nconstraint int_mod(y, 2, r);\n"
@@ -140,6 +169,86 @@ class TestValueClauses:
         # x or y is 0, and x or y is 1
         assert {frozenset({le(x, 0), le(y, 0)}), frozenset({ge(x, 1), ge(y, 1)})} <= clauses
 
+    def test_inverse_with_a_table(self) -> None:
+        model = build_lcg_model(INVERSE + "var 0..1: x;\nconstraint nucs_table_int([f1, x], [5,0, 6,1]);\n")
+        f1, f2, invf5, invf6, x = range(5)
+        assert len(model.problem.domains) == 5  # each value is a first or a last one, so a bound states it
+        expected = [
+            # f1 and x are in their domains, and have one of their values
+            *({ge(f1, 5)}, {le(f1, 6)}, {le(f1, 5), ge(f1, 6)}, {ge(x, 0)}, {le(x, 1)}, {le(x, 0), ge(x, 1)}),
+            # the table: f1 = 5 <=> x = 0
+            *({ge(f1, 6), le(x, 0)}, {le(f1, 5), ge(x, 1)}, {ge(x, 1), le(f1, 5)}, {le(x, 0), ge(f1, 6)}),
+            *({ge(f2, 5)}, {le(f2, 5)}),
+            *({ge(invf5, 1)}, {le(invf5, 2)}, {le(invf5, 1), ge(invf5, 2)}),
+            *({ge(invf6, 1)}, {le(invf6, 2)}, {le(invf6, 1), ge(invf6, 2)}),
+            # f1 = 5 <=> invf5 = 1, and f1 = 6 <=> invf6 = 1
+            *({ge(f1, 6), le(invf5, 1)}, {le(f1, 5), ge(invf5, 2)}),
+            *({le(f1, 5), le(invf6, 1)}, {ge(f1, 6), ge(invf6, 2)}),
+            # f2 = 5 <=> invf5 = 2, and f2 is never 6, so invf6 is never 2
+            *({ge(f2, 6), ge(invf5, 2)}, {le(f2, 5), le(invf5, 1)}, {le(invf6, 1)}),
+        ]
+        assert clauses_of(model) == {frozenset(clause) for clause in expected}
+
+    def test_an_inverse_after_another_inverse(self) -> None:
+        # only h is in the table: the clauses go from inverse(g, h) to inverse(f, g), also when it is the first one
+        declarations = "".join(f"var 1..3: {array}{i};\n" for array in "fgh" for i in (1, 2, 3))
+        table = "var 0..2: z;\nconstraint nucs_table_int([h1, z], [1,0, 2,1, 3,2, 1,1]);\n"
+        inverses = [
+            f"constraint nucs_inverse([{a}1, {a}2, {a}3], [{b}1, {b}2, {b}3], 1, 1);\n" for a, b in ("gh", "fg")
+        ]
+        model = build_lcg_model(declarations + "".join(inverses) + table)
+        assert len(model.value_variables) == 10  # one for each variable with three values
+        assert len(build_lcg_model(declarations + "".join(inverses[::-1]) + table).clauses) == len(model.clauses)
+
+    def test_a_constant_gives_no_clause_to_an_all_different(self) -> None:
+        # the join gives literals to the constant 1, which is also in the all_different
+        text = "var 0..2: x;\nvar 1..3: y;\nvar 1..3: z;\nconstraint nucs_table_int([1, x, x], [1,0,0, 1,2,2]);\n"
+        model = build_lcg_model(text + "constraint fzn_all_different_int([1, y, z]);\n")
+        assert model.clauses == build_lcg_model(text).clauses != []
+
+    def test_a_table_with_a_constant_removes_values(self) -> None:
+        # the table leaves the values 1 and 4 to x, so x needs no 0/1 variable in the clauses of the circuit
+        variables = "".join(f"var 1..4: {name};\n" for name in "xyzu")
+        circuit = "constraint nucs_circuit([x, y, z, u], 1);\n"
+        table = "constraint nucs_table_int([x, 1], [1,1, 2,3, 4,1]);\n"
+        model = build_lcg_model(variables + table + circuit)
+        x = 0
+        assert len(model.value_variables) == 6  # the values 2 and 3 of y, z and u
+        assert frozenset({le(x, 1), ge(x, 4)}) in clauses_of(model)
+
+    @pytest.mark.parametrize("name", ["circuit", "subcircuit"])
+    def test_circuit(self, name: str) -> None:
+        # the nodes are 2, 3 and 4
+        model = build_lcg_model(f"var 2..4: x;\nvar 2..4: y;\nvar 2..4: z;\nconstraint nucs_{name}([x, y, z], 2);\n")
+        x, y, z, x3, y3, z3 = range(6)  # x3 is [x = 3]
+        clauses = clauses_of(model)
+        # a node has the successor 2, and so for 3 and 4
+        assert {
+            frozenset({le(x, 2), le(y, 2), le(z, 2)}),
+            frozenset({ge(x3, 1), ge(y3, 1), ge(z3, 1)}),
+            frozenset({ge(x, 4), ge(y, 4), ge(z, 4)}),
+        } <= clauses
+        # in a circuit, no node is its own successor
+        loops = {frozenset({ge(x, 3)}), frozenset({le(y3, 0)}), frozenset({le(z, 3)})}
+        assert loops <= clauses if name == "circuit" else loops.isdisjoint(clauses)
+
+    def test_a_circuit_and_an_all_different_on_the_same_variables(self) -> None:
+        # the join gives literals to x, so the all_different gets the clauses that the circuit needs
+        text = (
+            "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..1: u;\n"
+            "constraint nucs_table_int([u, x, x], [0,1,1, 0,2,2, 1,3,3]);\nconstraint nucs_circuit([x, y, z], 1);\n"
+        )
+        model = build_lcg_model(text + "constraint fzn_all_different_int([z, y, x]);\n")
+        assert len(model.clauses) == len(build_lcg_model(text).clauses)  # not two times the same ones
+
+    def test_an_element_on_a_circuit_variable_gets_no_clause(self) -> None:
+        circuit = "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..3: u;\nconstraint nucs_circuit([x, y, z], 1);\n"
+        table = "var 0..1: v;\nvar 0..1: w;\nconstraint nucs_table_int([v, w], [0,1, 1,0]);\n"
+        element = "constraint array_var_int_element(x, [1, 0, 2], u);\n"
+        # with a table, the elements are examined
+        model, expected = build_lcg_model(circuit + table + element), build_lcg_model(circuit + table)
+        assert len(model.clauses) == len(expected.clauses)
+
     def test_an_element_with_too_many_clauses_gets_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         table = (
             "var 1..2: i;\nvar 0..3: x;\nvar 0..3: y;\nvar 0..3: z;\nconstraint nucs_table_int([i, i], [1,1, 2,2]);\n"
@@ -162,12 +271,14 @@ class TestValueClauses:
         solutions = LcgSolver(model.problem, debug=True, clauses=model.clauses).find_all()
         assert sorted(tuple(solution.tolist()[:4]) for solution in solutions) == [(2, 0, 0, 0), (2, 1, 0, 0)]
 
-    def test_find_all_against_backtrack_solver(self) -> None:
+    @pytest.mark.parametrize("make_text,min_solution_nb", [("table", 1000), ("permutation", 500)])
+    def test_find_all_against_backtrack_solver(self, make_text: str, min_solution_nb: int) -> None:
         # the debug mode checks each explanation; the 0/1 variables must have one value for each solution, else a
         # solution comes more than once
         solution_nb = clause_nb = 0
         for seed in range(200):
-            text = random_text(random.Random(seed))
+            rng = random.Random(seed)
+            text = random_text(rng) if make_text == "table" else random_permutation_text(rng)
             expected_model = build_model(parse(text))
             expected = sorted(tuple(s.tolist()) for s in BacktrackSolver(expected_model.problem).find_all())
             model = build_model(parse(text), lcg=True)
@@ -177,7 +288,7 @@ class TestValueClauses:
             assert found == expected, f"seed {seed}\n{text}"
             solution_nb += len(expected)
             clause_nb += len(model.clauses)
-        assert solution_nb > 1000 and clause_nb > 3000
+        assert solution_nb > min_solution_nb and clause_nb > 3000
 
 
 def ge(variable: int, value: int) -> tuple[int, int]:
@@ -233,4 +344,42 @@ def random_text(rng: random.Random) -> str:
         )
     if rng.random() < 0.4:
         lines.append(f"constraint fzn_all_different_int([{', '.join(names)}]);")
+    return "\n".join([*lines, "solve satisfy;"])
+
+
+def random_permutation_text(rng: random.Random) -> str:
+    """
+    Makes a small random model: a circuit, a subcircuit or an inverse on any index sets, and tables with two columns on
+    its variables. A domain can have a hole, or only one value.
+
+    :param rng: the random generator
+    :type rng: random.Random
+
+    :return: the FlatZinc text
+    :rtype: str
+    """
+    n = rng.randint(1, 5)
+    base, other_base = rng.randint(-2, 3), rng.randint(-2, 3)
+    kind = rng.choice(["circuit", "subcircuit", "inverse", "inverse"])
+    arrays = {"x": range(base, base + n)}
+    if kind == "inverse":
+        arrays = {"x": range(other_base, other_base + n), "y": range(base, base + n)}
+    lines = ["var 0..2: z;"]
+    for array, values in arrays.items():
+        for i in range(n):
+            domain = sorted(rng.sample(values, rng.randint(max(1, n - 2), n)))
+            lines.append(f"var {{{', '.join(map(str, domain))}}}: {array}{i};")
+    names = {array: [f"{array}{i}" for i in range(n)] for array in arrays}
+    if kind == "inverse":
+        lines.append(
+            f"constraint nucs_inverse([{', '.join(names['x'])}], [{', '.join(names['y'])}], {other_base}, {base});"
+        )
+    else:
+        lines.append(f"constraint nucs_{kind}([{', '.join(names['x'])}], {base});")
+    for _ in range(rng.randint(0, 2)):
+        array = rng.choice(list(arrays))
+        columns = [rng.choice(names[array]), rng.choice([name for name in (*names[array], "z")])]
+        ranges = [range(3) if column == "z" else arrays[array] for column in columns]
+        cells = ", ".join(str(rng.choice(values)) for _ in range(rng.randint(3, 12)) for values in ranges)
+        lines.append(f"constraint nucs_table_int([{', '.join(columns)}], [{cells}]);")
     return "\n".join([*lines, "solve satisfy;"])

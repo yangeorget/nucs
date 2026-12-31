@@ -78,6 +78,7 @@ date and a link to the new entry.
 | [The conflict analysis without reference counts](#the-conflict-analysis-without-reference-counts) | 2026-12-15 | adopted, 1.79× | |
 | [The clauses of the model in the clause store](#the-clauses-of-the-model-in-the-clause-store) | 2026-12-29 | adopted, 12 runs won and 5 lost of 24 with `-f` | |
 | [Clauses on the values of the variables of a table](#clauses-on-the-values-of-the-variables-of-a-table) | 2026-12-29 | adopted around a join, 18 runs won of 18 on `orthorio` | the clauses for all the small tables; one 0/1 variable for each row |
+| [Clauses on the values around an `inverse` and on the circuits](#clauses-on-the-values-around-an-inverse-and-on-the-circuits) | 2026-12-31 | adopted, `black-hole` solved in 27 runs of 27 (before 7), circuits 10 runs won and 2 lost of 22 in 120 s, with `-f` | an `inverse` with no table; the elements on a circuit; an inverse variable for each node; the 0/1 variables of the model |
 
 **The FlatZinc adapter**
 
@@ -1017,3 +1018,85 @@ loop make a call 2.1 times faster (8.2 to 3.9 µs on a grid of 20 by 20). For th
 **What lost: the propagator as the first one in the queue.** A failure of the graph is then found early, but each call
 sees less. The trees of `BacktrackSolver` are the same, and the time is 2.3 to 9.3 times longer. A cost of n and a cost
 of n² put the propagator in the same place, after the others.
+
+### Clauses on the values around an `inverse` and on the circuits
+
+*2026-12-31, #392.* **Adopted.** With `-f`, `black-hole` is solved in 27 runs of 27 (before 7), and the models with a
+circuit win 10 runs and lose 2 of 22 in 120 s.
+
+Two losses of the round on the MiniZinc Challenge 2025 (#286) have the same cause: no learned clause can say that `x` is
+not `v`. `black-hole` has tables with two columns on the variables of an `inverse`. `tsptw` has a `circuit`. The value
+clauses ([the encoding](lcg.md#54-clauses-on-the-values-of-the-variables)) came only from a join before. The rules were
+measured with `LcgSolver` on the instances of the MiniZinc Challenge archive, 5 processes at a time, with a random order
+of the constraints for each run. The cells with three numbers are the runs won, equal and lost against no new clauses.
+
+**The `inverse` with tables.** The 9 instances of `black-hole` with 3 orders, 20 s. The cells are the wall times in
+seconds to the first solution:
+
+| instance | `-f` before | `-f` after | `--lcg` before | `--lcg` after |
+|---|---|---|---|---|
+| 2011, first | none | 0.8, 1.3, 0.8 | none | 1.4, 1.2, 1.3 |
+| 2011, second | none | 1.7, 0.7, 0.6 | none | none |
+| 2013, first | none | 0.5, 0.5, 0.4 | none | none |
+| 2013, second | 12.8, 5.0, none | 0.7, 0.5, 0.7 | none | 0.9, 0.9, 0.9 |
+| 2025, layout 3 | none | 0.6, 0.6, 0.7 | none | none |
+| 2025, layout 14 | none | 1.9, 1.6, 1.4 | none | none |
+| 2025, layout 17 | 20.2, none, none | 1.6, 0.6, 1.0 | none | none |
+| 2025, layout 25 | none, 17.9, 20.4 | 0.7, 0.6, 0.7 | none | 1.5, 1.6, 1.7 |
+| 2025, layout 27 | 6.4, 2.0, none | 0.7, 0.8, 0.5 | none | 0.9, 0.8, 0.7 |
+
+The clauses of the tables and those of the `inverse` are both necessary. With `--lcg` on the layouts 25 and 27, the
+tables only give no solution in 40 s, the `inverse` only needs 45,000 to 49,000 conflicts, and the two together need
+5,000 to 8,000. So the negative result on the tables of `black-hole`
+([the entry](#clauses-on-the-values-of-the-variables-of-a-table)) stays correct: those clauses did not go through the
+`inverse`.
+
+**The circuits, with `-f`.** Four rounds, each one with new orders, and with new instances when the archive has some:
+
+| family | 10 s | 10 s, second round | 10 s, third round | 120 s |
+|---|---|---|---|---|
+| `stochastic-vrp` | 6, 0, 0 | 4, 2, 0 | 3, 1, 0 | 1, 1, 0 |
+| `vrplc` | 5, 1, 2 | 7, 1, 4 | 7, 1, 0 | 4, 0, 0 |
+| `yumi-static` | 1, 5, 0 | 4, 2, 0 | 4, 2, 0 | 2, 1, 0 |
+| `mario` | 6, 2, 0 | 1, 2, 1 | 2, 0, 0 | 1, 1, 0 |
+| `tsptw` | 9, 6, 1 (20 s) | | 5, 0, 1 | 0, 2, 0 |
+| `cvrp` | 1, 1, 2 | 2, 0, 2 | 2, 0, 0 | 1, 0, 1 |
+| `vrp-submission` | 0, 2, 2 | 0, 4, 0 | 0, 2, 2 | 0, 1, 1 |
+| `atp-stage2` | 0, 3, 1 | 1, 0, 3 | | 1, 2, 0 |
+| `tpp`, `p1f`, `p1f-pjs`, `orthorio` | 0, 16, 0 | | | 0, 2, 0 |
+
+- **The proofs are shorter.** `tsptw` `n20w160` is proved in 0.4 to 1.0 s on 4 orders, with 10,500 to 27,000 conflicts;
+  before, 1,622,580 conflicts in 120 s gave no proof. The proofs of `stochastic-vrp` need about half of the conflicts.
+- **The speed depends on the model.** On the 18 instances of the last round with no proof, the conflicts per second are
+  0.5 to 1.5 times those of before, with a median of 1.06. The largest encoding, 192,150 clauses, takes 0.11 s to build.
+- **`--lcg` does not change:** 4, 29, 1 in 10 s and 0, 20, 2 in 30 s.
+- **The models with a join do not lose.** The circuit of `orthorio` has the variables of an `all_different` that a join
+  already gives clauses to, so its clauses are the same as before. On 3 instances of `is`, the 12 runs are equal.
+- **`atp-stage2` is the weak family.** On 12 more orders, the result is 3, 3, 6 in 10 s and 4, 2, 6 in 60 s. Its model
+  already has a 0/1 variable for almost each value. One order is not a result there: in 60 s, the first solution comes
+  after 0.4 to 42 s before the change and after 0.5 to 10 s with it, or not at all (1 run of 12, and 3 of 12).
+
+**The new variables must be the last choice.** In the first version, the free search had them in the same search as the
+other variables. The activities are equal before the first conflicts, and a tie goes to the smallest domain, so the
+search started with thousands of decisions "`x` is not `v`". On 10 `subcircuit` of 200 nodes with no search annotation,
+`-f` went from 13,450 nodes and 0.06 s to 396,348 nodes and 44 s. With a last search for the new variables, it has
+13,450 nodes again, in 0.23 s. The gains stay:
+
+- On 17 instances with 2 orders, and on `black-hole`, the two versions have the same objectives and proofs. The search
+  annotations of these models decide everything, so no decision was on a new variable.
+- On 12 instances without their annotations, 10 s, each version has the result 9, 1, 2 against no new clauses.
+
+**What lost.** Each variant was measured with `-f` and 10 s for each run:
+
+- **An `inverse` with no table:** 1, 19, 6 on 13 instances of `p1f`, `p1f-pjs`, `elitserien`, `tdtsp` and
+  `travelling-thief`.
+- **The clauses of the elements that a successor indexes:** 6, 14, 12 against the adopted rule, on 16 instances.
+- **An inverse variable for each node,** which also says that a node is the successor of one node at most: 10, 13, 9
+  against the adopted rule. The `alldifferent` does not remove such a value inside a domain, but the clauses that do
+  give no better result.
+- **The 0/1 variables of the model** (`int_ne_reif` on a constant) in place of new ones, on `atp-stage2`: 5 runs of 12
+  with a solution, and 9 with new variables.
+
+**Lesson.** A good result on one instance chooses a variant, it does not judge it. The inverse variable took 9,850
+conflicts in place of 17,649 on the first run of `tsptw`, and it was no better on the 32 runs of the round. Also, a
+round of hard instances does not show the cost on an easy one: the review of the code found the 10 `subcircuit`.
