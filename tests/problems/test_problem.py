@@ -14,6 +14,7 @@ from itertools import pairwise
 
 from nucs.constants import EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_MIN_MAX, EVENT_MASK_NB, EVENT_NB
 from nucs.problems.problem import (
+    BUCKET_NB,
     INFO_ALGORITHM,
     INFO_COPIES,
     INFO_PRIORITY,
@@ -24,6 +25,7 @@ from nucs.problems.problem import (
 from nucs.propagators.propagators import (
     ALG_ALLDIFFERENT,
     ALG_ELEMENT_L_EQ_C,
+    ALG_GCC,
     ALG_LEQ_C,
     ALG_LINEAR_LEQ_C,
     ALG_LINEAR_NEQ_C,
@@ -116,6 +118,16 @@ class TestProblem:
         assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [0, 1, 1]
         # only alldifferent has a variable more than once
         assert problem.propagator_infos[:, INFO_COPIES].tolist() == [0, 1, 0]
+
+    def test_init_propagator_infos_redundant_constraints_run_last(self) -> None:
+        problem = Problem([(0, 1)] * 3)
+        # each value 0 to 3 times: vacuous, so it is not posted and takes no index
+        problem.add_propagator(ALG_GCC, [0, 1, 2], [0, 0, 0, 3, 3], redundant=True)
+        problem.add_propagator(ALG_NEQ, [0, 1])
+        problem.add_propagator(ALG_NEQ, [1, 2], redundant=True)
+        for _ in range(2):  # each solver initializes the problem again
+            problem.init()
+            assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [0, BUCKET_NB - 1]
 
     def test_init_twice_two_solvers_on_one_problem(self) -> None:
         # each solver initializes the problem again; a double count of the unbound variables made the second solver find

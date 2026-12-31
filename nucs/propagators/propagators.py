@@ -10,6 +10,7 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
+import math
 from collections.abc import Callable, Sequence
 
 from numba import int32, int64, njit, types, uint64  # type: ignore
@@ -31,7 +32,6 @@ from nucs.propagators.add_c_eq_propagator import compute_domains_add_c_eq, expla
 from nucs.propagators.alldifferent_propagator import (
     compute_domains_alldifferent,
     explain_alldifferent,
-    get_complexity_alldifferent,
     get_state_alldifferent,
 )
 from nucs.propagators.and_eq_propagator import compute_domains_and_eq
@@ -89,7 +89,6 @@ from nucs.propagators.explanations import explain_naive
 from nucs.propagators.gcc_propagator import (
     compute_domains_gcc,
     explain_gcc,
-    get_complexity_gcc,
     get_state_gcc,
     is_vacuous_gcc,
 )
@@ -326,6 +325,21 @@ def get_complexity_linear(n: int, parameters: NDArray) -> int:
     return n
 
 
+def get_complexity_linearithmic(n: int, parameters: NDArray) -> int:
+    """
+    Returns the time complexity of a propagator that sorts its variables.
+
+    :param n: the number of variables
+    :type n: int
+    :param parameters: the parameters, unused here
+    :type parameters: NDArray
+
+    :return: n log n
+    :rtype: int
+    """
+    return int(n * math.log(n)) if n > 1 else 1
+
+
 def get_complexity_quadratic(n: int, parameters: NDArray) -> int:
     """
     Returns the time complexity of a propagator whose work is quadratic in its number of variables.
@@ -553,7 +567,7 @@ ALG_LINEAR_NEQ_C = register_propagator(
 )
 ALG_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
-    get_complexity_alldifferent,
+    get_complexity_linearithmic,
     compute_domains_alldifferent,
     get_state_fct=get_state_alldifferent,
     reports_changes=True,
@@ -693,7 +707,7 @@ ALG_EQ_REIF = register_propagator(
 )
 ALG_GCC = register_propagator(
     get_triggers_min_max,
-    get_complexity_gcc,
+    get_complexity_linearithmic,
     compute_domains_gcc,
     is_vacuous_gcc,
     get_state_fct=get_state_gcc,
@@ -704,9 +718,11 @@ ALG_IF_THEN_ELSE = register_propagator(
     get_triggers_min_max, get_complexity_quadratic, compute_domains_if_then_else, idempotent=False
 )
 ALG_INCREASING = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_increasing)
+# A call of inverse is linear, with two pointers. The complexity puts it after the constraints on a few variables: with
+# the linear one, LcgSolver has up to 1.3 times more failures on tdtsp.
 ALG_INVERSE = register_propagator(
     get_triggers_min_max,
-    get_complexity_quadratic,
+    get_complexity_linearithmic,
     compute_domains_inverse,
     idempotent=False,
     reports_changes=True,

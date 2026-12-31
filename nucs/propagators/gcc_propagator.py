@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -28,20 +27,6 @@ from nucs.constants import (
 from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.alldifferent_propagator import argsort_into, argsort_into_warm, path_max, path_min, path_set
 from nucs.propagators.explanations import explain_naive, write_literal
-
-
-def get_complexity_gcc(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-    :return: an int
-    :rtype: int
-    """
-    return int(n * math.log(n))
 
 
 def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:

@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -33,21 +32,6 @@ SORT_MAX_N = 64  # above this arity, np.argsort is faster than the insertion sor
 # costs less than 8 on a permutation with no order (+8% against +25% at n=512), and both re-sort a node with few moved
 # bounds 9 to 17 times faster than np.argsort.
 SORT_WARM_BUDGET_FACTOR = 4
-
-
-def get_complexity_alldifferent(n: int, parameters: NDArray) -> int:
-    """
-    Returns the time complexity of the propagator as an int.
-
-    :param n: the number of variables
-    :type n: int
-    :param parameters: the parameters, unused here
-    :type parameters: NDArray
-
-    :return: an int
-    :rtype: int
-    """
-    return int(n * math.log(n))
 
 
 def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]:

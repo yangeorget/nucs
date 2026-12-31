@@ -80,6 +80,7 @@ class Problem:
         self.domains = [(domain, domain) if isinstance(domain, int) else domain for domain in domains]
         self.domain_nb = len(self.domains)
         self.propagators: list[tuple[list[int], int, list[int]]] = []
+        self.redundant_propagators: list[int] = []  # the indices of the propagators of the redundant constraints
         self.propagator_nb = 0
 
     def add_variable(self, domain: int | tuple[int, int]) -> int:
@@ -112,7 +113,13 @@ class Problem:
         self.domain_nb = len(self.domains)
         return var
 
-    def add_propagator(self, algorithm: int, variables: Iterable[int], parameters: Iterable[int] | None = None) -> None:
+    def add_propagator(
+        self,
+        algorithm: int,
+        variables: Iterable[int],
+        parameters: Iterable[int] | None = None,
+        redundant: bool = False,
+    ) -> None:
         """
         Adds an extra propagator.
 
@@ -122,6 +129,9 @@ class Problem:
         :type variables: Iterable[int]
         :param parameters: the parameters of the propagator
         :type parameters: Optional[Iterable[int]]
+        :param redundant: whether the constraint follows from the other constraints and only adds pruning; its propagator
+                          then waits in the last bucket of the queue, where it does not repeat the work of the others
+        :type redundant: bool
         """
         parameters = [] if parameters is None else list(parameters)
         variables = list(variables)
@@ -129,6 +139,8 @@ class Problem:
         if IS_VACUOUS_FCTS[algorithm](len(variables), parameters, [self.domains[variable] for variable in variables]):
             logger.debug(f"Not posting a vacuous propagator {algorithm}")
             return
+        if redundant:
+            self.redundant_propagators.append(self.propagator_nb)
         self.propagators.append((variables, algorithm, parameters))
         self.propagator_nb += 1
 
@@ -162,7 +174,7 @@ class Problem:
 
         - INFO_ALGORITHM: the ALG_* id of the propagator.
         - INFO_PRIORITY: the bucket of the propagator in the queue (compute_priority, from its complexity): a costlier
-          propagator runs after the cheaper ones.
+          propagator runs after the cheaper ones, and the propagator of a redundant constraint is in the last bucket.
         - INFO_COPIES: 1 when the propagator has a variable more than once (count_eq in magic_sequence). It can narrow
           the copies to different bounds and not fail, so the consistency algorithm gives it a write-back that
           intersects the copies (update_domains_of_copies).
@@ -178,6 +190,7 @@ class Problem:
             compute_priority(GET_COMPLEXITY_FCTS[algorithm](len(variables), parameters))
             for variables, algorithm, parameters in self.propagators
         ]
+        self.propagator_infos[self.redundant_propagators, INFO_PRIORITY] = BUCKET_NB - 1
         self.propagator_infos[:, INFO_COPIES] = [
             len(set(variables)) < len(variables) for variables, _, _ in self.propagators
         ]
