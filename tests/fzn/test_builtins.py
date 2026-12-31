@@ -18,7 +18,7 @@ from collections.abc import Callable
 import pytest
 
 from nucs.fzn import builtins
-from nucs.fzn.errors import FznUnsupportedError
+from nucs.fzn.errors import FznParseError, FznUnsupportedError
 from nucs.fzn.model import FznModel, build_model
 from nucs.fzn.parser import parse
 from nucs.propagators.propagators import (
@@ -56,6 +56,7 @@ from nucs.propagators.propagators import (
     ALG_NEQ_C_IMP,
     ALG_NEQ_C_REIF,
     ALG_NVALUE,
+    ALG_RELATION,
     ALG_STRICTLY_INCREASING,
     ALG_SUBCIRCUIT,
     ALG_SUM_EQ,
@@ -662,6 +663,58 @@ class TestBuiltins:
         )
         assert out.count("----------") == 3  # exactly the three table rows
         assert "a = 1;\nb = 2;" in out and "a = 2;\nb = 3;" in out and "a = 3;\nb = 1;" in out
+
+    @pytest.mark.parametrize(
+        "x,y,rows",
+        [
+            ("1..3", "1..9", [1, 9, 2, 5, 3, 1]),  # all the rows are possible
+            ("2..9", "1..9", [2, 5, 3, 1]),  # the minimum of a domain
+            ("1..2", "1..9", [1, 9, 2, 5]),  # the maximum of a domain
+            ("1..2", "1..5", [2, 5]),  # each column removes a row
+            ("{1,3}", "1..9", [1, 9, 3, 1]),  # a hole in the first column
+            ("1..9", "{1,9}", [1, 9, 3, 1]),  # a hole in the second column
+            ("2..2", "1..9", [2, 5]),  # a constant selects its row
+            ("4..9", "1..9", []),  # no row is possible
+        ],
+    )
+    def test_build_model_table_keeps_the_possible_rows(self, x: str, y: str, rows: list[int]) -> None:
+        text = f"var {x}: x :: output_var;\nvar {y}: y :: output_var;\n"
+        text += "constraint nucs_table_int([x, y], [1, 9, 2, 5, 3, 1]);\nsolve satisfy;"
+        relations = [p for p in build_model(parse(text)).problem.propagators if p[1] == ALG_RELATION]
+        assert [(p[0], p[2]) for p in relations] == [([0, 1], rows)]
+        assert solve_fzn(text, all_solutions=True).count("----------") == len(rows) // 2
+
+    def test_build_model_table_shared_by_constraints(self) -> None:
+        # each constraint selects its rows in the whole array, not in the rows that the constraint before it kept
+        model = build_model(
+            parse(
+                "array [1..6] of int: t = [1, 9, 2, 5, 3, 1];\nvar 1..9: y;\nvar 1..9: z;\n"
+                "constraint nucs_table_int([1, y], t);\nconstraint nucs_table_int([3, z], t);\n"
+                "constraint nucs_table_int([1, 9, y], t);\nsolve satisfy;"  # the same array with three columns
+            )
+        )
+        assert [p[2] for p in model.problem.propagators] == [[1, 9], [3, 1], [1, 9, 2]]
+        assert set(model.tables) == {("t", 2), ("t", 3)}  # the array is read once for each number of columns
+
+    @pytest.mark.parametrize(
+        "constraint,solution_nb",
+        [
+            ("nucs_table_int([x, y], [])", 0),  # a table with no row
+            ("nucs_table_int([], [])", 0),  # MiniZinc makes a table with no variable false
+            ("nucs_table_int([x, y], [3000000000, 1, 2, 2])", 1),  # an impossible value that is not an int32
+        ],
+    )
+    def test_solve_fzn_table_limit_cases(self, constraint: str, solution_nb: int) -> None:
+        out = solve_fzn(
+            f"var 1..3: x :: output_var;\nvar 1..3: y :: output_var;\nconstraint {constraint};\nsolve satisfy;",
+            all_solutions=True,
+        )
+        assert out.count("----------") == solution_nb
+        assert ("UNSATISFIABLE" in out) == (solution_nb == 0)
+
+    def test_build_model_table_with_an_incomplete_row_raises(self) -> None:
+        with pytest.raises(FznParseError, match="2 columns cannot have 3 cells"):
+            build_model(parse("var 1..3: x;\nconstraint nucs_table_int([x, x], [1, 1, 2]);\nsolve satisfy;"))
 
     def test_solve_fzn_int_ne(self) -> None:
         out = solve_fzn(

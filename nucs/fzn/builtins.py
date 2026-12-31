@@ -21,6 +21,8 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
 from nucs.fzn.errors import FznUnsupportedError
 from nucs.fzn.parser import Term
@@ -975,9 +977,21 @@ def _table_int(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``table_int(x, t)``: each tuple of x is a row of t. FlatZinc flattens the table row-major, which is the
     layout of RELATION.
+
+    RELATION gets only the rows that the initial domains permit. A model can give one large table to many constraints,
+    each with a constant that selects its rows (groupsplitter). RELATION sees the domains as intervals, so the rows on
+    a hole of a domain would also stay.
     """
-    variables = model.var_list_of(args[0])
-    model.problem.add_propagator(ALG_RELATION, variables, model.int_list_of(args[1]))
+    # MiniZinc makes a table with no variable false: here, a constant that must have a value of an empty table
+    variables = model.var_list_of(args[0]) or [model.var_index_of(0)]
+    rows, bounds = model.table_of(args[1], len(variables))
+    for column, (variable, (lo, hi)) in enumerate(zip(variables, bounds)):
+        domain_min, domain_max = model.problem.domains[variable]
+        if lo < domain_min or hi > domain_max:  # this test keeps the start of a model with many small tables fast
+            rows = rows[(rows[:, column] >= domain_min) & (rows[:, column] <= domain_max)]
+        if variable in model.sparse_values:
+            rows = rows[np.isin(rows[:, column], model.sparse_values[variable])]
+    model.problem.add_propagator(ALG_RELATION, variables, rows.ravel().tolist())
 
 
 def _set_in(model: "FznModel", args: list[Term]) -> None:

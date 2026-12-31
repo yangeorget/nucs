@@ -131,6 +131,7 @@ class FznModel:
         self.consts: dict[str, int | list[int]] = {}
         self.vars: dict[str, int] = {}
         self.arrays: dict[str, list[Term]] = {}
+        self.tables: dict[tuple[str, int] | None, tuple[NDArray, list[list[int]]]] = {}  # see table_of
         self.const_var_cache: dict[int, int] = {}
         # The variables are allocated after the equality classes are known (see build): the order of pending_names is
         # the allocation order.
@@ -468,7 +469,32 @@ class FznModel:
         :return: the list of constants
         :rtype: List[int]
         """
-        return [self.const_of(e) for e in self._elements_of(term)]
+        # nearly all the elements are integers: a call for each one made the build of a large array 3 to 8 times slower
+        return [e if type(e) is int else self.const_of(e) for e in self._elements_of(term)]
+
+    def table_of(self, term: Term, column_nb: int) -> tuple[NDArray, list[list[int]]]:
+        """
+        Resolves an array term to the rows of a table. A named array is read once: many constraints can share it.
+
+        :param term: the term to resolve, a table flattened row-major
+        :type term: Term
+        :param column_nb: the number of columns, at least 1
+        :type column_nb: int
+
+        :return: the rows, and the [min, max] of each column; no bounds when the table has no row
+        :rtype: tuple[NDArray, list[list[int]]]
+        """
+        key = (term.name, column_nb) if isinstance(term, Id) else None
+        if key in self.tables:
+            return self.tables[key]
+        cells = np.array(self.int_list_of(term), dtype=np.int64)
+        if len(cells) % column_nb:
+            raise FznParseError(f"a table with {column_nb} columns cannot have {len(cells)} cells")
+        rows = cells.reshape(-1, column_nb)
+        table = rows, np.stack((rows.min(axis=0), rows.max(axis=0)), axis=1).tolist() if len(rows) else []
+        if key is not None:
+            self.tables[key] = table
+        return table
 
     def set_values_of(self, term: Term) -> list[int]:
         """
