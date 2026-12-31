@@ -43,6 +43,13 @@ propagator is its priority: `compute_priority` makes it from the result of `get_
 when the problem is built. So the cheap propagators run before the costly ones, which then see all that the cheap ones
 removed. A propagator is in the queue at most one time.
 
+The last bucket is also for the *redundant* constraints: those that follow from other constraints of the problem, and
+that only add pruning (`Problem.add_propagator(..., redundant=True)`). An example is the `alldifferent` on each side of
+an `inverse`. Its Hall intervals remove something in 5% of its calls or less, but by its complexity it comes before
+`inverse`, and does again most of the work that `inverse` must do in all cases. In the last bucket, it runs only when no
+other propagator has work. The fixpoint is the same, so the tree is the same when the heuristics do not use the failures
+([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)).
+
 ## Idempotence
 
 A propagator is *idempotent* when a second call, directly after the first one, changes nothing: one call reaches the

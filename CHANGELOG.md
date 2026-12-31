@@ -8,6 +8,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **`Problem.add_propagator(..., redundant=True)`: for a constraint that follows from the other constraints and only
+  adds pruning.** Its propagator waits in the last bucket of the queue, so it does not repeat the work of the others.
+  `LatinSquareProblem` has the same parameter, for a subclass whose constraints imply the `alldifferent` of the rows and
+  of the columns.
+
 ### Changed
 
 - **`fzn-nucs` with `LcgSolver` (`--lcg` or `-f`) learns on the values of a circuit, and of an `inverse` with tables.**
@@ -24,6 +31,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   (MiniZinc Challenge 2025, `u15g1pref2`) is complete in 12.7 s in place of 17.5 s, with the same tree. The build of a
   model with large arrays is 2 to 8 times faster, also for `element`. On `orthorio` (2026), `BacktrackSolver` explores
   1.4 to 1.7 times more nodes in the same time.
+- **`fzn-nucs` solves the models with an `inverse` faster.** The adapter adds an `alldifferent` on each array of an
+  `inverse`, for its pruning. They now run after all the other propagators, and not before `inverse`, whose work they did
+  again. An array that is its own inverse gets one `alldifferent`, not two. The answers do not change, and with
+  `BacktrackSolver` the trees do not change. `p1f` 17 (MiniZinc Challenge 2015) is complete in 6.1 s in place of 23.7 s,
+  and `black-hole` layout 27 (2025) in 69 s in place of 88 s. With `--lcg`, `tdtsp` takes 0.82 of the time.
+  `PermutationProblem`, `CircuitProblem` and `LatinSquareRCProblem` get the same change: `quasigroup(5,12)` takes 240 ms
+  in place of 486 ms, and `tsp(gr17)` 0.92 of the time. With a heuristic that uses the failures (dom/wdeg), the tree of
+  these problems can change.
 
 ### Fixed
 
