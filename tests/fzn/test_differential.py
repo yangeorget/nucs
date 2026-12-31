@@ -577,6 +577,8 @@ def _permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: lis
     kind = rng.choice(["circuit", "subcircuit", "inverse"])
     if kind != "inverse":
         return lines + [f"constraint {kind}([{', '.join(ys)}]);"]
+    if rng.random() < 0.3:  # its own inverse: the pairs of a round
+        return lines + [f"constraint inverse([{', '.join(ys)}], [{', '.join(ys)}]);"]
     zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
     fresh += zs
     return lines + [f"var 1..{m}: {z};" for z in zs] + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]);"]

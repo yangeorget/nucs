@@ -915,12 +915,13 @@ def _subgraph(alg: int) -> Handler:
 def _inverse(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``nucs_inverse(f, invf, f_value_offset, invf_value_offset)`` as f[i] = j <=> invf[j] = i. The propagator
-    takes the two numberings as parameters. An alldifferent on each array adds Hall pruning.
+    takes the two numberings as parameters. A redundant alldifferent on each array adds Hall pruning: rare, but without
+    it a permutation with narrow windows can need thousands of times more failures.
     """
     f = model.var_list_of(args[0])
     invf = model.var_list_of(args[1])
-    model.problem.add_propagator(ALG_ALLDIFFERENT, f)
-    model.problem.add_propagator(ALG_ALLDIFFERENT, invf)
+    for nodes in [f] if f == invf else [f, invf]:  # an array can be its own inverse: the opponents of a round
+        model.problem.add_propagator(ALG_ALLDIFFERENT, nodes, redundant=True)
     model.problem.add_propagator(ALG_INVERSE, f + invf, [model.const_of(args[2]), model.const_of(args[3])])
 
 

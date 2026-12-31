@@ -88,6 +88,7 @@ date and a link to the new entry.
 | [Splitting a wide sum into partial sums](#splitting-a-wide-sum-into-partial-sums) | 2026-12-25 | adopted, up to 1.66× | the order of the model; later buckets of the queue; the objective outside |
 | [Native `connected` and `tree`](#native-connected-and-tree) | 2026-12-29 | adopted, 22 runs won and 1 lost of 24 with `-f` | the propagator as the first one in the queue |
 | [Only the possible rows of a table](#only-the-possible-rows-of-a-table) | 2026-12-31 | adopted, 0.73 of the time on `groupsplitter` | the columns of the constants; the rows with two values for one variable |
+| [The order of `inverse` and of its `alldifferent`s](#the-order-of-inverse-and-of-its-alldifferents) | 2026-12-31 | adopted, 0.25 to 0.90 of the time on `p1f`, `elitserien` and `black-hole`, same trees | no `alldifferent`; one of the two; `inverse` first in the queue; an explain function for `inverse` |
 
 ## The entries, by date
 
@@ -1169,3 +1170,77 @@ So the model has two speeds, and the lengths of its arrays choose one. Which arr
 **Lesson.** A change that moves the data can change the time of a model by 13% with the same work. Before you explain
 such a difference, change the length of an array by a few cells, and measure again, more than one time: in a first test,
 one configuration was slow in its only run, and never again.
+
+### The order of `inverse` and of its `alldifferent`s
+
+*2026-12-31, #395.* **Adopted.** 0.25 to 0.90 of the time with `BacktrackSolver` on `p1f`, `elitserien` and
+`black-hole`, and 0.50 on `quasigroup(5,12)`, with the same trees.
+
+The FlatZinc adapter posts `INVERSE` and an `ALLDIFFERENT` on each of the two arrays, for the Hall pruning. The question
+was if the two `ALLDIFFERENT` are useful. The 70 instances of the models of the challenge with an `inverse` that compile
+answer it: `black-hole`, `p1f`, `p1f-pjs`, `elitserien`, `tdtsp` and `travelling-thief`.
+
+**What only the `ALLDIFFERENT` find.** With `ALLDIFFERENT` last in the queue, each change that it makes is one that no
+other propagator finds. 3 s for each instance, the search of the model:
+
+| model | instances | calls of `ALLDIFFERENT` that change something |
+|---|---|---|
+| `black-hole`, `travelling-thief` | 20 | 0 |
+| `tdtsp` | 15 | 0 to 0.1% |
+| `elitserien` | 20 | 0.5% to 1.5% |
+| `p1f`, `p1f-pjs` | 15 | 0 to 5.4% |
+
+**They must stay.** On random permutations with windows and precedences, 5 instances of 12 variables need 1 failure with
+the two `ALLDIFFERENT`, and 12,188 without them. On subtrees of `elitserien`, the failures are 1.19 to 1.34 times more
+without them, and the time is the same (0.92 to 1.04).
+
+**The cost was the order.** The complexity of `INVERSE` was quadratic, so it ran after the `ALLDIFFERENT`, which did
+again the work that `INVERSE` does in all cases: a fixed value leaves the other domains. Three changes:
+
+- the constraint of the `ALLDIFFERENT` is *redundant*, so it waits in the last bucket
+  ([The queue](propagators.md#the-queue));
+- the complexity of `INVERSE` is `2 * n`, with n the number of variables: a call is linear, with two pointers;
+- an array that is its own inverse gets one `ALLDIFFERENT`, not two. This is the case of 20 of the 21 constraints of
+  `elitserien`, and of all those of `p1f` and `p1f-pjs`. Alone, it gives 0.89 to 0.99.
+
+The time of whole solves with `BacktrackSolver`, one or two runs, same failures before and after:
+
+| model | failures | before | after |
+|---|---|---|---|
+| `p1f` 17 (2015) | 645,121 | 23.7 s | 6.1 s |
+| `black-hole` layout 27 (2025) | 3,422,624 | 87.7 s | 69.0 s |
+| `quasigroup(5,12)`, 8 runs | same | 486 ms | 240 ms |
+| `tsp(gr17)`, `tsp(gr21)`, 8 runs | same | 622 ms, 848 ms | 0.92, 0.95 |
+| `queens(12)`, the control, 8 runs | same | 801 ms | 1.00 |
+
+On all the instances, 5 s for each run, the failures for each second are 1.14 to 1.28 times more on `elitserien`, 1.23
+to 1.50 on `black-hole`, 1.09 to 4.21 on `p1f` and `p1f-pjs`, and 0.99 to 1.05 on `tdtsp` and `travelling-thief`.
+
+**With `LcgSolver`,** 3 orders of the constraints. `--lcg`: the time is 0.45 on `p1f`, 0.82 on `tdtsp` (18 runs, 0.79 of
+the failures), and 0.96 to 1.00 on the others. `-f`, 8 s: the objective of `tdtsp` is better in 13 runs of 18 and never
+worse, the time on `p1f` 13 and 15 is 0.71, and `black-hole` does not change. On `p1f` 12 and `p1f-pjs` 12, 15 s and 10
+orders, the result is better in 7 runs and worse in 3, for each.
+
+**What lost.**
+
+- **No `ALLDIFFERENT`:** the fastest on `black-hole` (0.67 on layout 27), but see above.
+- **One of the two:** 1.06 to 1.13 times more failures for each second on `black-hole`. It has the same failures on the
+  random instances only when the other constraints are on the array that keeps it.
+- **`INVERSE` in another bucket.** The table gives the failures for each second of `BacktrackSolver`, then the time of
+  `--lcg` on `tdtsp`, with the `ALLDIFFERENT` last. `2 * n` gives the bucket 3 on these models, and 4 on `black-hole`.
+  The complexity `n` gives the bucket 2 on `tdtsp`, where `--lcg` then has 1.15 times more failures than before.
+
+| bucket of `INVERSE` | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| `elitserien`, `p1f`, `p1f-pjs` | 1.5 to 5.6 | 1.6 to 5.6 | 1.2 to 3.8 | 1.0 to 2.5 | 1.0 to 2.5 |
+| `black-hole` | 1.2 to 1.3 | 1.3 to 1.4 | 1.3 to 1.4 | 1.3 to 1.4 | 1.5 to 1.6 |
+| `tdtsp`, `--lcg`, time | 1.40 | 1.12 | 0.84 | 0.84 | |
+
+- **An explain function for `INVERSE`:** it has the default one, the bounds of all its variables. Rules with 10 times
+  fewer literals halve the failures of `p1f` with `--lcg`, but the time goes from 0.50 to 0.69. They change nothing on
+  `tdtsp`, so they do not explain why an early `INVERSE` loses there.
+- **Redundant `ALLDIFFERENT` in the dual model of the queens:** 1.10 to 1.25. There, `ALLDIFFERENT` is the cheapest way
+  to find most of the failures.
+
+**Lesson.** The models of the challenge alone say that the `ALLDIFFERENT` are useless. Random instances with narrow
+domains show what a redundant constraint protects from. And before a constraint is removed for its cost, try it last.

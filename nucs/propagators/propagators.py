@@ -95,7 +95,7 @@ from nucs.propagators.gcc_propagator import (
 )
 from nucs.propagators.if_then_else_propagator import compute_domains_if_then_else
 from nucs.propagators.increasing_propagator import compute_domains_increasing
-from nucs.propagators.inverse_propagator import compute_domains_inverse
+from nucs.propagators.inverse_propagator import compute_domains_inverse, get_complexity_inverse
 from nucs.propagators.leq_c_imp_propagator import compute_domains_leq_c_imp, get_triggers_leq_c_imp
 from nucs.propagators.leq_c_propagator import compute_domains_leq_c, explain_leq_c, get_triggers_leq_c
 from nucs.propagators.leq_c_reif_propagator import compute_domains_leq_c_reif, explain_leq_c_reif
@@ -706,7 +706,7 @@ ALG_IF_THEN_ELSE = register_propagator(
 ALG_INCREASING = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_increasing)
 ALG_INVERSE = register_propagator(
     get_triggers_min_max,
-    get_complexity_quadratic,
+    get_complexity_inverse,
     compute_domains_inverse,
     idempotent=False,
     reports_changes=True,

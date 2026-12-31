@@ -28,6 +28,7 @@ class PermutationProblem(Problem):
         """
         self.n = n
         super().__init__([(0, n - 1)] * 2 * n)
-        self.add_propagator(ALG_ALLDIFFERENT, range(n))
-        self.add_propagator(ALG_ALLDIFFERENT, range(n, 2 * n))
+        # the inverse implies the two alldifferents, which only add Hall pruning
+        self.add_propagator(ALG_ALLDIFFERENT, range(n), redundant=True)
+        self.add_propagator(ALG_ALLDIFFERENT, range(n, 2 * n), redundant=True)
         self.add_propagator(ALG_INVERSE, range(2 * n))

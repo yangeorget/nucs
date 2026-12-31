@@ -41,6 +41,7 @@ from nucs.propagators.propagators import (
     ALG_EQ_REIF,
     ALG_GCC,
     ALG_INCREASING,
+    ALG_INVERSE,
     ALG_LEQ_C,
     ALG_LEQ_C_IMP,
     ALG_LEQ_C_REIF,
@@ -68,6 +69,7 @@ from nucs.propagators.propagators import (
     ALG_VALUE_PRECEDE_CHAIN,
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.statistics import STATS_IDX_SOLVER_CHOICE_NB
 from tests.fzn.fzn_test import solve_fzn
 
 # The comparisons that have a plain, a reified and a half-reified builtin.
@@ -1573,6 +1575,34 @@ class TestBuiltins:
         )
         # y = [2,3,1] -> x = inverse = [3,1,2]
         assert "x = array1d(1..3, [3, 1, 2]);" in out
+
+    def test_build_model_inverse_adds_redundant_alldifferents(self) -> None:
+        # an alldifferent on each array, and only one for an array that is its own inverse
+        for args, algorithms in (
+            ("x, y", [ALG_ALLDIFFERENT, ALG_ALLDIFFERENT, ALG_INVERSE]),
+            ("x, x", [ALG_ALLDIFFERENT, ALG_INVERSE]),
+        ):
+            model = build_model(
+                parse(
+                    "array [1..3] of var 1..3: x;\narray [1..3] of var 1..3: y;\n"
+                    f"constraint nucs_inverse({args}, 1, 1);\nsolve satisfy;"
+                )
+            )
+            assert [algorithm for _, algorithm, _ in model.problem.propagators] == algorithms
+            assert model.problem.redundant_propagators == list(range(len(algorithms) - 1))
+
+    def test_solve_inverse_with_a_hall_interval_needs_no_search(self) -> None:
+        # a, b and c have two values: the alldifferents see it at the root, INVERSE alone only after a decision
+        model = build_model(
+            parse(
+                "var 2..3: a;\nvar 2..3: b;\nvar 2..3: c;\nvar 1..5: d;\nvar 1..5: e;\n"
+                "array [1..5] of var int: x = [a, b, c, d, e];\narray [1..5] of var 1..5: y;\n"
+                "constraint nucs_inverse(x, y, 1, 1);\nsolve satisfy;"
+            )
+        )
+        solver = BacktrackSolver(model.problem)
+        assert solver.find_all() == []
+        assert solver.statistics[STATS_IDX_SOLVER_CHOICE_NB] == 0
 
     def test_build_model_unsupported_builtin(self) -> None:
         with pytest.raises(FznUnsupportedError):
