@@ -19,8 +19,9 @@ Python, with the help of lists and ranges, makes the construction of complex pro
 Propagators are then added to the problem with the use of the :code:`add_propagator` method.
 
 A *redundant* constraint follows from the other constraints of the problem, and is there only because its propagator
-removes more values. Add it with :code:`redundant=True`: its propagator then runs after all the others, so that it does
-not repeat their work. For example, :code:`ALG_INVERSE` implies that its variables are all different:
+removes more values. Add it with :code:`redundant=True`: its propagator then runs with the most expensive ones, after all
+the cheaper ones, so that it does not repeat their work. For example, :code:`ALG_INVERSE` implies that its variables are
+all different:
 
 .. code-block:: python
 
