@@ -28,7 +28,7 @@ class LatinSquareProblem(Problem):
     A simple model for latin squares.
     """
 
-    def __init__(self, colors: Iterable[int], givens: list[list[int]] | None = None):
+    def __init__(self, colors: Iterable[int], givens: list[list[int]] | None = None, redundant: bool = False):
         """
         Initializes the latin square.
 
@@ -38,6 +38,8 @@ class LatinSquareProblem(Problem):
         :type colors: Iterable[int]
         :param givens: initial values for the cells, any value different from the possible colors is used as a wildcard
         :type givens: Optional[List[List[int]]]
+        :param redundant: whether a subclass adds constraints that imply the alldifferents (see Problem.add_propagator)
+        :type redundant: bool
         """
         self.colors = list(colors)
         self.n = len(self.colors)
@@ -51,8 +53,8 @@ class LatinSquareProblem(Problem):
             ]
         super().__init__(domains)
         for i in range(self.n):
-            self.add_propagator(ALG_ALLDIFFERENT, self.row(i))
-            self.add_propagator(ALG_ALLDIFFERENT, self.column(i))
+            self.add_propagator(ALG_ALLDIFFERENT, self.row(i), redundant=redundant)
+            self.add_propagator(ALG_ALLDIFFERENT, self.column(i), redundant=redundant)
 
     def cell(self, i: int, j: int, model: int = M_COLOR) -> int:
         offset = model * (self.n**2)
@@ -86,14 +88,15 @@ class LatinSquareRCProblem(LatinSquareProblem):
         :param n: the size of the square
         :type n: int
         """
-        super().__init__(range(n))  # the color model
+        # the inverses below imply all the alldifferents, which only add Hall pruning
+        super().__init__(range(n), redundant=True)  # the color model
         self.add_variables([(0, n - 1)] * n**2)  # the row model
         self.add_variables([(0, n - 1)] * n**2)  # the column model
         for i in range(self.n):
-            self.add_propagator(ALG_ALLDIFFERENT, self.row(i, M_ROW))
-            self.add_propagator(ALG_ALLDIFFERENT, self.column(i, M_ROW))
-            self.add_propagator(ALG_ALLDIFFERENT, self.row(i, M_COLUMN))
-            self.add_propagator(ALG_ALLDIFFERENT, self.column(i, M_COLUMN))
+            self.add_propagator(ALG_ALLDIFFERENT, self.row(i, M_ROW), redundant=True)
+            self.add_propagator(ALG_ALLDIFFERENT, self.column(i, M_ROW), redundant=True)
+            self.add_propagator(ALG_ALLDIFFERENT, self.row(i, M_COLUMN), redundant=True)
+            self.add_propagator(ALG_ALLDIFFERENT, self.column(i, M_COLUMN), redundant=True)
         # row[c,j]=i <=> color[i,j]=c
         for j in range(n):
             self.add_propagator(ALG_INVERSE, [*self.column(j), *self.column(j, M_ROW)])
