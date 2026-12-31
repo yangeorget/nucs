@@ -87,6 +87,7 @@ date and a link to the new entry.
 | [`neq` and `leq_c` for a linear constraint on a difference](#neq-and-leq_c-for-a-linear-constraint-on-a-difference) | 2026-12-23 | rejected, 1% to 2% | |
 | [Splitting a wide sum into partial sums](#splitting-a-wide-sum-into-partial-sums) | 2026-12-25 | adopted, up to 1.66× | the order of the model; later buckets of the queue; the objective outside |
 | [Native `connected` and `tree`](#native-connected-and-tree) | 2026-12-29 | adopted, 22 runs won and 1 lost of 24 with `-f` | the propagator as the first one in the queue |
+| [Only the possible rows of a table](#only-the-possible-rows-of-a-table) | 2026-12-31 | adopted, 0.73 of the time on `groupsplitter` | the columns of the constants; the rows with two values for one variable |
 
 ## The entries, by date
 
@@ -1100,3 +1101,71 @@ search started with thousands of decisions "`x` is not `v`". On 10 `subcircuit` 
 **Lesson.** A good result on one instance chooses a variant, it does not judge it. The inverse variable took 9,850
 conflicts in place of 17,649 on the first run of `tsptw`, and it was no better on the 32 runs of the round. Also, a
 round of hard instances does not show the cost on an easy one: the review of the code found the 10 `subcircuit`.
+
+### Only the possible rows of a table
+
+*2026-12-31, #393.* **Adopted.** 0.73 of the wall time on `groupsplitter`, and 1.4 to 1.7 times more failures in the
+same time on `orthorio`, with `BacktrackSolver`.
+
+`groupsplitter` gives one array of 256,035 rows to the tables of 15 users, each with the constant of its user. Three
+changes of the FlatZinc adapter were measured:
+
+- **`RELATION` gets only the rows that the initial domains permit,** and the holes of a domain count. A row on a hole
+  stays possible for `RELATION`, which sees intervals.
+- **A named array of a table is read once.**
+- **The reader of the integer arrays tests the type of an element first,** in place of a call for each element. This is
+  also for the other constraints with a large array, `element` and `regular`.
+
+The time to build the problem, the best of 3 to 9 builds, in ms:
+
+| model | constraints with an array | before | after |
+|---|---|---|---|
+| `groupsplitter` u15g1pref2 (2025) | 75 tables, 6,071,895 rows | 2,051 | 255 |
+| `work-task-variation` (2025) | `element`, 1,501,620 cells | 207 | 81 |
+| `proteindesign12` (2018) | 171 tables, 353,376 rows | 115 | 56 |
+| `yumi-static` (2022) | 132 tables, 26,453 rows | 13 | 4 |
+| `orthorio` (2026) | 200 tables, 12,400 rows | 22 | 21 |
+| `spot5` (2022) | 8,276 tables, 183,945 rows | 62 | 71 |
+
+**The solve of `groupsplitter`,** the search of the model, complete, two runs of each in alternating order:
+
+| instance | version | parse and build | solve | wall time | memory | failures |
+|---|---|---|---|---|---|---|
+| u15g1pref2 (2025) | before | 5.7 s, 6.3 s | 11.1 s, 11.1 s | 17.2 s, 17.7 s | 1.2 GB | 4,494 |
+| | after | 4.0 s, 4.4 s | 8.2 s, 8.3 s | 12.5 s, 12.9 s | 1.0 GB | 4,494 |
+| first instance of 2017 | before | 1.3 s, 1.3 s | 0.32 s, 0.32 s | 1.8 s, 1.9 s | 0.3 GB | 659 |
+| | after | 1.0 s, 1.0 s | 0.26 s, 0.26 s | 1.5 s, 1.5 s | 0.3 GB | 659 |
+
+**The other models.** On 144 flattened models of the challenge, the problem is the same except for the impossible rows,
+which are all gone. 38 models have fewer rows. On these, with a cap of 8 s:
+
+- **`BacktrackSolver`:** the 10 complete searches have the same tree. Two instances of `orthorio`, whose variables have
+  many holes, make 1.39 and 1.66 times more failures in the same time. The bounds alone give a part of it: with the
+  holes, there are 1.12 to 1.24 times more failures than without them.
+- **`--lcg`:** 15 models have a solution and no proof. The objective is the same on 14 of them, and better on one.
+- **`-f`:** 30 runs of `yumi-static` with random orders of the constraints give 7 won, 19 equal, 4 lost, and 10 runs of
+  `groupsplitter` 4, 5, 1. `yumi-static` has no holes, so its pruning is the same, but its trees are different: the
+  number of parameters of `RELATION` gives its priority in the queue.
+
+**What lost.**
+
+- **Removing the columns of the constants:** 8.27 s against 8.38 s for the solve of `groupsplitter`.
+- **Removing the rows with two different values for a variable that is there two times:** the tables of `is` go from 94
+  to 21 rows, and no tree changes.
+- **A mask of all the rows for each table,** with no test of the bounds of the columns before: 104 ms on `spot5`.
+
+**The place of the arrays in memory.** `black-hole` loses 2% of its rows, all in the first table, and makes 8% to 11%
+fewer failures for each second, with the same tree and the same calls. The compiled code is not the cause: the code of
+the two versions gives the same speeds on the same rows. The length of the first table is. The failures for each second,
+two runs, with copies of a possible row at the end of the first table:
+
+| copies | 0 | 1 | 2 | 3 | 4 or more |
+|---|---|---|---|---|---|
+| the possible rows | 23,612, 23,542 | 27,067, 27,190 | 23,495, 23,544 | 27,146, 27,178 | 26,639 to 27,366 |
+| all the rows | 27,166, 27,230 | 27,282, 27,347 | 23,686, 27,241 | 27,078, 27,148 | 27,088 to 27,301 |
+
+So the model has two speeds, and the lengths of its arrays choose one. Which array is the cause was not found.
+
+**Lesson.** A change that moves the data can change the time of a model by 13% with the same work. Before you explain
+such a difference, change the length of an array by a few cells, and measure again, more than one time: in a first test,
+one configuration was slow in its only run, and never again.

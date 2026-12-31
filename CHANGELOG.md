@@ -19,6 +19,17 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `n20w160.001` (2025) is proved in 0.4 to 1.0 s (before, no proof in 120 s). On 22 instances with a circuit, 120 s for
   each run, the result is better in 10 runs and worse in 2. With `--lcg` and the search of the model, 4 of the 9
   instances of `black-hole` get a solution (before none), and the models with a circuit do not change.
+- **`fzn-nucs` gives to a `table` constraint only the rows that the initial domains permit, and reads a large constant
+  array faster.** A domain with holes also removes the rows on its holes. The answers do not change. `groupsplitter`
+  (MiniZinc Challenge 2025, `u15g1pref2`) is complete in 12.7 s in place of 17.5 s, with the same tree. The build of a
+  model with large arrays is 2 to 8 times faster, also for `element`. On `orthorio` (2026), `BacktrackSolver` explores
+  1.4 to 1.7 times more nodes in the same time.
+
+### Fixed
+
+- **`fzn-nucs` accepts a table with an impossible value that is not a 32-bit integer.** Before, it stopped with an
+  `OverflowError`. A table with no variable, which MiniZinc makes false, no longer prints a `ZeroDivisionError` before
+  the answer `UNSATISFIABLE`.
 
 ## 21.0.0
 

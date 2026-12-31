@@ -508,6 +508,20 @@ def _table(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]
     return [f"constraint table([{', '.join(columns)}], [| {' | '.join(rows)} |]);"]
 
 
+def _shared_table(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # two constraints on the same array, whose impossible rows the adapter removes: the first one has a variable whose
+    # domain has holes, the second one a constant, and some values are outside the domains
+    x, y, z = rng.sample(xs, 3)
+    keys = [rng.randint(lo, hi) for _ in range(rng.randint(8, 12))]
+    rows = " | ".join(f"{key}, {rng.randint(lo - 1, hi + 1)}" for key in keys)
+    values = ", ".join(str(value) for value in sorted(rng.sample(range(lo, hi + 1), 3)))
+    return [
+        f"constraint {x} in {{{values}}};",
+        f"constraint table([{x}, {y}], [| {rows} |]);",
+        f"constraint table([{rng.choice(keys)}, {z}], [| {rows} |]);",
+    ]
+
+
 def _table_of_functions(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
     # a table on a variable, and on the quotient and the remainder of another one: LcgSolver joins these two columns
     x, y = rng.sample(xs, 2)
@@ -762,6 +776,7 @@ CONSTRAINT_MAKERS: tuple[Callable[[random.Random, list[str], int, int, list[str]
     _element,
     _count,
     _table,
+    _shared_table,
     _table_of_functions,
     _order,
     _scheduling,

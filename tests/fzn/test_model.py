@@ -13,7 +13,7 @@
 
 
 from nucs.fzn.model import build_model
-from nucs.fzn.parser import parse
+from nucs.fzn.parser import ArrayAccess, Id, parse
 from nucs.propagators.propagators import ALG_EQ, ALG_LINEAR_EQ_C
 from tests.fzn.fzn_test import solve_fzn
 
@@ -158,3 +158,14 @@ class TestModel:
         )
         assert out.count("----------") == 2
         assert "x = 2;\ny = 2;" in out and "x = 3;\ny = 3;" in out
+
+    def test_int_list_of_resolves_each_kind_of_constant(self) -> None:
+        # an integer has a fast path; a boolean becomes 0 or 1, and a name or an array access its value
+        model = build_model(
+            parse(
+                "int: n = 7;\narray [1..2] of int: t = [4, 5];\narray [1..2] of bool: b = [true, false];\nsolve satisfy;"
+            )
+        )
+        values = [model.int_list_of(term) for term in (Id("t"), Id("b"), [3, True, Id("n"), ArrayAccess("t", 2)])]
+        assert values == [[4, 5], [1, 0], [3, 1, 7, 5]]
+        assert {type(value) for value in values[1] + values[2]} == {int}
