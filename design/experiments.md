@@ -1070,6 +1070,8 @@ tables only give no solution in 40 s, the `inverse` only needs 45,000 to 49,000 
 - **The speed depends on the model.** On the 18 instances of the last round with no proof, the conflicts per second are
   0.5 to 1.5 times those of before, with a median of 1.06. The largest encoding, 192,150 clauses, takes 0.11 s to build.
 - **`--lcg` does not change:** 4, 29, 1 in 10 s and 0, 20, 2 in 30 s.
+- **The models with a join do not lose.** The circuit of `orthorio` has the variables of an `all_different` that a join
+  already gives clauses to, so its clauses are the same as before. On 3 instances of `is`, the 12 runs are equal.
 - **`atp-stage2` is the weak family.** On 12 more orders, the result is 3, 3, 6 in 10 s and 4, 2, 6 in 60 s. Its model
   already has a 0/1 variable for almost each value. One order is not a result there: in 60 s, the first solution comes
   after 0.4 to 42 s before the change and after 0.5 to 10 s with it, or not at all (1 run of 12, and 3 of 12).
