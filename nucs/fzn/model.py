@@ -125,6 +125,7 @@ class FznModel:
         self.lcg = lcg
         self.stores_clauses = lcg  # build changes it for a search that uses one of DEGREE_SELECTORS
         self.clauses: list[list[tuple[int, int]]] = []  # as (var_side, value) literals, see LcgSolver
+        self.value_variables: list[int] = []  # the 0/1 variables that ValueClauses adds
         self.problem = Problem([])
         self.sparse_values: dict[int, list[int]] = {}  # the values of the NuCS variables whose domain has holes
         self.consts: dict[str, int | list[int]] = {}

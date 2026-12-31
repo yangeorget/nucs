@@ -111,6 +111,11 @@ class TestValueClauses:
             ),
             # a table that does not use the variables of the inverse
             INVERSE + "var 0..3: x;\nvar 0..3: y;\nconstraint nucs_table_int([x, y], [0,1, 1,2]);\n",
+            # a table that shares only a constant with the inverse: the model has one variable for each constant
+            (
+                "var 1..2: f2;\nvar 1..2: g2;\nvar 1..4: x;\nconstraint nucs_inverse([1, f2], [1, g2], 1, 1);\n"
+                "constraint nucs_table_int([x, 1], [1,1, 2,1, 4,1]);\n"
+            ),
             # a circuit with a variable that has too many values, and one with more values than variables
             "var 1..3: x;\nvar 1..300: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
             "var 1..3: x;\nvar 1..4: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
@@ -183,6 +188,33 @@ class TestValueClauses:
             *({ge(f2, 6), ge(invf5, 2)}, {le(f2, 5), le(invf5, 1)}, {le(invf6, 1)}),
         ]
         assert clauses_of(model) == {frozenset(clause) for clause in expected}
+
+    def test_an_inverse_after_another_inverse(self) -> None:
+        # only h is in the table: the clauses go from inverse(g, h) to inverse(f, g), also when it is the first one
+        declarations = "".join(f"var 1..3: {array}{i};\n" for array in "fgh" for i in (1, 2, 3))
+        table = "var 0..2: z;\nconstraint nucs_table_int([h1, z], [1,0, 2,1, 3,2, 1,1]);\n"
+        inverses = [
+            f"constraint nucs_inverse([{a}1, {a}2, {a}3], [{b}1, {b}2, {b}3], 1, 1);\n" for a, b in ("gh", "fg")
+        ]
+        model = build_lcg_model(declarations + "".join(inverses) + table)
+        assert len(model.value_variables) == 10  # one for each variable with three values
+        assert len(build_lcg_model(declarations + "".join(inverses[::-1]) + table).clauses) == len(model.clauses)
+
+    def test_a_constant_gives_no_clause_to_an_all_different(self) -> None:
+        # the join gives literals to the constant 1, which is also in the all_different
+        text = "var 0..2: x;\nvar 1..3: y;\nvar 1..3: z;\nconstraint nucs_table_int([1, x, x], [1,0,0, 1,2,2]);\n"
+        model = build_lcg_model(text + "constraint fzn_all_different_int([1, y, z]);\n")
+        assert model.clauses == build_lcg_model(text).clauses != []
+
+    def test_a_table_with_a_constant_removes_values(self) -> None:
+        # the table leaves the values 1 and 4 to x, so x needs no 0/1 variable in the clauses of the circuit
+        variables = "".join(f"var 1..4: {name};\n" for name in "xyzu")
+        circuit = "constraint nucs_circuit([x, y, z, u], 1);\n"
+        table = "constraint nucs_table_int([x, 1], [1,1, 2,3, 4,1]);\n"
+        model = build_lcg_model(variables + table + circuit)
+        x = 0
+        assert len(model.value_variables) == 6  # the values 2 and 3 of y, z and u
+        assert frozenset({le(x, 1), ge(x, 4)}) in clauses_of(model)
 
     @pytest.mark.parametrize("name", ["circuit", "subcircuit"])
     def test_circuit(self, name: str) -> None:

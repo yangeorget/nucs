@@ -19,7 +19,7 @@ variable for each such value. design/lcg.md, 5.4, gives the rules and the reason
 get clauses.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Iterable, Sequence
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -53,7 +53,8 @@ class ValueClauses:
       and then the inverses, the elements and the permutations that use the same variables;
     - each circuit and subcircuit, alone.
 
-    The propagators of these constraints stay: the clauses are redundant. The other models get no clause.
+    The propagators of these constraints stay: the clauses are redundant. The other models get no clause. The model
+    keeps the list of the 0/1 variables, so that the free search chooses them last.
     """
 
     def __init__(self, model: "FznModel") -> None:
@@ -88,13 +89,16 @@ class ValueClauses:
             # all the tables before the first literal: each one can remove values, which then need no literal
             for variables, rows in self._read_tables(table_constraints, {x for i in inverses for x in i[0] + i[1]}):
                 self._add_table(variables, rows)
-            for inverse in inverses:
-                self._add_inverse(*inverse)
+            # an inverse gives literals to all its variables, so another one can follow it
+            while linked := [inverse for inverse in inverses if self._share(inverse[0] + inverse[1], self.literals)]:
+                for inverse in linked:
+                    self._add_inverse(*inverse)
+                    inverses.remove(inverse)
             for constraint in by_name.get("array_var_int_element", []):
                 self._add_element(constraint)
             for constraint in by_name.get("fzn_all_different_int", []) + by_name.get("all_different_int", []):
                 variables = self.model.var_list_of(constraint.args[0])
-                if any(variable in self.literals for variable in variables):
+                if self._share(variables, self.literals):
                     self._add_permutation(variables)
         # after the elements, which must not see the literals of a circuit: their clauses cost more than they give
         for name in ("nucs_circuit", "nucs_subcircuit"):
@@ -162,10 +166,40 @@ class ValueClauses:
         values = self.model.sparse_values.get(variable, range(lo, hi + 1))
         return values if len(values) <= MAX_VALUE_NB else None
 
+    def _is_fixed(self, variable: int) -> bool:
+        """
+        Tells whether a variable has only one value. It is often a constant, which has one variable in the whole model.
+
+        :param variable: the variable
+        :type variable: int
+
+        :return: True if and only if the variable has one value
+        :rtype: bool
+        """
+        lo, hi = self.model.problem.domains[variable]
+        return lo == hi
+
+    def _share(self, variables: Iterable[int], others: Container[int]) -> bool:
+        """
+        Tells whether a variable of a constraint is one of other variables, so that clauses can go from one constraint
+        to the other. A fixed variable tells nothing: without this rule, two constraints with the same constant would be
+        linked.
+
+        :param variables: the variables of the constraint
+        :type variables: Iterable[int]
+        :param others: the other variables
+        :type others: Container[int]
+
+        :return: True if and only if a variable that is not fixed is in others
+        :rtype: bool
+        """
+        return any(variable in others and not self._is_fixed(variable) for variable in variables)
+
     def _read_tables(self, constraints: list[Constraint], others: set[int]) -> list[Table]:
         """
         Reads the tables that get clauses: the joins, and the tables with two columns that use a variable of a join or
-        one of the other variables.
+        one of the other variables. A table with a fixed column gets no clause for this column, but its rows remove
+        values of the other variable.
 
         :param constraints: the table constraints
         :type constraints: list[Constraint]
@@ -186,10 +220,11 @@ class ValueClauses:
                 pairs.append((constraint, columns))
         variables = others.union(self.values)
         for constraint, columns in pairs:
-            if not variables.isdisjoint(columns) and (
-                table := self._possible_rows(columns, self._rows_of(constraint, 2))
-            ):
-                tables.append(table)
+            linked = self._share(columns, variables)
+            if linked or any(self._is_fixed(variable) for variable in columns):
+                table = self._possible_rows(columns, self._rows_of(constraint, 2))
+                if table and linked:
+                    tables.append(table)
         return tables
 
     def _read_inverse(self, constraint: Constraint) -> Inverse | None:
@@ -298,7 +333,8 @@ class ValueClauses:
         self.clauses += [[_at_most(variable, v), _at_least(variable, w)] for v, w in pairwise(values) if w > v + 1]
         literals = self.literals[variable] = dict.fromkeys(values, _at_most(variable, values[0]))
         for value in values[1:-1]:
-            literal = literals[value] = _at_least(self.model.problem.add_variable((0, 1)), 1)
+            self.model.value_variables.append(self.model.problem.add_variable((0, 1)))
+            literal = literals[value] = _at_least(self.model.value_variables[-1], 1)
             self.clauses += [
                 [_negate(literal), _at_least(variable, value)],
                 [_negate(literal), _at_most(variable, value)],
@@ -364,8 +400,8 @@ class ValueClauses:
 
     def _add_inverse(self, f: list[int], invf: list[int], f_offset: int, invf_offset: int) -> None:
         """
-        Adds the clauses of an inverse, when a variable has literals: f[i] is j iff invf[j] is i. When one of the two
-        values is impossible, the other one is too.
+        Adds the clauses of an inverse: f[i] is j iff invf[j] is i. When one of the two values is impossible, the other
+        one is too.
 
         :param f: the variables of the first array
         :type f: list[int]
@@ -376,8 +412,6 @@ class ValueClauses:
         :param invf_offset: the value of a variable of invf that gives the first variable of f
         :type invf_offset: int
         """
-        if self.literals.keys().isdisjoint(f + invf):
-            return
         invf_literals = [self._literals_of(variable) for variable in invf]
         for i, variable in enumerate(f, invf_offset):
             f_literals = self._literals_of(variable)
