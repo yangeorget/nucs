@@ -68,6 +68,7 @@ class ValueClauses:
         self.functions: dict[int, tuple[int, Function]] = {}  # y: (x, f) when a constraint states y = f(x)
         self.values: dict[int, Sequence[int]] = {}  # the possible values of the variables of the tables, ascending
         self.literals: dict[int, dict[int, Literal]] = {}  # for each variable with literals, the one of each value
+        self.permutations: set[frozenset[int]] = set()  # the variables of the permutations that have their clauses
 
     def add(self, constraints: list[Constraint]) -> None:
         """
@@ -405,15 +406,17 @@ class ValueClauses:
     def _add_permutation(self, variables: list[int]) -> None:
         """
         Adds the clauses of variables that are all different, when they have as many values as variables: one of the
-        variables has each value.
+        variables has each value. Adds them once, when an all_different and a circuit have the same variables.
 
         :param variables: the variables
         :type variables: list[int]
         """
         columns = [self._values_of(variable) for variable in variables]
         values = {value for column in columns if column is not None for value in column}
-        if None in columns or len(values) != len(variables):
+        permutation = frozenset(variables)
+        if None in columns or len(values) != len(variables) or permutation in self.permutations:
             return
+        self.permutations.add(permutation)
         literals = [self._literals_of(variable) for variable in variables]
         self.clauses += [[column[value] for column in literals if value in column] for value in sorted(values)]
 

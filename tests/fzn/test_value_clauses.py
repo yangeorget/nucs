@@ -200,6 +200,15 @@ class TestValueClauses:
         loops = {frozenset({ge(x, 3)}), frozenset({le(y3, 0)}), frozenset({le(z, 3)})}
         assert loops <= clauses if name == "circuit" else loops.isdisjoint(clauses)
 
+    def test_a_circuit_and_an_all_different_on_the_same_variables(self) -> None:
+        # the join gives literals to x, so the all_different gets the clauses that the circuit needs
+        text = (
+            "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..1: u;\n"
+            "constraint nucs_table_int([u, x, x], [0,1,1, 0,2,2, 1,3,3]);\nconstraint nucs_circuit([x, y, z], 1);\n"
+        )
+        model = build_lcg_model(text + "constraint fzn_all_different_int([z, y, x]);\n")
+        assert len(model.clauses) == len(build_lcg_model(text).clauses)  # not two times the same ones
+
     def test_an_element_on_a_circuit_variable_gets_no_clause(self) -> None:
         circuit = "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..3: u;\nconstraint nucs_circuit([x, y, z], 1);\n"
         table = "var 0..1: v;\nvar 0..1: w;\nconstraint nucs_table_int([v, w], [0,1, 1,0]);\n"
