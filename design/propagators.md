@@ -45,10 +45,11 @@ removed. A propagator is in the queue at most one time.
 
 The last bucket is also for the *redundant* constraints: those that follow from other constraints of the problem, and
 that only add pruning (`Problem.add_propagator(..., redundant=True)`). An example is the `alldifferent` on each side of
-an `inverse`. Its Hall intervals remove something in 5% of its calls or less, but by its complexity it comes before
-`inverse`, and does again most of the work that `inverse` must do in all cases. In the last bucket, it runs only when no
-other propagator has work. The fixpoint is the same, so the tree is the same when the heuristics do not use the failures
-([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)).
+an `inverse`. On the models of the challenge, its Hall intervals remove something in 5.4% of its calls at most. By its
+complexity, it can come before `inverse`, and then it does again most of the work that `inverse` must do in all cases.
+In the last bucket, it runs only when no other propagator has work. The fixpoint is the same, so the tree of
+`BacktrackSolver` is the same when the heuristics do not use the failures. `LcgSolver` gets other explanations, so its
+tree changes ([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)).
 
 ## Idempotence
 
