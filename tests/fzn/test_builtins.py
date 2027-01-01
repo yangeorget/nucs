@@ -31,6 +31,8 @@ from nucs.propagators.propagators import (
     ALG_COUNT_EQ_C,
     ALG_COUNT_GEQ_C,
     ALG_COUNT_LEQ_C,
+    ALG_CUMULATIVE_ENERGY,
+    ALG_CUMULATIVE_GENERAL,
     ALG_DIV_C_EQ,
     ALG_ELEMENT_EQ,
     ALG_ELEMENT_L_EQ,
@@ -610,14 +612,39 @@ class TestBuiltins:
         )
         assert "UNSATISFIABLE" in out
 
-    def test_solve_fzn_cumulative_general(self) -> None:
+    def test_solve_fzn_cumulative_variables(self) -> None:
         # the variables and the constants are in the order s, d, r, b: task 2 cannot run with task 1, so it has no demand
         out = solve_fzn(
             "array [1..2] of var 0..1: s :: output_array([1..2]);\n"
             "var 2..3: d :: output_var;\nvar 0..1: r :: output_var;\nvar 1..1: b;\n"
-            "constraint nucs_cumulative_general(s, [d, 2], [1, r], b);\nsolve maximize d;",
+            "constraint nucs_cumulative(s, [d, 2], [1, r], b);\nsolve maximize d;",
         )
         assert "d = 3;" in out and "r = 0;" in out
+
+    @pytest.mark.parametrize(
+        "demand,free_search,energy",
+        [
+            ("2", False, True),
+            ("2", True, True),
+            ("r", False, True),
+            # the free search loses more than it wins with the energetic rule when a demand is a variable
+            ("r", True, False),
+        ],
+    )
+    def test_build_model_cumulative_posts_the_energetic_rule(
+        self, demand: str, free_search: bool, energy: bool
+    ) -> None:
+        model = build_model(
+            parse(
+                "array [1..2] of var 0..5: s;\nvar 0..2: r;\n"
+                f"constraint nucs_cumulative(s, [3, 3], [2, {demand}], 2);\nsolve satisfy;"
+            ),
+            free_search=free_search,
+        )
+        algorithms = [algorithm for _, algorithm, _ in model.problem.propagators]
+        assert algorithms == [ALG_CUMULATIVE_GENERAL] + [ALG_CUMULATIVE_ENERGY] * energy
+        # alone, the energetic rule accepts wrong solutions: it must come last, and only add to the other propagator
+        assert model.problem.redundant_propagators == [1] * energy
 
     def test_solve_fzn_diffn(self) -> None:
         # rectangle 0 is a 2x2 square at the origin; rectangle 1 overlaps it vertically (y in [0,1]), so x[1] >= 2

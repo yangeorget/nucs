@@ -23,6 +23,7 @@ from nucs.constants import (
     PROP_ENTAILMENT,
     PROP_INCONSISTENCY,
 )
+from nucs.propagators.cumulative_energy_propagator import filter_energy
 
 
 def get_complexity_cumulative(n: int, parameters: NDArray) -> int:
@@ -120,113 +121,6 @@ def _filter_est(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capa
 
 
 @njit(cache=True)
-def _filter_energetic(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
-    """
-    Filters the two start bounds by energetic reasoning.
-
-    Over ``[t1, t2)`` a task uses at least ``h * max(0, min(t2 - t1, p, ect - t1, t2 - lst))``. When the sum is above
-    ``capacity * (t2 - t1)``, the interval is overloaded. Else, with ``avail`` the energy left for a task, a task that
-    uses more than ``avail`` when started at ``est`` gets the earliest start ``t2 - avail // h``, and the latest start
-    ``t1 + avail // h - p`` on the other side.
-
-    Each deduction is sound for any interval. The intervals are the standard ``O(n^2)`` set of pairs: strong, but not
-    complete.
-
-    :param est: the earliest start times, raised in place
-    :type est: NDArray
-    :param lst: the latest start times, lowered in place
-    :type lst: NDArray
-    :param p: the durations
-    :type p: NDArray
-    :param h: the resource demands (heights)
-    :type h: NDArray
-    :param n: the number of tasks
-    :type n: int
-    :param capacity: the resource capacity
-    :type capacity: int
-
-    :return: False when an interval is overloaded (inconsistent), True otherwise
-    :rtype: bool
-    """
-    lefts = np.empty(3 * n, dtype=np.int64)
-    rights = np.empty(3 * n, dtype=np.int64)
-    for i in range(n):
-        lefts[3 * i] = est[i]
-        lefts[3 * i + 1] = lst[i]
-        lefts[3 * i + 2] = est[i] + p[i]
-        rights[3 * i] = est[i] + p[i]
-        rights[3 * i + 1] = lst[i] + p[i]
-        rights[3 * i + 2] = lst[i]
-    lefts = np.sort(lefts)
-    rights = np.sort(rights)
-    new_est = est.copy()
-    new_lst = lst.copy()
-    # A task moves on an interval only when h[i] * (intersection - work_i) > slack. The intersection is at most p[i], so
-    # no task moves on an interval whose slack is at least the largest h * p: skip the tasks there. On nside, energetic
-    # reasoning took half of the time and never pruned.
-    max_hp = 0
-    for i in range(n):
-        if p[i] > 0 and h[i] > 0:
-            max_hp = max(max_hp, h[i] * p[i])
-    for li in range(3 * n):
-        if li > 0 and lefts[li] == lefts[li - 1]:
-            continue
-        t1 = lefts[li]
-        for ri in range(3 * n):
-            if ri > 0 and rights[ri] == rights[ri - 1]:
-                continue
-            t2 = rights[ri]
-            if t2 <= t1:
-                continue
-            length = t2 - t1
-            cap_energy = capacity * length
-            # the minimum energy of all the tasks over [t1, t2)
-            energy = 0
-            for j in range(n):
-                if p[j] > 0 and h[j] > 0:
-                    work = length
-                    work = min(work, p[j])
-                    left = est[j] + p[j] - t1
-                    work = min(work, left)
-                    right = t2 - lst[j]
-                    work = min(work, right)
-                    if work > 0:
-                        energy += h[j] * work
-            if energy > cap_energy:
-                return False  # overload
-            if cap_energy - energy >= max_hp:
-                continue
-            for i in range(n):
-                if h[i] == 0 or p[i] == 0:
-                    continue
-                work_i = length
-                work_i = min(work_i, p[i])
-                left = est[i] + p[i] - t1
-                work_i = min(work_i, left)
-                right = t2 - lst[i]
-                work_i = min(work_i, right)
-                work_i = max(work_i, 0)
-                avail = cap_energy - (energy - h[i] * work_i)  # the energy that this interval leaves for task i
-                if avail < 0:
-                    continue
-                slack = avail // h[i]
-                # raise the earliest start when task i, shifted left, does not fit
-                left_intersection = min(est[i] + p[i], t2) - max(est[i], t1)
-                if left_intersection > 0 and h[i] * left_intersection > avail:
-                    raised = t2 - slack
-                    new_est[i] = max(new_est[i], raised)
-                # lower the latest start when task i, shifted right, does not fit
-                right_intersection = min(lst[i] + p[i], t2) - max(lst[i], t1)
-                if right_intersection > 0 and h[i] * right_intersection > avail:
-                    lowered = t1 + slack - p[i]
-                    new_lst[i] = min(new_lst[i], lowered)
-    for i in range(n):
-        est[i] = new_est[i]
-        lst[i] = new_lst[i]
-    return True
-
-
-@njit(cache=True)
 def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, capacity: int) -> bool:
     """
     Runs timetabling and energetic reasoning on the start bounds until a sweep changes nothing.
@@ -262,7 +156,7 @@ def _filter_starts(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, c
         return False
     for i in range(n):
         lst[i] = -mest[i] - p[i]
-    if not _filter_energetic(est, lst, p, h, n, capacity):
+    if filter_energy(est, lst, p, h, n, capacity) < 0:
         return False
     for i in range(n):
         if est[i] > lst[i]:  # the start window is empty

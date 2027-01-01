@@ -29,11 +29,7 @@ from nucs.constants import (
 )
 from nucs.numba_helper import njit_no_refcount
 from nucs.propagators.disjunctive_propagator import sort_by_key
-from nucs.propagators.explanations import INT32_MAX, explain_naive, write_clamped_literal
-
-# a bound that an explanation does not need: max and min replace it
-NO_MIN = -(1 << 62)
-NO_MAX = 1 << 62
+from nucs.propagators.explanations import INT32_MAX, NO_MAX, NO_MIN, explain_naive, write_bounds
 
 
 def get_complexity_cumulative_general(n: int, parameters: NDArray) -> int:
@@ -373,13 +369,7 @@ def explain_cumulative_general(
         bounds[n + i, DOMAIN_MIN] = p
     if not found:  # no rule failed: two copies of a variable disagree
         return explain_naive(domains, parameters, var_idx, side, value, out)
-    row = 0
-    for k in range(3 * n + 1):
-        if bounds[k, DOMAIN_MIN] != NO_MIN:
-            row = write_clamped_literal(out, row, k, DOMAIN_MIN, bounds[k, DOMAIN_MIN])
-        if bounds[k, DOMAIN_MAX] != NO_MAX:
-            row = write_clamped_literal(out, row, k, DOMAIN_MAX, bounds[k, DOMAIN_MAX])
-    return row
+    return write_bounds(out, bounds)
 
 
 @njit(cache=True, inline="always")
