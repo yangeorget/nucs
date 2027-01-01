@@ -58,10 +58,19 @@ Solve a model
    The first invocation is a few seconds slower while Numba compiles the propagators.
    With :code:`NUMBA_CACHE_DIR` set, later runs reuse the cache.
 
-The search annotations of the model are followed exactly, with the MiniZinc restart annotations on the solve item:
-:code:`restart_luby`, :code:`restart_geometric`, :code:`restart_linear`, :code:`restart_constant` and
-:code:`restart_none`. A restart limit counts failures. Last-conflict has no annotation, so it has its own flag, and
-:code:`--restart` sets or replaces the restart policy:
+The search annotations of the model are followed exactly: :code:`int_search`, :code:`bool_search`, :code:`set_search`
+and :code:`seq_search`. Two searches on the solve item run one after the other, in the order of the FlatZinc. MiniZinc
+can change the order of the annotations of an item, so use a :code:`seq_search` to set the order. The MiniZinc restart
+annotations are followed too, on the solve item or in a :code:`seq_search`: :code:`restart_luby`,
+:code:`restart_geometric`, :code:`restart_linear`, :code:`restart_constant` and :code:`restart_none`. A restart limit
+counts failures.
+
+NuCS prints a warning when it does not follow an annotation of the solve item: the selector :code:`impact`, the
+selectors :code:`outdomain_*` and :code:`indomain_split_random`, an annotation that it does not know (such as
+:code:`goal_hierarchy`, whose objectives are then lost), and a second restart annotation. With :code:`-f`, only an
+unknown annotation gives a warning.
+
+Last-conflict has no annotation, so it has its own flag, and :code:`--restart` sets or replaces the restart policy:
 
 .. code-block:: bash
 
@@ -91,12 +100,12 @@ search is not always the better choice.
 back over the decisions that the clause does not need. It is the default with :code:`-f`. With :code:`--lcg`, it also
 solves a model that follows its own search annotations; the search annotations and the restart options do not
 change. With this solver, the clauses of the model (:code:`bool_clause` and the half-reified disjunctions) are not
-propagators: they go into the store of the learned clauses. There is one exception: they stay propagators when a search
-annotation has the selector :code:`occurrence`, :code:`most_constrained` or :code:`dom_w_deg`, which count or weigh the
-propagators of a variable. When some columns of a small table are functions of the same variable (:code:`div`,
-:code:`mod`, or a sum with a constant), the store also gets redundant clauses on the values of this variable. The
-variables of a :code:`circuit`, and those of an :code:`alldifferent` with as many values as variables, get them too. With
-them, a learned clause can exclude one value inside a domain.
+propagators: they go into the store of the learned clauses. There is one exception: without :code:`-f`, they stay
+propagators when a search annotation has the selector :code:`occurrence`, :code:`most_constrained` or
+:code:`dom_w_deg`, which count or weigh the propagators of a variable. When some columns of a small table are functions
+of the same variable (:code:`div`, :code:`mod`, or a sum with a constant), the store also gets redundant clauses on the
+values of this variable. The variables of a :code:`circuit`, and those of an :code:`alldifferent` with as many values as
+variables, get them too. With them, a learned clause can exclude one value inside a domain.
 
 .. code-block:: bash
 
@@ -144,11 +153,12 @@ stays complete, and after the first solution the saved values are those of the l
 of an optimization an LNS. At each restart after the first solution, each variable of :code:`x` is fixed to its value
 in the best solution with a probability of :code:`p` percent, and the descent searches only the other variables.
 A neighborhood acts only at the restarts: when the model gives no restart annotation, the search restarts as the
-free search does (Luby, scale 500). :code:`-r` sets the seed of the draws. The search is incomplete: with
-:code:`BacktrackSolver`, only a descent with no fixing proves the optimum, so with many variables and a high :code:`p`
-the search ends at its time limit. With :code:`--lcg`, the fixings are assumptions: a learned clause has the negation
-of each fixing that it uses, so the clauses stay true in the next neighborhoods, and they can also prove the optimum.
-:code:`-f` ignores the annotation, as it ignores the other search annotations.
+free search does (Luby, scale 500). Only one :code:`relax_and_reconstruct` is used: give it all the variables.
+:code:`-r` sets the seed of the draws. The search is incomplete: with :code:`BacktrackSolver`, only a descent with no
+fixing proves the optimum, so with many variables and a high :code:`p` the search ends at its time limit. With
+:code:`--lcg`, the fixings are assumptions: a learned clause has the negation of each fixing that it uses, so the
+clauses stay true in the next neighborhoods, and they can also prove the optimum. :code:`-f` ignores the annotation,
+as it ignores the other search annotations.
 
 .. code-block:: none
 

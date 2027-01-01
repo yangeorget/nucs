@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.fzn, "r") as f:
             text = f.read()
         lcg = uses_lcg(args.free_search, args.lcg)
-        model = build_model(parse(text), lcg)
+        model = build_model(parse(text), lcg, args.free_search)
         run(
             model,
             sys.stdout,

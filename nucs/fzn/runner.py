@@ -36,6 +36,7 @@ from nucs.fzn.search_annotations import (
     search_heuristics,
     search_options,
     warm_start_values,
+    warn_about_unsupported_annotations,
 )
 from nucs.heuristics.domain.random_value_dom_heuristic import RANDOM_SEED_MAX, seed_random
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
@@ -133,6 +134,7 @@ def run(
     warm_values = warm_start_values(model)
     last_conflict, restart_policy, lcg = search_options(model, free_search, last_conflict, restart, lcg)
     searches = free_search_heuristics(model, lcg) if free_search else search_heuristics(model)
+    warn_about_unsupported_annotations(model)
     neighborhood = None if free_search else neighborhood_of(model, 0 if random_seed is None else random_seed)
     if model.stores_clauses and not lcg:
         raise ValueError("the clauses of a model built for LcgSolver are not in its problem")
