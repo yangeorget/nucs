@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 from nucs.examples.default_argument_parser import DefaultArgumentParser, run_optimizer, solver_kwargs_from_args
 from nucs.examples.employee_scheduling.employee_scheduling_problem import EmployeeSchedulingProblem

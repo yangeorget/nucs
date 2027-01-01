@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any

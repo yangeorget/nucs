@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 """
 The explanations of the rows of the implication trail, and their debug check (design/lcg.md, 4.3 and 7.3).

@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 """
 The domain-consistent filters of a FlatZinc model, for the constraints that ask for one with the annotation domain.

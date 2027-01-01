@@ -5,7 +5,7 @@ from pathlib import Path
 # -- Project information
 
 project = 'NuCS'
-copyright = '2024-2026, Yan Georget'
+copyright = '2024-2027, Yan Georget'
 author = 'Yan Georget'
 
 with open(Path(__file__).parent.parent.parent / "pyproject.toml", "rb") as f:

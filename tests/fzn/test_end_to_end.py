@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 """
 End-to-end checks: the native NuCS model and the MiniZinc -> FlatZinc -> NuCS pipeline must give the same result.

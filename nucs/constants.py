@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 # Only the constants that several layers share are here; a constant of one module lives with it. An index constant
 # starts with the name of the array that it indexes (DOMAIN_, BB_, CHOICEPOINT_, OFFSETS_, INFO_, STATS_IDX_).

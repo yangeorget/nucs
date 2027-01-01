@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 """
 Registers NuCS as a MiniZinc solver: writes a resolved ``nucs.msc`` into the user solvers directory of MiniZinc, with

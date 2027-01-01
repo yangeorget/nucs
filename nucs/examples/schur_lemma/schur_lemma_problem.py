@@ -8,7 +8,7 @@
 #
 # Fast constraint solving in Python  - https://github.com/yangeorget/nucs
 #
-# Copyright 2024-2026 - Yan Georget
+# Copyright 2024-2027 - Yan Georget
 ###############################################################################
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_LEXLEQ, ALG_SUM_EQ_C, ALG_SUM_LEQ_C
