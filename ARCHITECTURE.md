@@ -60,7 +60,7 @@ measurements behind the decisions, with the ideas that did not pay. The user doc
 - **`nucs/fzn/`** — the **FlatZinc adapter**. You write a model in MiniZinc and solve it with NuCS through `minizinc
   --solver nucs`. The pipeline is: `parser.py` (FlatZinc text → an intermediate representation) → `model.py` (`FznModel`
   builds a `Problem`) → `builtins.py` (the `BUILTINS` dispatch table, from a FlatZinc builtin name to `add_propagator`
-  calls) → `value_clauses.py` (redundant clauses around some tables and on the circuits, for `LcgSolver` only) →
+  calls) → `value_clauses.py` (redundant clauses on the values of some variables, for `LcgSolver` only) →
   `search_annotations.py` (the search annotations and the search options → the searches, the restarts and last-conflict)
   → `runner.py` (the solve) → `output.py` (the stream of FlatZinc solutions). `fzn-nucs` is the console script that
   MiniZinc runs; `fzn-nucs --register` writes the solver configuration into `~/.minizinc/solvers`.

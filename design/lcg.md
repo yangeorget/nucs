@@ -908,8 +908,8 @@ The literature also has the explanations of `cumulative` ([schutt-cumulative], [
 
 `RELATION` has the naive explanation, but a better one would not repair the real limit: a literal is a bound ([1.2]). A
 table that forbids the value 3 of `x` in 0..5 cannot say it, and no learned clause can say "`x` is not 3". So the
-FlatZinc adapter adds redundant clauses around some tables and on the circuits (`nucs/fzn/value_clauses.py`), when
-`LcgSolver` solves the model. The propagators stay.
+FlatZinc adapter adds redundant clauses around some tables, on the circuits and on the permutations
+(`nucs/fzn/value_clauses.py`), when `LcgSolver` solves the model. The propagators stay.
 
 **A join or an `inverse` starts the clauses of the tables.** Often, some columns of a table are functions of one
 variable `x`: the quotient and the remainder of a cell number give the line and the column of the cell. The propagator
@@ -927,11 +927,20 @@ clause, but it removes values of its other variable.
   other one is too.
 - **Element**, `y = l[i]`, when the values of `i` have literals: if `i = v`, then `l[v]` and `y` have the same value.
 - **Permutation**, an `all_different` with as many values as variables, one of which has literals: one of the variables
-  has each value.
+  has each value. This is also for a permutation that is too large for the clauses below.
 
 **Each `circuit` and `subcircuit` gets its own clauses**, with a table or not: the literals of the successors, and one
 clause for each node, which says that it is the successor of a node. In a `circuit`, no node is its own successor. These
 literals start nothing else: the elements that a successor indexes get no clauses from them.
+
+**Each permutation gets its own clauses**, with a table or not. The `all_different` of a sudoku or of a quasigroup is the
+usual case. One of the variables has each value, and only one: a clause for each value, and a clause `not (x = v)` or
+`not (y = v)` for each pair of variables that can have it. The propagator cannot remove `v` from the inside of the
+domain of `y` when `x` takes it, and these clauses do it. First, the values of the fixed variables leave the other
+domains, so that they need no literal: on a sudoku of 25 x 25 with 268 clues, 1,491 new variables are left of 8,211.
+The pairs are the large part, n²(n - 1)/2 clauses for n variables with n values, so a permutation that needs more than
+`MAX_ALL_DIFFERENT_CLAUSE_NB` of them (about 39 variables with all their values) gets none. These literals start nothing
+else either.
 
 **The literals.** Each possible value `v` of a variable `x` of these constraints gets a literal, true iff `x = v`. For
 the first and the last value it is a bound literal, `[x <= v]` or `[x >= v]`. For another one it is a new 0/1 variable
@@ -940,14 +949,15 @@ third clause moves a bound of `x` that reaches `v` past it. So no propagator lin
 permits have no literal: a clause `x <= v` or `x >= w` removes a hole between the values `v` and `w`.
 
 **The other constraints get no clauses.** Around a join, or between an `inverse` and its tables, the clauses decide
-whether the search finds a solution. The measurements refuse the wider rules ([the
-tables](experiments.md#clauses-on-the-values-of-the-variables-of-a-table), [the
-permutations](experiments.md#clauses-on-the-values-around-an-inverse-and-on-the-circuits)): on the other tables with two
-columns, the clauses win as often as they lose with `-f`, and on an `inverse` with no table they lose. A table with
-three columns or more needs one 0/1 variable for each row, and these variables cost more than they give. The other
-limits are 200 values for a variable, 2,000 rows for a table and 2,000 clauses for an element (`MAX_VALUE_NB`,
-`MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does not get the clauses: without learning, they gave fewer
-failures, but a longer solve.
+whether the search finds a solution. The measurements refuse the wider rules
+([tables](experiments.md#clauses-on-the-values-of-the-variables-of-a-table), [inverses and
+circuits](experiments.md#clauses-on-the-values-around-an-inverse-and-on-the-circuits),
+[permutations](experiments.md#clauses-on-the-values-of-a-permutation)). On the other tables with two columns, and on an
+`all_different` with more values than variables, the clauses win as often as they lose with `-f`. On an `inverse` with no
+table, they lose. A table with three columns or more needs one 0/1 variable for each row, and these variables cost more
+than they give. The other limits are 200 values for a variable, 2,000 rows for a table and 2,000 clauses for an element
+(`MAX_VALUE_NB`, `MAX_ROW_NB`, `MAX_ELEMENT_CLAUSE_NB`). `BacktrackSolver` does not get the clauses: without learning,
+they gave fewer failures, but a longer solve.
 
 **The new variables are for the learned clauses, not for the decisions.** They are the last ones of the problem, so the
 search of the model fixes them after its own variables, by propagation. With `-f`, they have a last search of their own

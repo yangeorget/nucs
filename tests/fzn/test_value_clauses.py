@@ -11,6 +11,7 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 import random
+from itertools import combinations
 
 import pytest
 
@@ -119,6 +120,8 @@ class TestValueClauses:
             # a circuit with a variable that has too many values, and one with more values than variables
             "var 1..3: x;\nvar 1..300: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
             "var 1..3: x;\nvar 1..4: y;\nvar 1..3: z;\nconstraint nucs_circuit([x, y, z], 1);\n",
+            # an all_different with more values than variables: the clauses win as often as they lose
+            "var 1..3: x;\nvar 1..4: y;\nvar 1..3: z;\nconstraint fzn_all_different_int([x, y, z]);\n",
             # no table: the element alone gets no literal
             "var 1..2: i;\nvar 0..3: x;\nvar 0..3: y;\nconstraint array_var_int_element(i, [x, y], x);\n",
             # an element with a constant result, on an index with no literal: no new variable for the constant
@@ -200,8 +203,9 @@ class TestValueClauses:
         assert len(model.value_variables) == 10  # one for each variable with three values
         assert len(build_lcg_model(declarations + "".join(inverses[::-1]) + table).clauses) == len(model.clauses)
 
-    def test_a_constant_gives_no_clause_to_an_all_different(self) -> None:
+    def test_a_constant_links_no_all_different(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # the join gives literals to the constant 1, which is also in the all_different
+        monkeypatch.setattr(value_clauses, "MAX_ALL_DIFFERENT_CLAUSE_NB", 0)  # no clauses of its own
         text = "var 0..2: x;\nvar 1..3: y;\nvar 1..3: z;\nconstraint nucs_table_int([1, x, x], [1,0,0, 1,2,2]);\n"
         model = build_lcg_model(text + "constraint fzn_all_different_int([1, y, z]);\n")
         assert model.clauses == build_lcg_model(text).clauses != []
@@ -233,13 +237,74 @@ class TestValueClauses:
         assert loops <= clauses if name == "circuit" else loops.isdisjoint(clauses)
 
     def test_a_circuit_and_an_all_different_on_the_same_variables(self) -> None:
-        # the join gives literals to x, so the all_different gets the clauses that the circuit needs
+        # the join gives literals to x, so the all_different gets the clauses that the circuit needs, and then its own
         text = (
             "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..1: u;\n"
             "constraint nucs_table_int([u, x, x], [0,1,1, 0,2,2, 1,3,3]);\nconstraint nucs_circuit([x, y, z], 1);\n"
         )
         model = build_lcg_model(text + "constraint fzn_all_different_int([z, y, x]);\n")
-        assert len(model.clauses) == len(build_lcg_model(text).clauses)  # not two times the same ones
+        pair_nb = 3 * 3  # for each value, one clause for each pair: the clauses of the circuit do not come two times
+        assert len(model.clauses) == len(build_lcg_model(text).clauses) + pair_nb
+
+    def test_all_different(self) -> None:
+        declarations = "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\n"
+        model = build_lcg_model(declarations + "constraint fzn_all_different_int([x, y, z]);\n")
+        x, y, z, x2, y2, z2 = range(6)  # x2 is [x = 2]
+        clauses = clauses_of(model)
+        # one variable has each value
+        assert {
+            frozenset({le(x, 1), le(y, 1), le(z, 1)}),
+            frozenset({ge(x2, 1), ge(y2, 1), ge(z2, 1)}),
+            frozenset({ge(x, 3), ge(y, 3), ge(z, 3)}),
+        } <= clauses
+        # and only one
+        for v, w in combinations((x, y, z), 2):
+            assert {frozenset({ge(v, 2), ge(w, 2)}), frozenset({le(v, 2), le(w, 2)})} <= clauses
+        for v, w in combinations((x2, y2, z2), 2):
+            assert frozenset({le(v, 0), le(w, 0)}) in clauses
+
+    def test_an_all_different_with_fixed_variables(self) -> None:
+        # the values 2 and 4 are not for x, y and z, which keep 1, 3 and 5: only the value 3 needs 0/1 variables
+        declarations = "var 1..5: x;\nvar 1..5: y;\nvar 1..5: z;\nvar 4..4: u;\n"
+        model = build_lcg_model(declarations + "constraint fzn_all_different_int([x, 2, y, z, u]);\n")
+        x, y = 0, 1
+        assert len(model.value_variables) == 3
+        x3, y3, _ = model.value_variables
+        pairs = [(ge(x, 2), ge(y, 2)), (le(x3, 0), le(y3, 0)), (le(x, 4), le(y, 4))]
+        holes = [(le(x, 1), ge(x, 3)), (le(x, 3), ge(x, 5))]
+        assert {frozenset(pair) for pair in pairs + holes} <= clauses_of(model)
+
+    def test_an_all_different_with_no_value_left(self) -> None:
+        model = build_lcg_model("var 1..2: x;\nvar 1..2: y;\nconstraint fzn_all_different_int([x, 1, 2, y]);\n")
+        assert LcgSolver(model.problem, debug=True, clauses=model.clauses).find_all() == []
+
+    def test_an_all_different_with_a_variable_two_times(self) -> None:
+        # the propagator finds that there is no solution; a clause must not have the same literal two times
+        assert build_lcg_model("var 1..2: x;\nconstraint fzn_all_different_int([x, x]);\n").clauses == []
+
+    def test_an_all_different_with_too_many_clauses_gets_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        text = "var 1..3: x;\nvar 1..3: y;\nvar 2..3: z;\nconstraint fzn_all_different_int([x, y, z]);\n"
+        pair_nb = 1 + 2 * 3  # x and y have the value 1, and the three variables have each other value
+        monkeypatch.setattr(value_clauses, "MAX_ALL_DIFFERENT_CLAUSE_NB", pair_nb)
+        assert build_lcg_model(text).clauses
+        monkeypatch.setattr(value_clauses, "MAX_ALL_DIFFERENT_CLAUSE_NB", pair_nb - 1)
+        assert build_lcg_model(text).clauses == []
+
+    @pytest.mark.parametrize(
+        "constraint",
+        [
+            "constraint nucs_table_int([x, u], [1,1, 2,3, 4,2]);\n",
+            "constraint nucs_table_int([u, u], [0,0, 1,1, 3,3]);\nconstraint array_var_int_element(x, [1, 0, 2, 3], v);\n",
+        ],
+    )
+    def test_an_all_different_starts_no_other_clause(self, constraint: str) -> None:
+        # the fixed variable removes a value of x and y, which must not link the table to the all_different
+        declarations = "".join(f"var 1..4: {name};\n" for name in "xyz") + "var 0..3: u;\nvar 0..3: v;\n"
+        all_different = "constraint fzn_all_different_int([x, y, 3, z]);\n"
+        alone = build_lcg_model(declarations + all_different)
+        table = build_lcg_model(declarations + constraint.split("\n")[0] + "\n")
+        model = build_lcg_model(declarations + constraint + all_different)
+        assert len(model.clauses) == len(alone.clauses) + len(table.clauses)
 
     def test_an_element_on_a_circuit_variable_gets_no_clause(self) -> None:
         circuit = "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar 0..3: u;\nconstraint nucs_circuit([x, y, z], 1);\n"
@@ -271,14 +336,16 @@ class TestValueClauses:
         solutions = LcgSolver(model.problem, debug=True, clauses=model.clauses).find_all()
         assert sorted(tuple(solution.tolist()[:4]) for solution in solutions) == [(2, 0, 0, 0), (2, 1, 0, 0)]
 
-    @pytest.mark.parametrize("make_text,min_solution_nb", [("table", 1000), ("permutation", 500)])
+    @pytest.mark.parametrize(
+        "make_text,min_solution_nb", [("table", 1000), ("permutation", 500), ("all_different", 1000)]
+    )
     def test_find_all_against_backtrack_solver(self, make_text: str, min_solution_nb: int) -> None:
         # the debug mode checks each explanation; the 0/1 variables must have one value for each solution, else a
         # solution comes more than once
         solution_nb = clause_nb = 0
         for seed in range(200):
             rng = random.Random(seed)
-            text = random_text(rng) if make_text == "table" else random_permutation_text(rng)
+            text = RANDOM_TEXTS[make_text](rng)
             expected_model = build_model(parse(text))
             expected = sorted(tuple(s.tolist()) for s in BacktrackSolver(expected_model.problem).find_all())
             model = build_model(parse(text), lcg=True)
@@ -383,3 +450,43 @@ def random_permutation_text(rng: random.Random) -> str:
         cells = ", ".join(str(rng.choice(values)) for _ in range(rng.randint(3, 12)) for values in ranges)
         lines.append(f"constraint nucs_table_int([{', '.join(columns)}], [{cells}]);")
     return "\n".join([*lines, "solve satisfy;"])
+
+
+def random_all_different_text(rng: random.Random) -> str:
+    """
+    Makes a small random model: one to three all_different on some of the same variables and constants, and sometimes a
+    table or an element on them. A domain can have a hole, or only one value.
+
+    :param rng: the random generator
+    :type rng: random.Random
+
+    :return: the FlatZinc text
+    :rtype: str
+    """
+    names = [f"x{i}" for i in range(rng.randint(2, 5))]
+    values = range(-1, len(names) - 1 + rng.randint(0, 1))
+    lines = ["var 0..2: z;"]
+    for name in names:
+        domain = sorted(rng.sample(values, rng.randint(1, len(values))))
+        lines.append(f"var {{{', '.join(map(str, domain))}}}: {name};")
+    for _ in range(rng.randint(1, 3)):
+        terms = rng.sample(names, rng.choice([len(names), rng.randint(2, len(names))]))
+        if rng.random() < 0.3:
+            terms.insert(rng.randint(0, len(terms)), str(rng.randint(-1, 4)))
+        lines.append(f"constraint fzn_all_different_int([{', '.join(terms)}]);")
+    if rng.random() < 0.3:
+        columns = [rng.choice(names), "z", "z"]
+        rows = [[rng.randint(-1, 4), value, value] for value in rng.choices(range(3), k=rng.randint(3, 12))]
+        cells = ", ".join(str(value) for row in rows for value in row)
+        lines.append(f"constraint nucs_table_int([{', '.join(columns)}], [{cells}]);")
+    if rng.random() < 0.3:
+        elements = [rng.choice([*names, "3"]) for _ in range(rng.randint(2, 4))]
+        lines.append(f"constraint array_var_int_element({rng.choice(names)}, [{', '.join(elements)}], z);")
+    return "\n".join([*lines, "solve satisfy;"])
+
+
+RANDOM_TEXTS = {
+    "table": random_text,
+    "permutation": random_permutation_text,
+    "all_different": random_all_different_text,
+}

@@ -26,6 +26,15 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `n20w160.001` (2025) is proved in 0.4 to 1.0 s (before, no proof in 120 s). On 22 instances with a circuit, 120 s for
   each run, the result is better in 10 runs and worse in 2. With `--lcg` and the search of the model, 4 of the 9
   instances of `black-hole` get a solution (before none), and the models with a circuit do not change.
+- **`fzn-nucs` with `LcgSolver` (`--lcg` or `-f`) learns on the values of a permutation:** an `alldifferent` with as
+  many values as variables. The adapter adds 0/1 variables for the values, and redundant clauses. An `alldifferent`
+  that needs more than 30,000 clauses for its pairs of variables (about 39 variables with all their values) gets none.
+  `BacktrackSolver` does not get them, and the answers do not change. `sudoku_fixed` (MiniZinc Challenge 2023, 25 x
+  25) is solved in 0.7 to 2.6 s (before, no solution in 120 s), and `multi-agent-graph-coverage` (2023) is proved in
+  11 to 17 s (before, no proof in 20 s). A quasigroup of 30 with holes takes 0.5 to 0.7 s with `-f` in place of 4 to
+  6.5 s. The other models with such an `alldifferent` win as often as they lose with `-f`. With `--lcg`,
+  `java-routing` (2013 and 2021) gives an objective 3% to 6% worse in 60 s on 3 instances of 4. A model with many
+  large permutations takes longer to start: 1.6 s more for 76 permutations of 38 variables.
 - **`fzn-nucs` gives to a `table` constraint only the rows that the initial domains permit, and reads a large constant
   array faster.** A domain with holes also removes the rows on its holes. The answers do not change. `groupsplitter`
   (MiniZinc Challenge 2025, `u15g1pref2`) is complete in 12.7 s in place of 17.5 s, with the same tree. The build of a
