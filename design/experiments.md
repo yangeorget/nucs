@@ -89,6 +89,7 @@ date and a link to the new entry.
 | [Native `connected` and `tree`](#native-connected-and-tree) | 2026-12-29 | adopted, 22 runs won and 1 lost of 24 with `-f` | the propagator as the first one in the queue |
 | [Only the possible rows of a table](#only-the-possible-rows-of-a-table) | 2026-12-31 | adopted, 0.73 of the time on `groupsplitter` | the columns of the constants; the rows with two values for one variable |
 | [The order of `inverse` and of its `alldifferent`s](#the-order-of-inverse-and-of-its-alldifferents) | 2026-12-31 | adopted, 0.25 to 0.90 of the time on `p1f`, `elitserien` and `black-hole`, same trees | no `alldifferent`; one of the two; `inverse` first in the queue; an explain function for `inverse` |
+| [Clauses on the values of a permutation](#clauses-on-the-values-of-a-permutation) | 2027-01-01 | adopted, `sudoku_fixed` solved in 0.7 to 2.6 s (before nothing in 20 s), other models neutral with `-f` | an `all_different` with more values than variables; no clauses for the pairs; no limit on their number |
 
 ## The entries, by date
 
@@ -1244,3 +1245,58 @@ orders, the result is better in 7 runs and worse in 3, for each.
 
 **Lesson.** The models of the challenge alone say that the `ALLDIFFERENT` are useless. Random instances with narrow
 domains show what a redundant constraint protects from. And before a constraint is removed for its cost, try it last.
+
+### Clauses on the values of a permutation
+
+*2027-01-01, #403.* **Adopted.** With `LcgSolver`, `sudoku_fixed` is solved in 0.7 to 2.6 s in 6 runs of 6 (before,
+nothing in 20 s), and quasigroups with holes take 8 times less time or better with `-f`.
+
+In the round on the MiniZinc Challenges of 2023 and 2024, `nucs_lcg` made 521,292 conflicts on `sudoku_fixed` (25 x 25)
+with no solution in 120 s, and Chuffed 12,679 for the solution. The model has only `all_different` constraints, so its
+variables had no value clauses ([the encoding](lcg.md#54-clauses-on-the-values-of-the-variables)). Two other causes were
+refused first. The filtering: Gecode finds nothing in 40 s, also with domain consistency (528,245 failures). The
+variable selection: with `input_order` in the place of `first_fail`, Chuffed solves the model and NuCS does not.
+
+The rule gives clauses to an `all_different` with as many values as variables: one of the variables has each value, and
+only one. Random orders of the constraints, 6 processes at a time.
+
+**The models that gain,** 3 orders, 20 s. The cells are the time to the solution or to the proof, or the best objective:
+
+| model | `--lcg` before | `--lcg` after | `-f` before | `-f` after |
+|---|---|---|---|---|
+| `sudoku_fixed` (2023) | none | 1.6, 1.4, 1.5 s | none | 0.7, 2.5, 2.6 s |
+| `multi-agent-graph-coverage` (2023, min) | 169, 169, 169 | 149 proved, 11.3, 11.2, 10.6 s | 198, 187, 192 | 149 proved, 16.2, 12.3, 16.7 s |
+| `kidney-exchange` (2023, max) | 1273, 1273, 1273 | 1336, 1302, 1302 | 1294, 1235, 1361 | 1303, 1361, 1347 |
+| quasigroup of 30 with holes, generated | none, none, 8.1 s | 0.5, 0.5, 0.5 s | 5.9, 6.5, 4.1 s | 0.5, 0.7, 0.5 s |
+| quasigroup of 33 with holes, generated | none | 2.5, 17.4, 2.4 s | 14.0 s, none, 5.5 s | 1.7, 1.3, 0.6 s |
+
+**The other models of the archive with an `all_different`,** as runs won, equal and lost:
+
+| | `--lcg` | `-f` |
+|---|---|---|
+| permutations, 10 s, 1 to 3 orders | 3, 53, 6 | 20, 22, 20 |
+| the 11 permutations with a mixed result, 60 s, 2 orders | 2, 14, 6 | 11, 4, 7 |
+| `p1f-pjs`, 10 instances, 12 s, 5 orders | | 2, 46, 2 |
+
+- **`java-routing` loses a little with `--lcg`:** on 3 instances of 4, the objective is 3% to 6% worse after 60 s (67 in
+  place of 63 on `trip_7_4`), and the last one is equal. With `-f`, it is better in 7 runs of 8.
+- **`team-assignment` 2018 (max) loses with `-f`:** the objective is worse in 4 runs of 5, for example 12,821 then 11,794
+  after 60 s. With `--lcg`, it does not change. The instance of 2022 is better after 10 s, and equal after 60 s.
+- **The fixed variables matter.** Without their values, `sudoku_fixed` has 1,491 new variables and 29,516 clauses. With
+  them, 8,211 and 221,463.
+- **The cost on an easy model is the build.** For an empty latin square of 38 x 38, which the search solves in less than
+  0.1 s, the 2 million clauses take 1.6 s. For 20 x 20, 0.12 s.
+
+**What lost.**
+
+- **An `all_different` with more values than variables** (`liner-sf-repositioning`, `lot-sizing`, `seat-moving`,
+  `depot-placement`): 1, 39, 3 with `--lcg` and 11, 18, 14 with `-f`.
+- **No clauses for the pairs,** only "one of the variables has each value", as on the circuits: `sudoku_fixed` needs
+  58,403 conflicts and 15 s, in place of 7,774 and 1.5 s.
+- **No limit.** `cable-tree-wiring` has two permutations of 80 variables, which need 252,800 clauses each: the objective
+  after 25 s goes from 15,472,508 to 17,008,992. The other permutations of the archive need 28,899 at most, so the
+  limit of 30,000 is in a wide gap.
+
+**What the results do not explain.** No property of the models was found that separates those that gain from the neutral
+ones. An idea was refused: that the neutral models already have a 0/1 variable for each value. They have one for 0% to
+2% of the values, except `graph-clear`.

@@ -19,8 +19,9 @@ variable for each such value. design/lcg.md, 5.4, gives the rules and the reason
 get clauses.
 """
 
+from collections import Counter
 from collections.abc import Callable, Container, Iterable, Sequence
-from itertools import pairwise
+from itertools import combinations, pairwise
 from typing import TYPE_CHECKING
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN
@@ -34,6 +35,8 @@ MAX_VALUE_NB = 200
 MAX_ROW_NB = 2000
 # and so does an element that needs more clauses: their number is the product of two domains, up to 80,000
 MAX_ELEMENT_CLAUSE_NB = 2000
+# and an all_different that needs more clauses for its pairs of variables: n variables with n values need n^2(n - 1)/2
+MAX_ALL_DIFFERENT_CLAUSE_NB = 30_000
 
 Literal = tuple[int, int]  # (var_side, value), see LcgSolver
 Function = Callable[[int], int]
@@ -45,13 +48,14 @@ class ValueClauses:
     """
     The clauses on the values of the variables, and the 0/1 variables that they need.
 
-    Each variable of the clauses gets one literal for each value v, true iff the variable is v. Two groups of
+    Each variable of the clauses gets one literal for each value v, true iff the variable is v. Three groups of
     constraints get clauses:
 
     - the tables around a join or an inverse. A table with columns that are functions of the same variable x is a join:
       it becomes a table on x. The tables with two columns that use a variable of a join or of an inverse come with it,
       and then the inverses, the elements and the permutations that use the same variables;
-    - each circuit and subcircuit, alone.
+    - each circuit and subcircuit, alone;
+    - each all_different with as many values as variables, alone.
 
     The propagators of these constraints stay: the clauses are redundant. The other models get no clause. The model
     keeps the list of the 0/1 variables, so that the free search chooses them last.
@@ -81,29 +85,43 @@ class ValueClauses:
         by_name: dict[str, list[Constraint]] = {}
         for constraint in constraints:
             by_name.setdefault(constraint.name, []).append(constraint)
+        all_differents = [
+            self.model.var_list_of(constraint.args[0])
+            for name in ("fzn_all_different_int", "all_different_int")
+            for constraint in by_name.get(name, [])
+        ]
+        tables: list[Table] = []
+        inverses: list[Inverse] = []
         table_constraints = by_name.get("nucs_table_int", [])
         if table_constraints:
             for constraint in constraints:
                 self._read_function(constraint)
             inverses = [inverse for c in by_name.get("nucs_inverse", []) if (inverse := self._read_inverse(c))]
-            # all the tables before the first literal: each one can remove values, which then need no literal
-            for variables, rows in self._read_tables(table_constraints, {x for i in inverses for x in i[0] + i[1]}):
-                self._add_table(variables, rows)
-            # an inverse gives literals to all its variables, so another one can follow it
-            while linked := [inverse for inverse in inverses if self._share(inverse[0] + inverse[1], self.literals)]:
-                for inverse in linked:
-                    self._add_inverse(*inverse)
-                    inverses.remove(inverse)
+            tables = self._read_tables(table_constraints, {x for i in inverses for x in i[0] + i[1]})
+        # before the first literal, like the tables: a value that is removed needs no literal. And after the tables,
+        # which must not see the variables of an all_different as those of a join
+        for variables in all_differents:
+            self._remove_fixed_values(variables)
+        for variables, rows in tables:
+            self._add_table(variables, rows)
+        # an inverse gives literals to all its variables, so another one can follow it
+        while linked := [inverse for inverse in inverses if self._share(inverse[0] + inverse[1], self.literals)]:
+            for inverse in linked:
+                self._add_inverse(*inverse)
+                inverses.remove(inverse)
+        if self.literals:
             for constraint in by_name.get("array_var_int_element", []):
                 self._add_element(constraint)
-            for constraint in by_name.get("fzn_all_different_int", []) + by_name.get("all_different_int", []):
-                variables = self.model.var_list_of(constraint.args[0])
+            for variables in all_differents:
                 if self._share(variables, self.literals):
                     self._add_permutation(variables)
-        # after the elements, which must not see the literals of a circuit: their clauses cost more than they give
+        # after the elements, which must not see the literals of a circuit or of an all_different alone: their clauses
+        # cost more than they give
         for name in ("nucs_circuit", "nucs_subcircuit"):
             for constraint in by_name.get(name, []):
                 self._add_circuit(constraint)
+        for variables in all_differents:
+            self._add_all_different(variables)
 
     def _read_function(self, constraint: Constraint) -> None:
         """
@@ -436,6 +454,42 @@ class ValueClauses:
             for node, variable in enumerate(successors, self.model.const_of(constraint.args[1])):
                 if node in self.literals.get(variable, ()):
                     self.clauses.append([_negate(self.literals[variable][node])])
+
+    def _remove_fixed_values(self, variables: list[int]) -> None:
+        """
+        Removes the values of the fixed variables of an all_different from the possible values of its other variables.
+
+        :param variables: the variables
+        :type variables: list[int]
+        """
+        fixed = {self.model.problem.domains[variable][DOMAIN_MIN] for variable in variables if self._is_fixed(variable)}
+        if not fixed:
+            return
+        for variable in variables:
+            values = self._values_of(variable)
+            if values is not None and not self._is_fixed(variable):
+                # with no value left, the model has no solution: the propagator finds it
+                self.values[variable] = [value for value in values if value not in fixed] or values
+
+    def _add_all_different(self, variables: list[int]) -> None:
+        """
+        Adds the clauses of an all_different with as many values as variables: one of the variables has each value, and
+        only one. Adds none when the pairs of variables need more than MAX_ALL_DIFFERENT_CLAUSE_NB.
+
+        :param variables: the variables
+        :type variables: list[int]
+        """
+        columns = [self._values_of(variable) for variable in variables]
+        variable_nbs = Counter(value for column in columns for value in column or ())
+        if None in columns or not len(variables) == len(set(variables)) == len(variable_nbs):
+            return
+        if sum(nb * (nb - 1) // 2 for nb in variable_nbs.values()) > MAX_ALL_DIFFERENT_CLAUSE_NB:
+            return
+        self._add_permutation(variables)
+        literals = [self._literals_of(variable) for variable in variables]
+        for value in sorted(variable_nbs):
+            column = [_negate(others[value]) for others in literals if value in others]
+            self.clauses += [list(pair) for pair in combinations(column, 2)]
 
     def _add_permutation(self, variables: list[int]) -> None:
         """
