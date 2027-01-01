@@ -73,6 +73,7 @@ from nucs.solvers.lcg.conflict_analysis import (
     CONFLICT_POS,
     CONFLICT_PROPAGATOR,
     CONFLICT_WIDTH,
+    MARK_NONE,
     allocate_analysis,
     allocate_clause_log,
     analyze_conflict,
@@ -396,6 +397,8 @@ class LcgSolver(TreeSearchSolver):
         self.bound_start.fill(0)
         self.clause_log_top.fill(0)
         self.pending_conflict[CONFLICT_KIND] = CONFLICT_NONE
+        # an explain function that raised in the last search left the marks of its conflict
+        self.marks.fill(MARK_NONE)
         self._store_problem_clauses()
 
     def _store_problem_clauses(self) -> None:

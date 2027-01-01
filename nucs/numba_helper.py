@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numba import njit, types  # type: ignore
 from numba.core import cgutils, config
-from numba.experimental.function_type import _get_wrapper_address
+from numba.experimental.function_type import _get_jit_address
 from numba.extending import intrinsic
 from numpy.typing import NDArray
 
@@ -61,13 +61,14 @@ def njit_allocating[F: Callable[..., Any]](function: F) -> "Dispatcher[F]":
 @intrinsic
 def function_ptr_from_address(typingctx, func_type_ref: types.FunctionType, addr: int):  # type: ignore
     """
-    Recovers a function from FunctionType and address.
+    Recovers a function from FunctionType and the address that _jit_address gives.
     """
     func_type = func_type_ref.instance_type  # type: ignore[attr-defined]
 
     def codegen(context, builder, sig, args):  # type: ignore
         sfunc = cgutils.create_struct_proxy(func_type)(context, builder)
-        sfunc.c_addr = builder.inttoptr(args[1], context.get_value_type(types.voidptr))
+        # not c_addr: that one is the address of a C wrapper, which prints an exception and returns 0
+        sfunc.jit_addr = builder.inttoptr(args[1], context.get_value_type(types.voidptr))
         return sfunc._getvalue()
 
     return func_type(func_type_ref, addr), codegen
@@ -77,9 +78,10 @@ def addresses_from_functions(
     functions: Sequence[Callable], signature: Any, used: NDArray | None = None, filler_index: int | None = None
 ) -> Any:
     """
-    Returns the compiled-wrapper addresses of the functions, or the list of the functions without the JIT.
+    Returns the compiled addresses of the functions, or the list of the functions without the JIT.
 
-    :func:`function_at` reads the result.
+    :func:`function_at` reads the result. When a function raises an exception, its caller raises it too, as between two
+    compiled functions (design/compilation.md, "Functions are values").
 
     Resolving an address compiles the code, which costs: with used, only these indices are resolved, and the others get
     the address of the filler function, which is never called.
@@ -96,15 +98,40 @@ def addresses_from_functions(
 
     :return: the addresses, or the functions without the JIT
     :rtype: Union[NDArray, list[Callable]]
+
+    :raises TypeError: if a function to resolve is not compiled with njit
     """
     if NUMBA_DISABLE_JIT:
         return list(functions)
     if used is None or filler_index is None:
-        return np.array([_get_wrapper_address(function, signature) for function in functions])
-    addresses = np.full(len(functions), _get_wrapper_address(functions[filler_index], signature), dtype=np.int64)
+        return np.array([_jit_address(function, signature) for function in functions], dtype=np.uint64)
+    addresses = np.full(len(functions), _jit_address(functions[filler_index], signature), dtype=np.uint64)
     for index in used:
-        addresses[index] = _get_wrapper_address(functions[index], signature)
+        addresses[index] = _jit_address(functions[index], signature)
     return addresses
+
+
+def _jit_address(function: Callable, signature: Any) -> int:
+    """
+    Returns the address of a compiled function that follows the calling convention of Numba.
+
+    Until 21.1.0, the tables had the addresses of C wrappers, as int64. They are uint64 now, so that Numba compiles again
+    each caller that an older version left in its cache: with an address of the other convention, it would crash.
+
+    :param function: the function
+    :type function: Callable
+    :param signature: the Numba signature of the function
+    :type signature: Any
+
+    :return: the address
+    :rtype: int
+
+    :raises TypeError: if the function is not compiled with njit
+    """
+    address = _get_jit_address(function, signature)
+    if address == 0:
+        raise TypeError(f"{function} is not a function compiled with njit")
+    return address
 
 
 @njit(cache=True, inline="always")

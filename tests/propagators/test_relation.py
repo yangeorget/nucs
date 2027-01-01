@@ -16,13 +16,16 @@ import random
 import numpy as np
 import pytest
 
-from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import LOG_LEVEL_ERROR, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.problems.problem import Problem
+from nucs.propagators.propagators import ALG_RELATION
 from nucs.propagators.relation_propagator import (
     STATE_DEAD_NB,
     STATE_LIVE,
     compute_domains_relation,
     get_state_relation,
 )
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
 
@@ -92,6 +95,12 @@ class TestRelation(PropagatorTest):
         expected_domains: list[list[int]] | None,
     ) -> None:
         self.assert_compute_domains(compute_domains_relation, domains, parameters, consistency_result, expected_domains)
+
+    def test_find_all_no_variable(self) -> None:
+        # no allowed tuple, so no solution; it divided by zero
+        problem = Problem([(0, 1)])
+        problem.add_propagator(ALG_RELATION, [], [])
+        assert BacktrackSolver(problem, log_level=LOG_LEVEL_ERROR).find_all() == []
 
     def test_soundness_against_brute_force(self) -> None:
         rng = random.Random(20260918)

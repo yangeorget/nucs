@@ -64,6 +64,12 @@ class TestNumbaHelper:
 
         assert [call(table, 0, 3), call(table, 1, 3)] == [4, 30]
 
+    @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="without the JIT, the functions are not compiled")
+    def test_addresses_from_functions_refuses_a_python_function(self) -> None:
+        # its address would be 0, and the call would crash
+        with pytest.raises(TypeError, match="is not a function compiled with njit"):
+            addresses_from_functions([lambda x: x], int32(int32))
+
 
 @pytest.mark.skipif(bool(NUMBA_DISABLE_JIT), reason="inspects the options of the compiled functions")
 class TestNoRefcount:
