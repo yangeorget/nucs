@@ -117,7 +117,7 @@ def jit_events_after_warm_up() -> tuple[int, int]:
     with watch_jit() as activity:
         for fzn, all_solutions, free_search, lcg in runs:
             run(
-                build_model(parse(fzn), uses_lcg(free_search, lcg)),
+                build_model(parse(fzn), uses_lcg(free_search, lcg), free_search),
                 io.StringIO(),
                 all_solutions=all_solutions,
                 statistics=True,

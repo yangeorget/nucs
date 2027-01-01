@@ -66,13 +66,17 @@ _VAR_HEURISTICS = {
     "occurrence": VAR_HEURISTIC_MAX_DEGREE,
     "most_constrained": VAR_HEURISTIC_SMALLEST_DOMAIN_MAX_DEGREE,
 }
-# The value selectors of FlatZinc, with the same rule for an unknown one.
+# The value selectors of FlatZinc, with the same rule for an unknown one. The domains are intervals, so the middle value
+# is also the median, and a bisection replaces the choice of the first interval.
 _DOM_HEURISTICS = {
+    "indomain": DOM_HEURISTIC_MIN_VALUE,
     "indomain_min": DOM_HEURISTIC_MIN_VALUE,
     "indomain_max": DOM_HEURISTIC_MAX_VALUE,
     "indomain_median": DOM_HEURISTIC_MID_VALUE,
+    "indomain_middle": DOM_HEURISTIC_MID_VALUE,
     "indomain_random": DOM_HEURISTIC_RANDOM_VALUE,
     "indomain_split": DOM_HEURISTIC_SPLIT_LOW,
+    "indomain_interval": DOM_HEURISTIC_SPLIT_LOW,
     "indomain_reverse_split": DOM_HEURISTIC_SPLIT_HIGH,
 }
 
@@ -81,6 +85,8 @@ SEARCH_ANNOTATIONS = ("int_search", "bool_search")
 # A search over some variables: the variables, the variable heuristic, the domain heuristic.
 SearchPhase = tuple[list[int], int, int]
 
+# the start of the name of each restart annotation
+RESTART_PREFIX = "restart_"
 # the restart annotations whose only argument is the scale
 _SCALED_RESTARTS = {
     "restart_constant": RESTART_CONSTANT,
@@ -91,8 +97,8 @@ _SCALED_RESTARTS = {
 
 def restart_policy_of(model: FznModel) -> RestartPolicy:
     """
-    Translates the restart annotation of the solve item into a NuCS restart policy. A restart limit counts failures,
-    as Gecode's do.
+    Translates the restart annotation of the solve item, at any depth, into a NuCS restart policy. A restart limit
+    counts failures, as Gecode's do.
 
     :param model: the built model
     :type model: FznModel
@@ -101,26 +107,24 @@ def restart_policy_of(model: FznModel) -> RestartPolicy:
              arguments NuCS cannot use, which is logged as a warning
     :rtype: RestartPolicy
     """
-    for annotation in model.solve.annotations:
-        args = annotation.args
-        try:
-            if annotation.name == "restart_none":
-                return RESTART_POLICY_NEVER
-            if annotation.name in _SCALED_RESTARTS and len(args) == 1 and isinstance(args[0], int):
-                return RestartPolicy(_SCALED_RESTARTS[annotation.name], args[0])
-            if (
-                annotation.name == "restart_geometric"
-                and len(args) == 2
-                and isinstance(args[0], (int, float))
-                and isinstance(args[1], int)
-            ):
-                return RestartPolicy(RESTART_GEOMETRIC, args[1], float(args[0]))
-        except ValueError as e:
-            logger.warning(f"{e}, searching without restarts")
-            return RESTART_POLICY_NEVER
-        if annotation.name.startswith("restart_"):
-            logger.warning(f"Unsupported restart annotation {annotation.name}{args}, searching without restarts")
-            return RESTART_POLICY_NEVER
+    annotation = _first_annotation(model, RESTART_PREFIX)
+    if annotation is None or annotation.name == "restart_none":
+        return RESTART_POLICY_NEVER
+    args = annotation.args
+    try:
+        if annotation.name in _SCALED_RESTARTS and len(args) == 1 and isinstance(args[0], int):
+            return RestartPolicy(_SCALED_RESTARTS[annotation.name], args[0])
+        if (
+            annotation.name == "restart_geometric"
+            and len(args) == 2
+            and isinstance(args[0], (int, float))
+            and isinstance(args[1], int)
+        ):
+            return RestartPolicy(RESTART_GEOMETRIC, args[1], float(args[0]))
+    except ValueError as e:
+        logger.warning(f"{e}, searching without restarts")
+        return RESTART_POLICY_NEVER
+    logger.warning(f"Unsupported restart annotation {annotation.name}{args}, searching without restarts")
     return RESTART_POLICY_NEVER
 
 
@@ -136,6 +140,12 @@ FREE_SEARCH_LCG = True
 # search restarts as the free search does.
 RELAX_AND_RECONSTRUCT = "relax_and_reconstruct"
 RESTART_POLICY_NEIGHBORHOOD = RESTART_POLICY_FREE_SEARCH
+# the annotations that NuCS reads in the solve item, in addition to the restart annotations and to the arrays of
+# annotations (see _leaf_annotations)
+_LEAF_ANNOTATIONS = (*SEARCH_ANNOTATIONS, "warm_start", RELAX_AND_RECONSTRUCT)
+# the annotations that only give a name to an item, and those of the MiniZinc compiler (mzn_expression_name, mzn_path):
+# they ask for nothing
+_NAMING_PREFIXES = ("constraint_name", "expression_name", "mzn_")
 
 
 def uses_lcg(free_search: bool, lcg: bool | None) -> bool:
@@ -181,9 +191,7 @@ def search_options(
     if restart is None:
         if free_search:
             restart = RESTART_POLICY_FREE_SEARCH
-        elif has_annotation(model, RELAX_AND_RECONSTRUCT) and not any(
-            annotation.name.startswith("restart_") for annotation in model.solve.annotations
-        ):
+        elif _annotations_of(model, RELAX_AND_RECONSTRUCT) and not _annotations_of(model, RESTART_PREFIX):
             logger.info(f"{RELAX_AND_RECONSTRUCT} needs restarts: the search uses {RESTART_POLICY_NEIGHBORHOOD}")
             restart = RESTART_POLICY_NEIGHBORHOOD
         else:
@@ -193,8 +201,8 @@ def search_options(
 
 def neighborhood_of(model: FznModel, seed: int = 0) -> RandomNeighborhood | None:
     """
-    Translates relax_and_reconstruct(x, p) into the neighborhood of a Large Neighborhood Search: at each restart after a
-    solution, each variable of x is fixed to its best value with a probability of p percent.
+    Translates relax_and_reconstruct(x, p), at any depth, into the neighborhood of a Large Neighborhood Search: at each
+    restart after a solution, each variable of x is fixed to its best value with a probability of p percent.
 
     :param model: the built model
     :type model: FznModel
@@ -205,41 +213,41 @@ def neighborhood_of(model: FznModel, seed: int = 0) -> RandomNeighborhood | None
              which is logged as a warning
     :rtype: Optional[RandomNeighborhood]
     """
-    for annotation in model.solve.annotations:
-        if annotation.name != RELAX_AND_RECONSTRUCT:
-            continue
-        args = annotation.args
-        if len(args) == 2 and isinstance(args[1], int):
-            try:
-                return RandomNeighborhood(model.var_list_of(args[0]), args[1], seed)
-            except ValueError as e:
-                logger.warning(f"{e}, searching without a neighborhood")
-                return None
-        logger.warning(f"Unsupported annotation {RELAX_AND_RECONSTRUCT}{args}, searching without a neighborhood")
+    annotation = _first_annotation(model, RELAX_AND_RECONSTRUCT)
+    if annotation is None:
+        return None
+    args = annotation.args
+    if len(args) == 2 and isinstance(args[1], int):
+        try:
+            return RandomNeighborhood(model.var_list_of(args[0]), args[1], seed)
+        except ValueError as e:
+            logger.warning(f"{e}, searching without a neighborhood")
+            return None
+    logger.warning(f"Unsupported annotation {RELAX_AND_RECONSTRUCT}{args}, searching without a neighborhood")
     return None
 
 
-def has_annotation(model: FznModel, name: str) -> bool:
+def warn_about_unsupported_annotations(model: FznModel) -> None:
     """
-    Tells whether the solve item has an annotation.
+    Logs a warning for each annotation of the solve item, at any depth, that NuCS does not know: it can carry a part of
+    the model, such as the objectives of goal_hierarchy. The free search warns too, because it does not read the
+    variables of such an annotation.
 
     :param model: the built model
     :type model: FznModel
-    :param name: the name of the annotation
-    :type name: str
-
-    :return: true when the solve item has an annotation with this name
-    :rtype: bool
     """
-    return any(annotation.name == name for annotation in model.solve.annotations)
+    names = dict.fromkeys(annotation.name for annotation in _leaf_annotations(model.solve.annotations))
+    for name in names:
+        if name not in _LEAF_ANNOTATIONS and not name.startswith((RESTART_PREFIX, *_NAMING_PREFIXES)):
+            logger.warning(f"Unsupported annotation {name} on the solve item, solving without it")
 
 
 def search_heuristics(model: FznModel) -> Sequence[Search]:
     """
-    Translates the search annotation of the solve item into NuCS searches: one :class:`Search` per nested search, with
-    its own selectors. A ``seq_search`` gives its nested searches in order (also nested ``seq_search``, which MiniZinc
-    makes for ``set_search``). Each variable belongs to the first search that lists it, and a catch-all search over the
-    other variables grounds the problem.
+    Translates the search annotations of the solve item into NuCS searches: one :class:`Search` per search, with its own
+    selectors. Two annotations on the solve item are the same as a ``seq_search`` of the two, and a ``seq_search`` gives
+    its nested searches in order (also nested ``seq_search``, which MiniZinc makes for ``set_search``). Each variable
+    belongs to the first search that lists it, and a catch-all search over the other variables grounds the problem.
 
     A ``warm_start`` is a search over its variables that tries their saved values first. In a ``seq_search`` it keeps
     its place; on the solve item it is a hint, and takes only the variables that no search lists, before the catch-all.
@@ -254,10 +262,8 @@ def search_heuristics(model: FznModel) -> Sequence[Search]:
     warm_phases: list[SearchPhase] = []
     search: list[SearchPhase] = []
     for annotation in model.solve.annotations:
-        if annotation.name in WARM_START_ANNOTATIONS:
-            warm_phases.extend(_search_phases(model, annotation))
-        elif not search:
-            search = _search_phases(model, annotation)
+        phases = warm_phases if annotation.name in WARM_START_ANNOTATIONS else search
+        phases.extend(_search_phases(model, annotation))
     # a warm start is a hint: the search annotation keeps its variables, and the warm phase takes only the other
     # variables, before the catch-all
     nested = search + warm_phases
@@ -348,10 +354,46 @@ def warm_start_values(model: FznModel) -> dict[int, int]:
     return values
 
 
+def _annotations_of(model: FznModel, prefix: str) -> list[Ann]:
+    """
+    Returns the annotations of the solve item, at any depth, whose name starts with a prefix.
+
+    :param model: the built model
+    :type model: FznModel
+    :param prefix: the start of the name, or the full name
+    :type prefix: str
+
+    :return: the annotations, in order
+    :rtype: List[Ann]
+    """
+    return [
+        annotation for annotation in _leaf_annotations(model.solve.annotations) if annotation.name.startswith(prefix)
+    ]
+
+
+def _first_annotation(model: FznModel, prefix: str) -> Ann | None:
+    """
+    Returns the first annotation of the solve item, at any depth, whose name starts with a prefix. The search can use
+    only one, so the others give a warning.
+
+    :param model: the built model
+    :type model: FznModel
+    :param prefix: the start of the name, or the full name
+    :type prefix: str
+
+    :return: the annotation, or None when there is none
+    :rtype: Optional[Ann]
+    """
+    annotations = _annotations_of(model, prefix)
+    for annotation in annotations[1:]:
+        logger.warning(f"Unused annotation {annotation.name}: the search uses the first one, {annotations[0].name}")
+    return annotations[0] if annotations else None
+
+
 def _leaf_annotations(annotations: Iterable[Ann]) -> Iterator[Ann]:
     """
     Iterates over annotations, with the content of each ``seq_search`` and ``warm_start_array`` in its place, at any
-    depth.
+    depth. In such an array, the parser gives an identifier for an annotation with no argument (``restart_none``).
 
     :param annotations: the annotations
     :type annotations: Iterable[Ann]
@@ -362,7 +404,9 @@ def _leaf_annotations(annotations: Iterable[Ann]) -> Iterator[Ann]:
     for annotation in annotations:
         args = annotation.args
         if annotation.name in ("seq_search", "warm_start_array") and args and isinstance(args[0], list):
-            yield from _leaf_annotations(item for item in args[0] if isinstance(item, Ann))
+            yield from _leaf_annotations(
+                Ann(item.name) if isinstance(item, Id) else item for item in args[0] if isinstance(item, (Ann, Id))
+            )
         else:
             yield annotation
 

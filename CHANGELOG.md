@@ -51,6 +51,18 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`fzn-nucs` follows all the search annotations of the solve item.** With two searches, such as
+  `solve :: int_search(x, ...) :: int_search(y, ...)`, it used only the first one, and the variables of the second got
+  the default search. They are now two searches, one after the other, as in a `seq_search` and as in Gecode and Chuffed.
+  A `restart_*` or a `relax_and_reconstruct` in a `seq_search` was ignored, and is now followed.
+- **`fzn-nucs -f` no longer depends on the selectors of the annotations.** The free search does not use them, but
+  `occurrence`, `most_constrained` and `dom_w_deg` still kept the clauses of the model, and the clauses on the values,
+  out of the store of `LcgSolver`. `build_model` and `FznModel` have a new parameter, `free_search`.
+- **`fzn-nucs` prints a warning when it does not follow an annotation of the solve item.** It ignored an unknown
+  annotation with no message: a model with `goal_hierarchy` lost its objectives, and its first solution looked like an
+  answer. A second restart annotation, and a second `relax_and_reconstruct`, also give a warning. The value selectors
+  `indomain`, `indomain_middle` and `indomain_interval` no longer give one: on intervals, they are `indomain_min`,
+  `indomain_median` and `indomain_split`. Before, each was replaced by `indomain_min`.
 - **`fzn-nucs` accepts a table with an impossible value that is not a 32-bit integer.** Before, it stopped with an
   `OverflowError`. A table with no variable, which MiniZinc makes false, no longer prints a `ZeroDivisionError` before
   the answer `UNSATISFIABLE`.

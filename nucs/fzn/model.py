@@ -114,15 +114,19 @@ class FznModel:
     A symbol table and NuCS problem built from parsed FlatZinc statements.
     """
 
-    def __init__(self, lcg: bool = False) -> None:
+    def __init__(self, lcg: bool = False, free_search: bool = False) -> None:
         """
         Inits an empty model.
 
         :param lcg: whether LcgSolver will solve the model: the clauses are then not in the problem, but in the clauses
                     attribute, which the solver needs, unless the search uses one of DEGREE_SELECTORS. Defaults to False
         :type lcg: bool
+        :param free_search: whether the search will be free (-f): it does not use the selectors of the annotations, so
+                            DEGREE_SELECTORS change nothing. Defaults to False
+        :type free_search: bool
         """
         self.lcg = lcg
+        self.free_search = free_search
         self.stores_clauses = lcg  # build changes it for a search that uses one of DEGREE_SELECTORS
         self.clauses: list[list[tuple[int, int]]] = []  # as (var_side, value) literals, see LcgSolver
         self.value_variables: list[int] = []  # the 0/1 variables that ValueClauses adds
@@ -170,7 +174,7 @@ class FznModel:
                 self.solve = statement
             elif isinstance(statement, Constraint):
                 constraints.append(statement)
-        self.stores_clauses = self.lcg and not _has_degree_selector(self.solve.annotations)
+        self.stores_clauses = self.lcg and (self.free_search or not _has_degree_selector(self.solve.annotations))
         # after all the declarations, so that the forward references resolve
         constraints = self._absorb_aliases(constraints) + self.deferred_constraints
         self._allocate_variables()
@@ -682,7 +686,7 @@ def _has_degree_selector(terms: list[Any]) -> bool:
     return False
 
 
-def build_model(statements: list[Statement], lcg: bool = False) -> FznModel:
+def build_model(statements: list[Statement], lcg: bool = False, free_search: bool = False) -> FznModel:
     """
     Builds a :class:`FznModel` from parsed statements.
 
@@ -690,8 +694,10 @@ def build_model(statements: list[Statement], lcg: bool = False) -> FznModel:
     :type statements: List[Statement]
     :param lcg: whether LcgSolver will solve the model (see FznModel), defaults to False
     :type lcg: bool
+    :param free_search: whether the search will be free (see FznModel), defaults to False
+    :type free_search: bool
 
     :return: the built model
     :rtype: FznModel
     """
-    return FznModel(lcg).build(statements)
+    return FznModel(lcg, free_search).build(statements)

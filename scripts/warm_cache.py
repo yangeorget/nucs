@@ -103,7 +103,7 @@ def warm() -> None:
     for fzn in (pigeonhole_fzn(PIGEON_NB), OPTIMIZATION_FZN):
         for all_solutions, free_search, lcg in FZN_MODES:
             run(
-                build_model(parse(fzn), uses_lcg(free_search, lcg)),
+                build_model(parse(fzn), uses_lcg(free_search, lcg), free_search),
                 io.StringIO(),
                 all_solutions=all_solutions,
                 statistics=True,
