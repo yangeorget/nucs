@@ -159,6 +159,16 @@ class TestCumulativeGeneral(PropagatorTest):
                     (9, DOMAIN_MAX, 3),
                 ],
             ),
+            # task 3 has no start because of task 2; task 0 has one, and its walk must leave no row for task 1
+            (
+                [(0, 1), (1, 1), (10, 10), (9, 12), (1, 1), (3, 3), (9, 9), (2, 2), *[(1, 1)] * 5],
+                (-1, DOMAIN_MIN, 0),
+                [
+                    *[(3, DOMAIN_MIN, 9), (3, DOMAIN_MAX, 12), (7, DOMAIN_MIN, 2), (11, DOMAIN_MIN, 1)],
+                    *[(2, DOMAIN_MIN, 4), (2, DOMAIN_MAX, 10), (6, DOMAIN_MIN, 9), (10, DOMAIN_MIN, 1)],
+                    (12, DOMAIN_MAX, 1),
+                ],
+            ),
             # no demand for task 1: it starts while task 0 runs
             (
                 [(0, 0), (1, 3), (9, 9), (1, 1), (1, 1), (0, 1), (1, 1)],

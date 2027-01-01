@@ -353,6 +353,8 @@ def explain_cumulative_general(
                 found = add_no_start(domains, n, work, seg_nb, i, p, h, bounds)
                 if found:
                     bounds[n + i, DOMAIN_MIN], bounds[2 * n + i, DOMAIN_MIN] = p, h
+                else:  # the task has a start, but the walk can have added tasks before it found this start
+                    bounds[:, DOMAIN_MIN], bounds[:, DOMAIN_MAX] = NO_MIN, NO_MAX
             i += 1
     elif var_idx < n:
         if side == DOMAIN_MIN:
