@@ -67,7 +67,9 @@ Rules for `compute_domains_<name>`:
 - After you narrow a variable, return `PROP_INCONSISTENCY` immediately when its `DOMAIN_MIN` is more than its
   `DOMAIN_MAX`.
 - Return `PROP_ENTAILMENT` only when no later narrowing can violate the constraint. `PROP_CONSISTENCY` is always
-  safe.
+  safe. In a propagator that is not idempotent, "all the variables are fixed" is a proof only when they were fixed
+  *before* the tests of the call: count them at its start. The variables that the call fixes were not tested with their
+  new values. `assert_sound_against_brute_force` checks the claim.
 - Do not allocate. Each `np.empty` or `np.zeros` here costs time at each fixpoint, and does not compile with
   `@njit_no_refcount`. Get scratch space from a state block. A helper that is not inlined gets `@njit_no_refcount` too.
 

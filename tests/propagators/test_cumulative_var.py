@@ -11,15 +11,14 @@
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
 
-import itertools
 import random
 
-import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.constants import PROP_CONSISTENCY, PROP_INCONSISTENCY
 from nucs.propagators.cumulative_propagator import compute_domains_cumulative_var
 from tests.propagators.propagator_test import PropagatorTest
+from tests.propagators.test_cumulative import fits
 
 
 class TestCumulativeVar(PropagatorTest):
@@ -43,6 +42,13 @@ class TestCumulativeVar(PropagatorTest):
             ),
             # both tasks fixed at 0 with duration 1 and height 1 overload a capacity of 1
             ([(0, 0), (0, 0), (1, 1), (1, 1)], [1, 1, 1], PROP_INCONSISTENCY, None),
+            # one call fixes the starts at 3, 5, 5 and 2, where the tasks 0, 1 and 2 overlap: not entailed
+            (
+                [(2, 5), (5, 5), (5, 5), (2, 5), (1, 1), (1, 1), (3, 3), (3, 3)],
+                [3, 1, 3, 2, 4],
+                PROP_INCONSISTENCY,
+                None,
+            ),
         ],
     )
     def test_compute_domains(
@@ -57,55 +63,15 @@ class TestCumulativeVar(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        """
-        The propagator never drops a solution value, and never fails when a solution exists (against an enumeration).
-        """
         rng = random.Random(20260814)
-        for _ in range(2000):
-            n = rng.randint(1, 3)
-            start_doms = [_pair(rng.randint(0, 3), rng.randint(0, 3)) for _ in range(n)]
-            dur_doms = [_pair(rng.randint(0, 2), rng.randint(0, 2)) for _ in range(n)]
-            heights = [rng.randint(1, 2) for _ in range(n)]
-            capacity = rng.randint(1, 3)
-            solutions = _brute_solutions(start_doms, dur_doms, heights, capacity)
-            arr = np.array(list(start_doms) + list(dur_doms), dtype=np.int32)
-            status = compute_domains_cumulative_var(
-                arr, np.array([*heights, capacity], dtype=np.int32), np.empty(0, dtype=np.int32)
-            )
-            if solutions:
-                assert status != PROP_INCONSISTENCY, (start_doms, dur_doms, heights, capacity)
-                for var in range(2 * n):
-                    lo = min(sol[var] for sol in solutions)
-                    hi = max(sol[var] for sol in solutions)
-                    assert arr[var][DOMAIN_MIN] <= lo and arr[var][DOMAIN_MAX] >= hi, (
-                        start_doms,
-                        dur_doms,
-                        heights,
-                        capacity,
-                        var,
-                    )
+        for _ in range(3000):
+            n = rng.randint(1, 4)
+            parameters = [*(rng.randint(0, 3) for _ in range(n)), rng.randint(1, 4)]
+            bounds = [(lo, lo + rng.randint(0, 3)) for lo in rng.choices(range(3), k=n)]
+            # a free duration is rare: a call that fixes all the starts must not say that the tasks fit
+            bounds += [(lo, lo + rng.choice([0, 0, 0, 1])) for lo in rng.choices(range(3), k=n)]
 
+            def is_solution(point: tuple[int, ...], n: int = n, parameters: list[int] = parameters) -> bool:
+                return fits(point[:n], point[n:], parameters[:n], parameters[n])
 
-def _pair(a: int, b: int) -> tuple[int, int]:
-    return (a, b) if a <= b else (b, a)
-
-
-def _brute_solutions(
-    start_doms: list[tuple[int, int]], dur_doms: list[tuple[int, int]], heights: list[int], capacity: int
-) -> list[list[int]]:
-    """Enumerates every (start, duration) assignment whose resource profile never exceeds the capacity."""
-    n = len(start_doms)
-    solutions = []
-    start_ranges = [range(lo, hi + 1) for lo, hi in start_doms]
-    dur_ranges = [range(lo, hi + 1) for lo, hi in dur_doms]
-    for starts in itertools.product(*start_ranges):
-        for durations in itertools.product(*dur_ranges):
-            horizon_end = max(starts[i] + durations[i] for i in range(n))
-            ok = True
-            for t in range(min(starts), horizon_end):
-                if sum(heights[i] for i in range(n) if starts[i] <= t < starts[i] + durations[i]) > capacity:
-                    ok = False
-                    break
-            if ok:
-                solutions.append(list(starts) + list(durations))
-    return solutions
+            self.assert_sound_against_brute_force(compute_domains_cumulative_var, bounds, parameters, is_solution)

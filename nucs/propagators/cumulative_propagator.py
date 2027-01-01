@@ -322,6 +322,7 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
     lst = np.empty(n, dtype=np.int64)
     p = np.empty(n, dtype=np.int64)
     h = np.empty(n, dtype=np.int64)
+    bound_nb = 0
     for i in range(n):
         est[i] = domains[i, DOMAIN_MIN]
         lst[i] = domains[i, DOMAIN_MAX]
@@ -329,18 +330,18 @@ def compute_domains_cumulative(domains: NDArray, parameters: NDArray, prop_state
         h[i] = parameters[n + i]
         if h[i] > capacity and p[i] > 0:
             return PROP_INCONSISTENCY  # one task is above the capacity
+        if est[i] == lst[i]:
+            bound_nb += 1
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
-    ground_nb = 0
     for i in range(n):
         domains[i, DOMAIN_MIN] = max(domains[i, DOMAIN_MIN], est[i])
         domains[i, DOMAIN_MAX] = min(domains[i, DOMAIN_MAX], lst[i])
         if domains[i, DOMAIN_MIN] > domains[i, DOMAIN_MAX]:
             return PROP_INCONSISTENCY
-        if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
-            ground_nb += 1
-    # all the starts are fixed and the profile fits
-    if ground_nb == n:
+    # all the starts were fixed when the profile was made, and it fits. Two starts that this call fixed can overlap: the
+    # next call finds it
+    if bound_nb == n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
 
@@ -409,6 +410,7 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
     lst = np.empty(n, dtype=np.int64)
     p = np.empty(n, dtype=np.int64)
     h = np.empty(n, dtype=np.int64)
+    bound_nb = 0
     for i in range(n):
         est[i] = domains[i, DOMAIN_MIN]
         lst[i] = domains[i, DOMAIN_MAX]
@@ -416,6 +418,8 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
         h[i] = parameters[i]
         if h[i] > capacity and p[i] > 0:
             return PROP_INCONSISTENCY  # one task is above the capacity
+        if est[i] == lst[i] and p[i] == domains[n + i, DOMAIN_MAX]:
+            bound_nb += 1
     if not _filter_starts(est, lst, p, h, n, capacity):
         return PROP_INCONSISTENCY
     for i in range(n):
@@ -423,11 +427,8 @@ def compute_domains_cumulative_var(domains: NDArray, parameters: NDArray, prop_s
         domains[i, DOMAIN_MAX] = min(domains[i, DOMAIN_MAX], lst[i])
         if domains[i, DOMAIN_MIN] > domains[i, DOMAIN_MAX]:
             return PROP_INCONSISTENCY
-    ground_nb = 0
-    for i in range(2 * n):
-        if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
-            ground_nb += 1
-    # entailed only when all the starts and durations are fixed: a free duration can change the profile
-    if ground_nb == 2 * n:
+    # entailed only when all the starts and durations were fixed when the profile was made: a free duration can change it,
+    # and two starts that this call fixed can overlap
+    if bound_nb == n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY
