@@ -402,8 +402,8 @@ delta for the clauses only, and the propagators do not pay for it.
 clauses of the model ([the measurements](experiments.md#the-clauses-of-the-model-in-the-clause-store)), and redundant
 clauses for some of its tables ([5.4]). The degree and the failure weight of a variable count its propagators, so they
 do not see these clauses: when the search of the model reads one of the two (`DEGREE_SELECTORS`), the adapter keeps the
-clauses of the model as propagators, and adds no redundant one. The clauses of the model are not redundant, so three
-rules apply:
+clauses of the model as propagators, and adds no redundant one. The free search reads none of them, so a selector of the
+model changes nothing there. The clauses of the model are not redundant, so three rules apply:
 
 - **Each search loads them again** (`_store_problem_clauses`), because a new search empties the store ([4.7]).
 - **The reduction never deletes them**: they have the LBD of the nogoods of the decisions ([6.4]).

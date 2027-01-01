@@ -28,6 +28,7 @@ from nucs.fzn.search_annotations import (
     search_heuristics,
     search_options,
     warm_start_values,
+    warn_about_unsupported_annotations,
 )
 from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_MAX_VALUE,
@@ -36,6 +37,7 @@ from nucs.heuristics.heuristics import (
     DOM_HEURISTIC_RANDOM_VALUE,
     DOM_HEURISTIC_SAVED_VALUE,
     DOM_HEURISTIC_SPLIT_HIGH,
+    DOM_HEURISTIC_SPLIT_LOW,
     VAR_HEURISTIC_ACTIVITY,
     VAR_HEURISTIC_DOM_WDEG,
     VAR_HEURISTIC_FIRST_NOT_INSTANTIATED,
@@ -157,6 +159,21 @@ class TestSearchAnnotations:
         ]
         assert set(_VAR_HEURISTICS) - set(stored) == set(DEGREE_SELECTORS)
 
+    @pytest.mark.parametrize("selector", DEGREE_SELECTORS)
+    def test_build_model_for_the_free_search_ignores_the_selectors(self, selector: str) -> None:
+        # the free search does not use the selectors: the clauses and the 0/1 variables of the circuit must be there
+        text = (
+            "var 1..3: x;\nvar 1..3: y;\nvar 1..3: z;\nvar bool: b;\nconstraint nucs_circuit([x, y, z], 1);\n"
+            "constraint bool_clause([b], []);\n"
+            "solve :: int_search([x, y, z], {}, indomain_min, complete) satisfy;"
+        )
+        model, expected = (
+            build_model(parse(text.format(name)), lcg=True, free_search=True) for name in (selector, "input_order")
+        )
+        assert model.clauses == expected.clauses != []
+        assert model.value_variables == expected.value_variables != []
+        assert model.problem.propagator_nb == expected.problem.propagator_nb
+
     def test_build_model_search_heuristics_default_without_annotation(self) -> None:
         model = build_model(parse("var 0..3: x;\nsolve satisfy;"))
         assert search_heuristics(model) is SEARCHES_DEFAULT
@@ -189,6 +206,8 @@ class TestSearchAnnotations:
             (":: restart_geometric(2, 100)", RestartPolicy(RESTART_GEOMETRIC, 100, 2.0)),  # an int base
             (":: restart_linear(10)", RestartPolicy(RESTART_LINEAR, 10)),
             (":: restart_constant(10)", RestartPolicy(RESTART_CONSTANT, 10)),
+            # in a seq_search
+            (":: seq_search([int_search([x], a, b, c), restart_luby(5)])", RestartPolicy(RESTART_LUBY, 5)),
             # the restart annotation comes before the search annotation, as MiniZinc writes them
             (
                 ":: restart_luby(5) :: int_search([x], dom_w_deg, indomain_min, complete)",
@@ -210,6 +229,48 @@ class TestSearchAnnotations:
         with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
             assert restart_policy_of(model) == RestartPolicy()
         assert "without restarts" in caplog.text
+
+    def test_restart_policy_of_takes_the_first_annotation(self, caplog: pytest.LogCaptureFixture) -> None:
+        model = build_model(
+            parse("var 0..3: x;\nsolve :: seq_search([restart_linear(7)]) :: restart_luby(5) satisfy;"),
+        )
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            assert restart_policy_of(model) == RestartPolicy(RESTART_LINEAR, 7)
+        assert "Unused annotation restart_luby" in caplog.text
+
+    @pytest.mark.parametrize(
+        "annotations,unsupported",
+        [
+            # the objectives of goal_hierarchy were lost with no message; one warning for each name
+            (":: goal_hierarchy([int_min_goal(x)]) :: goal_hierarchy([int_max_goal(x)])", ["goal_hierarchy"]),
+            (":: seq_search([my_search([x], a), other, int_search([x], a, b, c)])", ["my_search", "other"]),
+            # a name asks for nothing; the 5 models of connect (2021) use constraint_name("dummy") as an empty annotation
+            (':: mzn_expression_name("my solve") :: constraint_name("a") :: expression_name("b")', []),
+            (
+                (
+                    ":: seq_search([restart_none, warm_start_array([warm_start([x], [1])]), bool_search([], a, b, c)])"
+                    " :: relax_and_reconstruct([x], 50) :: restart_luby(5) :: int_search([x], a, b, c)"
+                ),
+                [],
+            ),
+        ],
+    )
+    def test_warn_about_unsupported_annotations(
+        self, annotations: str, unsupported: list[str], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        model = build_model(parse(f"var 0..3: x;\nsolve {annotations} satisfy;"))
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            warn_about_unsupported_annotations(model)
+        assert [record.getMessage().split()[2] for record in caplog.records] == unsupported
+
+    @pytest.mark.parametrize("free_search", [False, True])
+    def test_solve_fzn_warns_about_an_unsupported_annotation(
+        self, free_search: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        model = build_model(parse("var 0..3: x;\nsolve :: goal_hierarchy([int_min_goal(x)]) satisfy;"))
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            run(model, io.StringIO(), free_search=free_search)
+        assert "goal_hierarchy" in caplog.text
 
     def test_free_search_heuristics(self, caplog: pytest.LogCaptureFixture) -> None:
         # the annotated variables first (y, x), then z, all with dom/wdeg; the selectors are ignored, so afc_size_max
@@ -382,9 +443,20 @@ class TestSearchAnnotations:
         model = build_model(parse("var 0..3: x;\nsolve :: restart_luby(7) satisfy;"))
         assert search_options(model, free_search, last_conflict, restart, lcg) == expected
 
-    def test_neighborhood_of(self) -> None:
-        model = build_model(parse("var 0..3: a;\nvar 0..3: b;\nsolve :: relax_and_reconstruct([b, a], 70) minimize a;"))
-        neighborhood = neighborhood_of(model, seed=5)
+    @pytest.mark.parametrize(
+        "annotations,unused",
+        [
+            (":: relax_and_reconstruct([b, a], 70)", False),
+            (":: seq_search([relax_and_reconstruct([b, a], 70)])", False),
+            # the search uses one neighborhood only
+            (":: relax_and_reconstruct([b, a], 70) :: relax_and_reconstruct([b], 50)", True),
+        ],
+    )
+    def test_neighborhood_of(self, annotations: str, unused: bool, caplog: pytest.LogCaptureFixture) -> None:
+        model = build_model(parse(f"var 0..3: a;\nvar 0..3: b;\nsolve {annotations} minimize a;"))
+        with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
+            neighborhood = neighborhood_of(model, seed=5)
+        assert ("Unused annotation relax_and_reconstruct" in caplog.text) == unused
         assert neighborhood is not None
         assert list(neighborhood.variables) == [model.var_index_of(Id("b")), model.var_index_of(Id("a"))]
         assert (neighborhood.fix_percentage, neighborhood.seed) == (70, 5)
@@ -405,6 +477,9 @@ class TestSearchAnnotations:
             (":: relax_and_reconstruct([a], 70) :: restart_constant(10)", False, RestartPolicy(RESTART_CONSTANT, 10)),
             # the model asks for no restart: it gets none
             (":: relax_and_reconstruct([a], 70) :: restart_none", False, RestartPolicy()),
+            # in an array, the parser gives restart_none as an identifier
+            (":: relax_and_reconstruct([a], 70) :: seq_search([restart_none])", False, RestartPolicy()),
+            (":: seq_search([relax_and_reconstruct([a], 70)])", False, RESTART_POLICY_NEIGHBORHOOD),
             ("", False, RestartPolicy()),
             (":: relax_and_reconstruct([a], 70)", True, RESTART_POLICY_FREE_SEARCH),
         ],
@@ -444,16 +519,24 @@ class TestSearchAnnotations:
         assert result[0].var_heuristic == VAR_HEURISTIC_DOM_WDEG
         assert caplog.text == ""
 
+    @pytest.mark.parametrize(
+        "selector,dom_heuristic",
+        [
+            ("indomain_median", DOM_HEURISTIC_MID_VALUE),
+            # the same choices on an interval
+            ("indomain", DOM_HEURISTIC_MIN_VALUE),
+            ("indomain_middle", DOM_HEURISTIC_MID_VALUE),
+            ("indomain_interval", DOM_HEURISTIC_SPLIT_LOW),
+        ],
+    )
     def test_build_model_search_heuristics_does_not_warn_about_a_supported_selector(
-        self, caplog: pytest.LogCaptureFixture
+        self, selector: str, dom_heuristic: int, caplog: pytest.LogCaptureFixture
     ) -> None:
-        model = build_model(
-            parse("var 0..3: x;\nsolve :: int_search([x], first_fail, indomain_median, complete) satisfy;")
-        )
+        model = build_model(parse(f"var 0..3: x;\nsolve :: int_search([x], first_fail, {selector}, complete) satisfy;"))
         with caplog.at_level(logging.WARNING, logger="nucs.fzn.search_annotations"):
             result = search_heuristics(model)
         assert result
-        assert result[0].dom_heuristic == DOM_HEURISTIC_MID_VALUE
+        assert result[0].dom_heuristic == dom_heuristic
         assert caplog.text == ""
 
     def test_build_model_search_heuristics_maps_indomain_random(self) -> None:
@@ -514,6 +597,26 @@ class TestSearchAnnotations:
         assert result[2].decision_variables == [2]  # c, the remaining variable, with the defaults
         assert result[2].var_heuristic == VAR_HEURISTIC_FIRST_NOT_INSTANTIATED
         assert result[2].dom_heuristic == DOM_HEURISTIC_MIN_VALUE
+
+    def test_build_model_search_heuristics_reads_each_search_of_the_solve_item(self) -> None:
+        # two annotations give the searches of a seq_search of the two, as in Gecode and Chuffed; the second one was
+        # dropped. A warm start between them stays a hint, after the searches.
+        searches = [
+            "int_search([a], first_fail, indomain_max, complete)",
+            "int_search([a, b], input_order, indomain_max, complete)",
+        ]
+        text = "var 0..3: a;\nvar 0..3: b;\nvar 0..3: c;\nvar 0..3: d;\nsolve {} satisfy;"
+        hint = "warm_start([c], [2])"
+        separate, nested = (
+            search_heuristics(build_model(parse(text.format(annotations))))
+            for annotations in (
+                f":: {searches[0]} :: {hint} :: {searches[1]}",
+                ":: seq_search([" + ", ".join([*searches, hint]) + "])",
+            )
+        )
+        assert [s.decision_variables for s in separate] == [[0], [1], [2], [3]]
+        for attribute in ("decision_variables", "var_heuristic", "dom_heuristic"):
+            assert [getattr(s, attribute) for s in separate] == [getattr(s, attribute) for s in nested]
 
     def test_build_model_search_heuristics_flattens_nested_seq_search(self) -> None:
         # MiniZinc nests a seq_search for set_search: the nested searches must be flattened in order, not dropped
