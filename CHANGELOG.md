@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 21.1.0
+
 ### Added
 
 - **`Problem.add_propagator(..., redundant=True)`: for a constraint that follows from the other constraints and only
