@@ -41,6 +41,7 @@ from nucs.propagators.propagators import (
     ALG_COUNT_GEQ_C,
     ALG_COUNT_LEQ_C,
     ALG_CUMULATIVE,
+    ALG_CUMULATIVE_GENERAL,
     ALG_CUMULATIVE_VAR,
     ALG_DIFFN,
     ALG_DISJUNCTIVE,
@@ -751,6 +752,15 @@ def _cumulative(model: "FznModel", args: list[Term]) -> None:
     model.problem.add_propagator(ALG_CUMULATIVE, model.var_list_of(args[0]), parameters)
 
 
+def _cumulative_general(model: "FznModel", args: list[Term]) -> None:
+    """
+    Handles ``nucs_cumulative_general(s, d, r, b)``: tasks that start at ``s`` with the durations ``d`` and the demands
+    ``r`` never exceed the capacity ``b``. All of them are variables, in this order.
+    """
+    variables = [variable for term in args[:3] for variable in model.var_list_of(term)]
+    model.problem.add_propagator(ALG_CUMULATIVE_GENERAL, [*variables, model.var_index_of(args[3])])
+
+
 def _cumulative_var(model: "FznModel", args: list[Term]) -> None:
     """
     Handles ``nucs_cumulative_var(s, d, r, b)``: tasks that start at ``s`` with the variable durations ``d`` and
@@ -1269,6 +1279,7 @@ BUILTINS: dict[str, Handler] = {
     "count_leq": _count_leq,
     "decreasing_int": _decreasing,
     "nucs_cumulative": _cumulative,
+    "nucs_cumulative_general": _cumulative_general,
     "nucs_cumulative_var": _cumulative_var,
     "nucs_diffn": _diffn,
     "nucs_if_then_else_bool": _if_then_else,

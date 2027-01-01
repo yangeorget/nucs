@@ -60,6 +60,7 @@ date and a link to the new entry.
 | [`bin_packing_load`: prefixes and suffixes of the subset sums](#bin_packing_load-prefixes-and-suffixes-of-the-subset-sums) | 2026-09-15 | adopted, 4.6× | a stamp in place of the clearing (38% slower) |
 | [The body of `sum_eq`, the propagator with the most calls](#the-body-of-sum_eq-the-propagator-with-the-most-calls) | 2026-09-15 | rejected, less than 12% to win | |
 | [`regular`: only the reached states of a layer](#regular-only-the-reached-states-of-a-layer) | 2026-12-25 | adopted, 2.52× | one table in place of two (no difference) |
+| [A native `cumulative` with variable demands](#a-native-cumulative-with-variable-demands) | 2027-01-01 | adopted, 27 proofs in place of 16 with `-f` | the decomposition; the naive explanation |
 
 **The search**
 
@@ -1416,3 +1417,46 @@ the filter is for an `all_different`, Gecode finds nothing without the annotatio
 
 **The lesson.** An annotation in a model is a request of its author, not a proof of a gain. Look first at what another
 solver loses without it: that took two minutes, and it predicted this result.
+
+### A native `cumulative` with variable demands
+
+*2027-01-01, #400.* **Adopted.** On 46 instances, `-f` proves 27 in place of 16, and is better in 34 runs and worse in 3.
+
+`cumulative` was native only with constant demands and a constant capacity. The other cases became one sum for each unit
+of time, or for each task when the horizon is longer than 5,000. On 23 models of the archive, this is the case: the
+demand is often 0..1 (the task runs on this machine or not), and sometimes the durations or the capacity are variables
+too. `CUMULATIVE_GENERAL` has all of them as variables. It does timetabling only: an energetic rule in O(n³) is too slow
+for the 100 to 200 tasks of some of these models.
+
+**The risk** was `LcgSolver`. The sums have 0/1 variables such as "the task j runs at the time t", and the learned clauses
+use them. The native form has only bounds, so its clauses can say less.
+
+**The corpus,** the order of the constraints of the model, 10 s, 5 processes, against the decomposition:
+
+| | won, equal, lost | runs with a proof | runs with a solution |
+|---|---|---|---|
+| `BacktrackSolver` | 20, 26, 0 | 11 (before 5) | 34 (before 30) |
+| `--lcg` | 23, 22, 1 | 16 (before 10) | 38 (before 34) |
+| `-f` | 34, 9, 3 | 27 (before 16) | 44 (before 42) |
+
+**Three other random orders,** 12 instances of 10 families: 21, 13, 2 with `--lcg` and 24, 9, 3 with `-f`. The losses are
+`ihtc-2024-marte`, by less than 1%, and one `code-generator` with `-f`, by 4% at most. `gfd-schedule` lost one proof with
+`-f` in the order of the model (5.2 s before, none now), but on four random orders of four instances it has 9, 1, 6.
+
+**What lost.**
+
+- **The naive explanation,** with the same filtering. On `racp` with `--lcg`, 216,000 failures and no proof in 8 s, and
+  2,000 failures and a proof in 0.6 s with the [pointwise explanation](lcg.md#53-the-other-propagators). The decomposition
+  needs 4,900. So a part of the strength of the decomposition is in its short explanations, and the pointwise one gives
+  it back.
+- **The first version of the code,** which made its arrays at each call, woke up on each event, and did not report the
+  calls that change nothing. Same trees, and 2 to 4 times slower on `mspsp`: with it, `BacktrackSolver` was slower
+  than with the decomposition. The upper bounds of the demands and of the durations, and the lower bound of the
+  capacity, cannot start a filtering, so they are not triggers.
+
+**Not done.** An energetic rule for the tasks with a certain demand. `racp` and `rectangle-packing` have constant demands
+and only the capacity is a variable: the rule of `CUMULATIVE` can help `BacktrackSolver` there.
+
+**A lesson on the entailment.** The first version said "entailed" when all the variables were fixed at the end of a call.
+When the call itself fixes the last ones, this is wrong: it read the earlier bounds. The brute-force test found it,
+because it checks the claim.

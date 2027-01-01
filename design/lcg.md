@@ -907,9 +907,17 @@ measurements).
   the cut around one of them: the impossible nodes and edges at its border. The part with the smallest border is the one
   that is kept. A node (or an edge) that must be selected has the same explanation, on the graph without it. A removed
   one is in one of the two parts, and this part needs nothing selected.
+- **`CUMULATIVE_GENERAL`**. The pointwise explanation of timetabling ([schutt-cumulative]). An overload is explained at
+  one time, by tasks that run at this time whatever their start and that use too many units together. A start that moves
+  from a to b is explained at some times with no room, at most one duration apart, so that each start in a..b-1 meets one
+  of them. A demand or a duration that is too large has the same explanation: with one unit more, the task has no start.
+  The times go from the literal down to the old bound, which gives the weakest bound of the start. A task is there only
+  when the overload needs it, first a task that the explanation has already. Naive when two copies of a variable
+  disagree.
 - **`MUL_EQ`**, `x * y = z`. By deletion only: no bound that is left can be removed.
 
-The literature also has the explanations of `cumulative` ([schutt-cumulative], [schutt-ttef]), which NuCS does not have.
+`CUMULATIVE` and `CUMULATIVE_VAR` have the naive explanation. The literature has one for each of their rules: the
+pointwise one above, and the energetic one ([schutt-ttef]).
 
 ### 5.4 Clauses on the values of the variables
 

@@ -24,6 +24,10 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   proof in 18 runs of 40 with `BacktrackSolver`, 36 of 40 with `--lcg` and 38 of 40 with `-f` (before, one solution in
   60 runs of 15 s). With `--lcg`, `p1f` 17 (2015) is complete in 2.0 s (before, no answer in 10 s). With `-f`, `p1f` is
   slower: 5 s in place of 2.3 s for the instance 15. Remove the annotation from a model that loses.
+- **`ALG_CUMULATIVE_GENERAL`: a `cumulative` whose durations, demands and capacity are variables.** The variables are
+  the starts, the durations, the demands, then the capacity. It filters all of them from the profile of the parts of
+  the tasks that are certain (timetabling), and it has an explain function for `LcgSolver`. A demand of 0..1 says that
+  a task runs on this resource or not.
 
 ### Changed
 
@@ -58,6 +62,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   `PermutationProblem`, `CircuitProblem` and `LatinSquareRCProblem` get the same change: `quasigroup(5,12)` takes 240 ms
   in place of 486 ms, and `tsp(gr17)` 0.92 of the time. With a heuristic that uses the failures (dom/wdeg), the tree of
   these problems can change.
+- **`fzn-nucs` keeps `cumulative` native when a demand or the capacity is a variable.** Before, it decomposed it into
+  one sum for each unit of time, or one for each task above 5,000 units. Now it is one `ALG_CUMULATIVE_GENERAL`, and
+  the FlatZinc is 2 to 740 times smaller. The answers do not change. On 46 instances of the MiniZinc Challenges
+  (`mrcpsp`, `carpet-cutting`, `fjsp`, `test-scheduling`, `racp`, `gfd-schedule` and 6 others), 10 s for each run, the
+  result is better in 34 and worse in 3 with `-f`, 23 and 1 with `--lcg`, 20 and 0 with the search of the model. The
+  runs with a proof are 27 in place of 16 with `-f`. For example, `mrcpsp` `j30_33_5` (2023) is proved in 1.1 s with
+  `-f` (before, no proof in 10 s), and `fjsp` `med10` (2013) in 3 to 6 s. `ihtc-2024-marte` (2025) does not gain.
 
 ### Fixed
 

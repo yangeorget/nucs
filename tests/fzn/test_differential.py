@@ -704,6 +704,27 @@ def _offset_scheduling(rng: random.Random, xs: list[str], lo: int, hi: int, fres
     return [f"constraint cumulative({arrays}, {rng.randint(2, 3)});"]
 
 
+def _offset_variable_scheduling(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
+    # some durations, some demands and the capacity are variables: each subset has its own path in the library
+    starts = rng.sample(xs, 3)
+    lines = []
+
+    def term(low: int, high: int) -> str:
+        if rng.randrange(2) == 0:
+            return str(rng.randint(low, high))
+        name = f"c{len(fresh)}"
+        fresh.append(name)
+        lines.append(f"var {low}..{high}: {name};")
+        return name
+
+    durations = [term(0, 2) for _ in starts]
+    demands = [term(0, 2) for _ in starts]
+    base = _offset_base(rng)
+    arrays = ", ".join(_array1d(base, array) for array in (starts, durations, demands))
+    capacity = term(1, 3)
+    return [*lines, f"constraint cumulative({arrays}, {capacity});"]
+
+
 def _offset_diffn(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
     base = _offset_base(rng)
     x1, x2, y1, y2 = rng.sample(xs, 4)
@@ -816,10 +837,18 @@ OFFSET_INDEX_SET_MAKERS: tuple[Callable[[random.Random, list[str], int, int, lis
     _offset_lex,
     _offset_cardinality,
     _offset_scheduling,
+    _offset_variable_scheduling,
     _offset_diffn,
     _offset_permutation,
     _offset_bin_packing,
     _offset_subgraph,
 )
 # the makers that declare their own variables: a model gets at most one of them
-FRESH_VARIABLE_MAKERS = (_permutation, _subgraph, _offset_permutation, _offset_bin_packing, _offset_subgraph)
+FRESH_VARIABLE_MAKERS = (
+    _permutation,
+    _subgraph,
+    _offset_variable_scheduling,
+    _offset_permutation,
+    _offset_bin_packing,
+    _offset_subgraph,
+)
