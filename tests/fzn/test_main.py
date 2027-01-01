@@ -10,10 +10,17 @@
 #
 # Copyright 2024-2027 - Yan Georget
 ###############################################################################
+from pathlib import Path
 
 import pytest
+from numpy.typing import NDArray
 
-from nucs.fzn.__main__ import build_arg_parser
+from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY
+from nucs.fzn.__main__ import build_arg_parser, main
+from nucs.fzn.builtins import BUILTINS
+from nucs.fzn.model import FznModel
+from nucs.numba_helper import njit_no_refcount
+from nucs.propagators.propagators import get_complexity_linear, get_triggers_min_max, register_propagator
 from nucs.solvers.restart_policies import RESTART_LUBY, RestartPolicy
 
 
@@ -67,3 +74,41 @@ class TestMain:
         assert build_arg_parser().parse_args(["--lcg", "model.fzn"]).lcg is True
         assert build_arg_parser().parse_args(["--no-lcg", "model.fzn"]).lcg is False
         assert build_arg_parser().parse_args(["model.fzn"]).lcg is None  # the mode's default
+
+    @pytest.mark.parametrize("flags", [["--no-lcg"], ["--lcg"]])
+    @pytest.mark.parametrize(
+        "domain,expected",
+        [
+            ("1..1", ""),  # printed =====UNSATISFIABLE=====
+            ("0..1", "x = 0;\n----------\n"),  # printed ========== after the solution
+        ],
+    )
+    def test_main_an_exception_in_a_propagator_proves_nothing(
+        self,
+        domain: str,
+        expected: str,
+        flags: list[str],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        algorithm = register_propagator(get_triggers_min_max, get_complexity_linear, compute_domains_raising)
+
+        def add_raising(model: FznModel, args: list) -> None:
+            model.problem.add_propagator(algorithm, [model.var_index_of(args[0])])
+
+        monkeypatch.setitem(BUILTINS, "raising", add_raising)
+        # no signal handler in the process of the tests
+        monkeypatch.setattr("nucs.fzn.runner._interrupt_on_sigterm", lambda solver: None)
+        path = tmp_path / "model.fzn"
+        path.write_text(f"var {domain}: x :: output_var;\nconstraint raising(x);\nsolve satisfy;\n")
+        with pytest.raises(ValueError, match="raised by the test"):
+            main(["-a", *flags, str(path)])
+        assert capsys.readouterr().out == expected
+
+
+@njit_no_refcount
+def compute_domains_raising(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
+    if domains[0, DOMAIN_MIN] == domains[0, DOMAIN_MAX] == 1:
+        raise ValueError("raised by the test")
+    return PROP_CONSISTENCY

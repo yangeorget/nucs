@@ -10,14 +10,39 @@
 #
 # Copyright 2024-2027 - Yan Georget
 ###############################################################################
+from functools import partial
+
 import numpy as np
 import pytest
+from numba import njit  # type: ignore
+from numpy.typing import NDArray
 
-from nucs.constants import DOMAIN_MAX, LOG_LEVEL_ERROR
-from nucs.heuristics.heuristics import VAR_HEURISTIC_CRITICAL_RESOURCE
+from nucs.constants import (
+    DECISION_LE,
+    DOMAIN_MAX,
+    DOMAIN_MIN,
+    EVENT_MASK_MIN_MAX,
+    LOG_LEVEL_ERROR,
+    PROP_CONSISTENCY,
+    PROP_INCONSISTENCY,
+)
+from nucs.heuristics.heuristics import (
+    VAR_HEURISTIC_CRITICAL_RESOURCE,
+    register_dom_heuristic,
+    register_var_heuristic,
+)
+from nucs.numba_helper import njit_no_refcount
 from nucs.problems.problem import Problem
-from nucs.propagators.propagators import ALG_ALLDIFFERENT, ALG_LEQ_C, ALG_SUM_EQ_C
+from nucs.propagators.explanations import explain_naive
+from nucs.propagators.propagators import (
+    ALG_ALLDIFFERENT,
+    ALG_LEQ_C,
+    ALG_SUM_EQ_C,
+    get_complexity_linear,
+    register_propagator,
+)
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.backtrack.consistency_algorithms import register_consistency_algorithm
 from nucs.solvers.choicepoints import CHOICEPOINT_WIDTH
 from nucs.solvers.lcg.lcg_solver import LcgSolver
 from nucs.solvers.searches import Search
@@ -33,6 +58,11 @@ from nucs.solvers.tree_search_solver import (
 SOLVER_CLASSES = [BacktrackSolver, LcgSolver]
 # the resource and the duration of two tasks: the heuristic ignores a task on a negative resource
 SECOND_TASK_IGNORED = [[0, 1], [-1, 1]]
+# the parameter of the propagator below that tells which of its functions raises
+RAISE_NEVER = 0
+RAISE_COMPUTE_DOMAINS = 1
+RAISE_GET_TRIGGERS = 2
+RAISE_EXPLAIN = 3
 
 
 class TestTreeSearchSolver:
@@ -120,3 +150,173 @@ class TestTreeSearchSolver:
         problem.add_propagator(ALG_SUM_EQ_C, [0, 1], [1])
         solver = solver_class(problem, searches=[Search([0])], log_level=LOG_LEVEL_ERROR)
         assert sorted(solution.tolist() for solution in solver.find_all()) == [[0, 1], [1, 0]]
+
+    @pytest.mark.parametrize(
+        "solver_class,parameter,solution_nb",
+        [
+            # the solutions that the search finds before the exception stay
+            (BacktrackSolver, RAISE_COMPUTE_DOMAINS, 2),
+            (LcgSolver, RAISE_COMPUTE_DOMAINS, 2),
+            (BacktrackSolver, RAISE_GET_TRIGGERS, 0),
+            (LcgSolver, RAISE_GET_TRIGGERS, 0),
+            (LcgSolver, RAISE_EXPLAIN, 2),
+        ],
+    )
+    def test_an_exception_in_a_propagator_is_an_error(
+        self, solver_class: type[TreeSearchSolver], parameter: int, solution_nb: int
+    ) -> None:
+        """
+        With the JIT, the exception was printed and the function returned 0 to the search: a failure, no trigger or an
+        empty explanation. The search continued and gave wrong answers.
+        """
+        solutions: list[NDArray] = []
+        with pytest.raises(ValueError, match="raised by the test"):
+            solver_class(raising_problem(parameter), log_level=LOG_LEVEL_ERROR).solve_all(solutions.append)
+        assert len(solutions) == solution_nb
+
+    def test_an_exception_in_a_heuristic_or_a_consistency_algorithm_is_an_error(self) -> None:
+        var_heuristic = register_var_heuristic(raising_var_heuristic, "RAISING")
+        dom_heuristic = register_dom_heuristic(raising_dom_heuristic, "RAISING")
+        consistency_algorithm = register_consistency_algorithm(raising_consistency_algorithm, "RAISING")
+        for new_solver in [
+            partial(BacktrackSolver, consistency_algorithm=consistency_algorithm),
+            *(
+                partial(solver_class, searches=[search])
+                for solver_class in SOLVER_CLASSES
+                for search in (Search(var_heuristic=var_heuristic), Search(dom_heuristic=dom_heuristic))
+            ),
+        ]:
+            with pytest.raises(ValueError, match="raised by the test"):
+                new_solver(raising_problem(RAISE_NEVER), log_level=LOG_LEVEL_ERROR).find_all()
+
+    @pytest.mark.parametrize(
+        "solver_class,parameter",
+        [
+            (BacktrackSolver, RAISE_COMPUTE_DOMAINS),
+            (LcgSolver, RAISE_COMPUTE_DOMAINS),
+            # the exception leaves the analysis of a conflict in the middle
+            (LcgSolver, RAISE_EXPLAIN),
+        ],
+    )
+    def test_a_solver_can_search_again_after_an_exception(
+        self, solver_class: type[TreeSearchSolver], parameter: int
+    ) -> None:
+        solver = solver_class(raising_problem(parameter), log_level=LOG_LEVEL_ERROR)
+        with pytest.raises(ValueError, match="raised by the test"):
+            solver.find_all()
+        solver.problem.propagator_parameters[:] = RAISE_NEVER
+        solutions = {tuple(solution.tolist()) for solution in solver.find_all()}
+        assert solutions == {(0, 1, 2), (0, 2, 1), (3, 1, 2), (3, 2, 1)}
+
+
+@njit_no_refcount
+def compute_domains_raising(domains: NDArray, parameters: NDArray, prop_state: NDArray) -> int:
+    """
+    Implements x != y on the bounds.
+    """
+    if parameters[0] == RAISE_COMPUTE_DOMAINS and domains[0, DOMAIN_MIN] == domains[0, DOMAIN_MAX] == 3:
+        raise ValueError("raised by the test")
+    for i in range(2):
+        if domains[i, DOMAIN_MIN] == domains[i, DOMAIN_MAX]:
+            value = domains[i, DOMAIN_MIN]
+            if domains[1 - i, DOMAIN_MIN] == value:
+                domains[1 - i, DOMAIN_MIN] += 1
+            if domains[1 - i, DOMAIN_MAX] == value:
+                domains[1 - i, DOMAIN_MAX] -= 1
+            if domains[1 - i, DOMAIN_MIN] > domains[1 - i, DOMAIN_MAX]:
+                return PROP_INCONSISTENCY
+    return PROP_CONSISTENCY
+
+
+@njit(cache=True)
+def get_triggers_raising(n: int, variable: int, parameters: NDArray) -> int:
+    if parameters[0] == RAISE_GET_TRIGGERS:
+        raise ValueError("raised by the test")
+    return EVENT_MASK_MIN_MAX
+
+
+@njit(cache=True)
+def explain_raising(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
+    # not for a failure, the first step of an analysis: the marks of the analysis are not empty here
+    if parameters[0] == RAISE_EXPLAIN and var_idx >= 0:
+        raise ValueError("raised by the test")
+    return explain_naive(domains, parameters, var_idx, side, value, out)
+
+
+@njit(cache=True)
+def raising_var_heuristic(
+    decision_variables: NDArray,
+    domains: NDArray,
+    entailed: NDArray,
+    offsets: NDArray,
+    propagator_variables: NDArray,
+    triggers: NDArray,
+    triggers_offsets: NDArray,
+    propagator_weights: NDArray,
+    variable_activity: NDArray,
+    params: NDArray,
+) -> int:
+    if len(domains) > 0:
+        raise ValueError("raised by the test")
+    return -1
+
+
+@njit(cache=True)
+def raising_dom_heuristic(domains: NDArray, variable: int, saved_values: NDArray, params: NDArray) -> tuple[int, int]:
+    if len(domains) > 0:
+        raise ValueError("raised by the test")
+    return DECISION_LE, domains[variable, DOMAIN_MIN]
+
+
+@njit(cache=True)
+def raising_consistency_algorithm(
+    statistics: NDArray,
+    propagator_weights: NDArray,
+    algorithm_flags: NDArray,
+    propagator_infos: NDArray,
+    offsets: NDArray,
+    propagator_variables: NDArray,
+    propagator_parameters: NDArray,
+    triggers: NDArray,
+    triggers_offsets: NDArray,
+    state: NDArray,
+    domains: NDArray,
+    entailed: NDArray,
+    utrail_log: NDArray,
+    utrail_top: NDArray,
+    utrail_indices: NDArray,
+    choicepoints: NDArray,
+    choicepoint_top: NDArray,
+    triggered_propagators: NDArray,
+    compute_domains_addrs: NDArray,
+    domain_buffer: NDArray,
+) -> int:
+    if len(domains) > 0:
+        raise ValueError("raised by the test")
+    return 0
+
+
+def raising_problem(parameter: int) -> Problem:
+    """
+    Returns a problem with three different variables, whose propagator raises.
+
+    The values 0 and 3 of the first variable give two solutions each, and the values 1 and 2 give a conflict. So the
+    search finds two solutions, then explains a conflict, then comes to the 3 that compute_domains_raising refuses.
+
+    :param parameter: the function of the propagator that raises, see RAISE_*
+    :type parameter: int
+
+    :return: the problem
+    :rtype: Problem
+    """
+    algorithm = register_propagator(
+        get_triggers_raising,
+        get_complexity_linear,
+        compute_domains_raising,
+        idempotent=False,
+        explain_fct=explain_raising,
+    )
+    problem = Problem([(0, 3), (1, 2), (1, 2)])
+    for variables in ([0, 1], [0, 2], [1, 2]):
+        problem.add_propagator(algorithm, variables, [parameter])
+    return problem

@@ -12,7 +12,7 @@
 ###############################################################################
 from collections.abc import Callable
 
-from numba import float64, int32, int64, types, uint8, uint32
+from numba import float64, int32, int64, types, uint8, uint32, uint64
 
 from nucs.solvers.backtrack.bc_algorithm import bc_algorithm
 
@@ -41,7 +41,7 @@ SIGN_CONSISTENCY_ALG = int64(
     int32[:, ::1],  # choicepoints
     uint32[::1],  # choicepoint_top
     int32[::1],  # triggered_propagators
-    int64[::1],  # compute_domains_addrs
+    uint64[::1],  # compute_domains_addrs
     int32[:, ::1],  # domain_buffer
 )
 TYPE_CONSISTENCY_ALG = types.FunctionType(SIGN_CONSISTENCY_ALG)

@@ -85,6 +85,12 @@ more entry in a table, and the compiled search does not change.
 `addresses_from_functions` compiles only the algorithms that the problem uses, so the start of a solver does not pay for
 the others.
 
+**An exception goes up to the caller.** Numba makes two addresses for a compiled function. NuCS uses the one that
+follows the calling convention of Numba (`jit_addr`): each call returns a status, so an exception in a propagator, a
+heuristic or an explain function stops the search, and `solve()` raises it. The other one (`c_addr`) is the address of a C
+wrapper, which has no status: it prints the exception and returns 0. The search then continues, and takes this 0 as
+a failure, as "no trigger" or as an empty explanation, so it gives wrong answers.
+
 ## Without the JIT
 
 Everything must also run with `NUMBA_DISABLE_JIT=1`, which runs the code as plain Python: for the debugger, for the

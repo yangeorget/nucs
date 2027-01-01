@@ -159,6 +159,12 @@ The following code registers the :code:`AND` propagator.
 :code:`@njit_no_refcount` (:code:`nucs.numba_helper`) instead: Numba then does not count the references to its arrays,
 and each call costs less. The functions that it calls must be inlined, or have the same decorator.
 
+When a function of a propagator raises an exception, the search stops and the solver raises the same exception. The
+solutions that it gave before are correct, but they are not all the solutions. For an exception that Numba makes, for
+example a division by zero, the traceback ends at the search loop. To find the line, run the program again with
+:code:`NUMBA_DISABLE_JIT=1` and :code:`python -W error`: without the JIT, NumPy gives only a warning for a division by zero.
+With :code:`@njit_no_refcount`, the arguments of an exception must be constants.
+
 :code:`register_propagator` takes more arguments, among them the :code:`is_vacuous` function described above,
 :code:`idempotent`, the :code:`get_state` function described above, and :code:`guarded` or :code:`local_guards` for a propagator with
 guards.

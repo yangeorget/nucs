@@ -17,7 +17,7 @@ Run it once with NUMBA_CACHE_DIR on a persistent directory (for example when the
 occurs at solve time.
 
 The solver compiles each propagator, explain function, heuristic and consistency algorithm for an explicit signature
-(``_get_wrapper_address``), and Numba keys the cache by function and signature: so the warm-up compiles them with the
+(``addresses_from_functions``), and Numba keys the cache by function and signature: so the warm-up compiles them with the
 same signatures as the solvers. A call with example arrays would infer another signature, and the cache would miss.
 
 Solves compile the rest: the search loops, and the functions that the solvers call from Python. Some run only at an

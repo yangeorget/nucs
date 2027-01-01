@@ -20,7 +20,7 @@ Most of `nucs/` runs under `@njit`. In that code:
   that stores indices in its state block gets an unsigned view of it instead: `prop_state.view(np.uint32)`, as in
   `alldifferent`. [Unsigned indices](../../../design/compilation.md#unsigned-indices) gives the reasons.
 - **Pass functions as addresses.** `addresses_from_functions` in `nucs/numba_helper.py` turns functions into addresses
-  with `_get_wrapper_address`, and `function_at` gives back a typed callable at run time. Without the JIT, the two work
+  with `_get_jit_address`, and `function_at` gives back a typed callable at run time. Without the JIT, the two work
   on the Python functions. Use this mechanism for any new callable-typed parameter.
 - **`inline="always"` is not free on a hot path.** Numba inlines at its own IR level and increfs and decrefs every
   array the inlined function takes; those calls survive into the machine code. Look with `inspect_llvm` on a fresh
