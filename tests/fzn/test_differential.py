@@ -463,7 +463,20 @@ def _arithmetic(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list
 
 
 def _all_different(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
-    return [f"constraint all_different([{', '.join(rng.sample(xs, rng.randint(3, len(xs))))}]);"]
+    ys = rng.sample(xs, rng.randint(3, len(xs)))
+    annotation, lines = _domain_consistency(rng, ys, range(lo, hi + 1), xs)
+    return lines + [f"constraint all_different([{', '.join(ys)}]){annotation};"]
+
+
+def _domain_consistency(rng: random.Random, ys: list[str], values: range, xs: list[str]) -> tuple[str, list[str]]:
+    # with this annotation on an all_different or an inverse, NuCS also filters the values inside the domains, and uses
+    # them in an element whose index is a variable of the constraint
+    if rng.randrange(2) == 0:
+        return "", []
+    elements = [rng.choice([*xs, str(rng.choice(values))]) for _ in values]
+    return " :: domain_propagation", [
+        f"constraint {_array1d(values.start, elements)}[{rng.choice(ys)}] = {rng.choice(xs)};"
+    ]
 
 
 def _element(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: list[str]) -> list[str]:
@@ -577,11 +590,17 @@ def _permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fresh: lis
     kind = rng.choice(["circuit", "subcircuit", "inverse"])
     if kind != "inverse":
         return lines + [f"constraint {kind}([{', '.join(ys)}]);"]
+    annotation, element = _domain_consistency(rng, ys, range(1, m + 1), xs)
+    lines += element
     if rng.random() < 0.3:  # its own inverse: the pairs of a round
-        return lines + [f"constraint inverse([{', '.join(ys)}], [{', '.join(ys)}]);"]
+        return lines + [f"constraint inverse([{', '.join(ys)}], [{', '.join(ys)}]){annotation};"]
     zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
     fresh += zs
-    return lines + [f"var 1..{m}: {z};" for z in zs] + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]);"]
+    return (
+        lines
+        + [f"var 1..{m}: {z};" for z in zs]
+        + [f"constraint inverse([{', '.join(ys)}], [{', '.join(zs)}]){annotation};"]
+    )
 
 
 def _table_on_permutation(
@@ -706,12 +725,14 @@ def _offset_permutation(rng: random.Random, xs: list[str], lo: int, hi: int, fre
     lines += _table_on_permutation(rng, ys, range(value_base, value_base + m), xs, lo, hi)
     if kind != "inverse":
         return lines + [f"constraint {kind}({_array1d(base, ys)});"]
+    annotation, element = _domain_consistency(rng, ys, range(value_base, value_base + m), xs)
     zs = [f"y{len(fresh) + i}" for i in range(1, m + 1)]
     fresh += zs
     return (
         lines
+        + element
         + [f"var {base}..{base + m - 1}: {z};" for z in zs]
-        + [f"constraint inverse({_array1d(base, ys)}, {_array1d(other_base, zs)});"]
+        + [f"constraint inverse({_array1d(base, ys)}, {_array1d(other_base, zs)}){annotation};"]
     )
 
 

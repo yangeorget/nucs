@@ -37,6 +37,10 @@ def explain_<name>(domains: NDArray, parameters: NDArray, var_idx: int, side: in
   literal that you get, not the bound that the call wrote. A weaker literal often has a shorter explanation.
 - When the propagator has a variable more than once, `var_idx` is the copy that the call narrowed. Use the role of
   that copy in the constraint.
+- When the propagator has a variable more than once, its copies can disagree after a call that did not fail. The engine
+  then asks for a failure (`var_idx == -1`) that `domains` do not show. Test for a failure in `domains`, and return
+  `explain_naive` when there is none, as `explain_add_c_eq` does. An explanation with no row says that the model has no
+  solution, and the search stops with a wrong `UNSATISFIABLE`.
 - The function does not get the state block. If it runs the logic of the propagator, it uses a scratch copy.
 
 ## The trap: a loop inside one call

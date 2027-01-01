@@ -131,6 +131,10 @@ different bounds, even to bounds with no common value, and not fail.
 - it schedules the propagator again when a copy is wider than the final bounds, **also when the propagator is
   idempotent**: it did not see the final bounds, so its fixpoint is not theirs.
 
+When the intersection is empty, `LcgSolver` asks the propagator to explain a failure that the propagator did not see. An
+explain function that finds no failure in the bounds must give all of them (`explain_naive`). An explanation with no
+literal says that the model has no solution.
+
 In the trigger map, the first copy gets the events of all the copies (`variable_trigger`), so the propagator is in each
 slice at most one time.
 
@@ -314,3 +318,42 @@ its guards are correct:
 
 `element_l_eq_alldifferent` and `element_l_eq_c_alldifferent` have no guards: a call costs no more than the guards
 ([measurements](experiments.md#local-guards-on-element_l_eq-and-element_l_eq_c)).
+
+## Values inside the domains
+
+A domain is an interval, so no propagator can remove a value that is inside one. `ALLDIFFERENT` finds the Hall
+intervals: three variables in 1..3 take the three values, and the bounds of the others move. When three variables take
+1, 4 and 9, it finds nothing, and no bound says it.
+
+`ALLDIFFERENT_VALUES` has these values as variables: for each variable `x` and each value `v`, a 0/1 variable that is 1
+iff `x = v`, its *entry*. Its domains are the variables, then the entries of the first one, those of the second one, and
+so on. It is domain consistent on the entries, with the algorithm of Régin:
+
+1. It makes each variable and its entries agree: a bound that has an entry at 0 moves, an entry outside the bounds gets
+   0, and an entry at 1 fixes its variable.
+2. It finds a matching: one value for each variable, all different. It starts from the matching of the last call, which
+   is a hint ([hint cells](#hint-cells)), so usually a few variables only need a new value. With no matching, it fails.
+3. It removes each value that is in no matching. In the graph where `i` points to `j` when `i` can take the value of
+   `j`, the variable `i` can take the value of `j` when `j` reaches `i`, or when `j` reaches a variable that can take a
+   value that is free. The reachability is a closure on rows of bits (Warshall), which replaces the strongly connected
+   components: it has one short loop, and the explanation needs the same sets.
+
+After step 3, step 1 runs again, and it can only move bounds to values that have a matching, so the propagator is
+idempotent.
+
+**The FlatZinc adapter adds it as a redundant constraint** (`nucs/fzn/value_filters.py`), to an `all_different` or an
+`inverse` with the annotation `:: domain`. It waits in the [last bucket of the queue](#the-queue): a call costs much
+more than one of `ALLDIFFERENT`, which finds most of the changes before it. Three rules make its removals useful:
+
+- **An `element` whose index is one of the variables reads the entries:** if `i = v`, then `l[v] = y` (`EQ_IMP`). So a
+  removed value of the index reaches `y`, and an `l[v]` that cannot be `y` removes the value `v`, also inside the domain
+  of `i`.
+- **The two arrays of an `inverse` share their entries:** `f[i] = j` and `invf[j] = i` are one variable. An array that
+  is its own inverse has the same entry two times in one propagator ([copies](#copies-of-a-variable)).
+- **With `BacktrackSolver`, a model with no such `element` gets nothing.** The entries then reach no other constraint.
+  The trees do not change, and the nodes are 1.5 to 2 times slower. With `LcgSolver`, the learned clauses read the
+  entries ([lcg.md](lcg.md#54-clauses-on-the-values-of-the-variables)), so the filter is useful without an `element`.
+
+The annotation is necessary because the filter is often a loss. The author of a model writes it where the values inside
+the domains matter, and no property of the models that was tried decides better
+([measurements](experiments.md#a-domain-consistent-filter-on-the-values-of-an-all_different)).

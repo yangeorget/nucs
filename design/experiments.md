@@ -90,6 +90,7 @@ date and a link to the new entry.
 | [Only the possible rows of a table](#only-the-possible-rows-of-a-table) | 2026-12-31 | adopted, 0.73 of the time on `groupsplitter` | the columns of the constants; the rows with two values for one variable |
 | [The order of `inverse` and of its `alldifferent`s](#the-order-of-inverse-and-of-its-alldifferents) | 2026-12-31 | adopted, 0.25 to 0.90 of the time on `p1f`, `elitserien` and `black-hole`, same trees | no `alldifferent`; one of the two; `inverse` first in the queue; an explain function for `inverse` |
 | [Clauses on the values of a permutation](#clauses-on-the-values-of-a-permutation) | 2027-01-01 | adopted, `sudoku_fixed` solved in 0.7 to 2.6 s (before nothing in 20 s), other models neutral with `-f` | an `all_different` with more values than variables; no clauses for the pairs; no limit on their number |
+| [A domain-consistent filter on the values of an `all_different`](#a-domain-consistent-filter-on-the-values-of-an-all_different) | 2027-01-01 | adopted with `:: domain`, `elitserien` proved in 92 runs of 120 in 20 s (before, one solution in 60 runs) | the filter with no annotation; no links to the elements; an explanation with the bounds first; an earlier bucket of the queue; no clauses for the 0/1 variables |
 
 ## The entries, by date
 
@@ -1300,3 +1301,67 @@ only one. Random orders of the constraints, 6 processes at a time.
 **What the results do not explain.** No property of the models was found that separates those that gain from the neutral
 ones. An idea was refused: that the neutral models already have a 0/1 variable for each value. They have one for 0% to
 2% of the values, except `graph-clear`.
+
+### A domain-consistent filter on the values of an `all_different`
+
+*2027-01-01, #404.* **Adopted.** The filter is for the constraints with the annotation `:: domain`. `elitserien` is
+proved in 92 runs of 120 in 20 s (before, one solution in 60 runs of 15 s).
+
+In the round on the MiniZinc Challenges of 2023 and 2024, no arm of NuCS found a solution of `elitserien` in 120 s. The
+model is a tournament: `all_different` and `inverse` constraints with `:: domain`, and elements whose indices are their
+variables. Domains that are intervals lose the values inside them ([the
+mechanism](propagators.md#values-inside-the-domains)). The new propagator filters 0/1 variables of the values, and the
+elements read them.
+
+**`elitserien`,** the 20 instances of 2014, 2016, 2018 and 2023, 2 random orders of the constraints, 20 s, 5 processes:
+
+| | `BacktrackSolver` | `--lcg` | `-f` |
+|---|---|---|---|
+| runs with a proof | 18 of 40 | 36 of 40 | 38 of 40 |
+| time of the proofs | 12.4 to 19.8 s | 2.1 to 16.4 s | 1.4 to 14.8 s |
+| runs with a solution | 40 of 40 | 40 of 40 | 40 of 40 |
+
+**The other models of the archive with this annotation,** 10 s, 2 orders, as runs won, equal and lost against `main`.
+They have no such `element`, so `BacktrackSolver` does not change:
+
+| | `--lcg` | `-f` |
+|---|---|---|
+| `p1f` (2015) | 5, 5, 0 | 0, 6, 4 |
+| `p1f-pjs` (2020, 2021) | 6, 14, 0 | 2, 18, 0 |
+| `black-hole` (2013, 2025) | 0, 20, 0 | 0, 19, 1 |
+
+With `--lcg`, `p1f` 17 is proved to have no solution in 2.0 s (before, nothing in 10 s). With `-f`, `p1f` 15 takes 5 s
+in place of 2.3 s, and the first solutions of `p1f` 12 come later.
+
+**What lost.**
+
+- **The filter with no annotation,** on each `all_different` and `inverse` of 20 variables at most: on 37 models of the
+  archive with no linked `element`, 0, 35, 2 with `BacktrackSolver` and with `--lcg`, and 9, 16, 12 with `-f`. On 10
+  models with linked elements, 3 orders: 3, 27, 0 with `--lcg` and 12, 9, 9 with `-f`. The links with no filter give
+  almost the same (1, 29, 0 and 13, 9, 8). Only `seat-moving` gains each time the result changes.
+- **The filter with no links to the elements:** on `elitserien`, `BacktrackSolver` and `-f` find nothing again. `--lcg`
+  keeps its gain.
+- **`BacktrackSolver` with no linked `element`:** on `p1f`, the same trees (46,081 and 645,121 failures), and 1.5 to 2
+  times slower nodes.
+- **An explanation with the bounds of the variables first,** in place of the 0/1 variables. It is shorter, and it was
+  predicted to be better. With `-f` on 10 instances of `elitserien`, 2 orders, 20 s: 1 proof in 20 runs in place of 20.
+  With `--lcg`, no difference. A bound is a fact about many values, so a clause with a bound says less about the value
+  that matters.
+- **No clauses between a variable and its 0/1 variables:** the propagator links them too, so the clauses repeat its
+  work. Without them, `-f` loses in 12 runs of 12 on 6 instances of `elitserien`, for example 11.8 s in place of 1.8 s.
+- **An earlier bucket of the queue:** same trees with `BacktrackSolver`. The last bucket takes 0.85 to 0.93 of the time
+  of the bucket of the linear complexity (0.74 to 0.84 with `--lcg`), and a bucket before it is 1.35 times slower.
+- **One `EQ_C_REIF` for each 0/1 variable, in the place of the link inside the propagator:** same trees, and the solve
+  takes 1.33 times longer.
+
+**Not done.** Without the `ALLDIFFERENT` on the bounds, which the filter makes redundant, the trees of `BacktrackSolver`
+are the same and the time is 0.89 to 0.92 (0.82 to 0.88 with `--lcg`). It needs a way to remove a constraint that is
+already posted.
+
+**A lesson on the explanations.** An array that is its own inverse has each 0/1 variable two times in the propagator.
+When the two copies disagreed and the propagator had not failed, the first version of the explain function gave an
+explanation with no literal. This says that the model has no solution, so `LcgSolver` stopped too early. In the variant
+with no clauses, 5 runs of 52 had a wrong answer: 2 times `UNSATISFIABLE`, and 3 times an optimum that is not one. The
+debug mode did not find it, because 119 variables are too many to enumerate. The comparison of the optima between the
+arms found it, and a check of each learned clause against a known solution then left only the last conflict. The other
+explain functions were examined for the same error, and none has it.

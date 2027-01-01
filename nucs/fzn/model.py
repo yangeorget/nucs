@@ -41,6 +41,7 @@ from nucs.fzn.parser import (
     VarDecl,
 )
 from nucs.fzn.value_clauses import ValueClauses
+from nucs.fzn.value_filters import ValueFilters
 from nucs.problems.problem import Problem
 from nucs.propagators.propagators import ALG_MEMBER
 
@@ -179,8 +180,10 @@ class FznModel:
             if handler is None:
                 raise FznUnsupportedError(f"constraint '{constraint.name}' is not supported")
             handler(self, constraint.args)
+        value_clauses = ValueClauses(self)
         if self.stores_clauses:
-            ValueClauses(self).add(constraints)
+            value_clauses.add(constraints)
+        ValueFilters(self, value_clauses).add(constraints)
         return self
 
     def _find(self, name: str) -> str:

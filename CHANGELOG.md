@@ -14,6 +14,16 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   adds pruning.** Its propagator waits in the last bucket of the queue, so it does not repeat the work of the others.
   `LatinSquareProblem` has the same parameter, for a subclass whose constraints imply the `alldifferent` of the rows and
   of the columns.
+- **`ALG_ALLDIFFERENT_VALUES`: an `alldifferent` that also removes the values inside the domains.** The domains of NuCS
+  are intervals, so the propagator filters a 0/1 variable for each value of each variable. It is domain consistent on
+  them.
+- **`fzn-nucs` reads the annotation `domain_propagation` (or `domain`) of `alldifferent` and `inverse`.** It adds
+  `ALG_ALLDIFFERENT_VALUES`, and links the 0/1 variables to the `element` constraints whose index is one of the
+  variables. With `BacktrackSolver`, a model with no such `element` does not change. The answers do not change.
+  `elitserien` (MiniZinc Challenge 2014, 2016, 2018 and 2023, 20 instances) gets a solution in each run of 20 s, with a
+  proof in 18 runs of 40 with `BacktrackSolver`, 36 of 40 with `--lcg` and 38 of 40 with `-f` (before, one solution in
+  60 runs of 15 s). With `--lcg`, `p1f` 17 (2015) is complete in 2.0 s (before, no answer in 10 s). With `-f`, `p1f` is
+  slower: 5 s in place of 2.3 s for the instance 15. Remove the annotation from a model that loses.
 
 ### Changed
 
