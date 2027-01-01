@@ -91,6 +91,7 @@ date and a link to the new entry.
 | [The order of `inverse` and of its `alldifferent`s](#the-order-of-inverse-and-of-its-alldifferents) | 2026-12-31 | adopted, 0.25 to 0.90 of the time on `p1f`, `elitserien` and `black-hole`, same trees | no `alldifferent`; one of the two; `inverse` first in the queue; an explain function for `inverse` |
 | [Clauses on the values of a permutation](#clauses-on-the-values-of-a-permutation) | 2027-01-01 | adopted, `sudoku_fixed` solved in 0.7 to 2.6 s (before nothing in 20 s), other models neutral with `-f` | an `all_different` with more values than variables; no clauses for the pairs; no limit on their number |
 | [A domain-consistent filter on the values of an `all_different`](#a-domain-consistent-filter-on-the-values-of-an-all_different) | 2027-01-01 | adopted with `:: domain`, `elitserien` proved in 92 runs of 120 in 20 s (before, one solution in 60 runs) | the filter with no annotation; no links to the elements; an explanation with the bounds first; an earlier bucket of the queue; no clauses for the 0/1 variables |
+| [The same filter on a `circuit`](#the-same-filter-on-a-circuit) | 2027-01-01 | rejected: 0 runs won and 6 lost with `BacktrackSolver`, 0 and 13 with `--lcg`, 3 and 18 with `-f` | the filter with no links to the elements |
 
 ## The entries, by date
 
@@ -1365,3 +1366,53 @@ with no clauses, 5 runs of 52 had a wrong answer: 2 times `UNSATISFIABLE`, and 3
 debug mode did not find it, because 119 variables are too many to enumerate. The comparison of the optima between the
 arms found it, and a check of each learned clause against a known solution then left only the last conflict. The other
 explain functions were examined for the same error, and none has it.
+
+### The same filter on a `circuit`
+
+*2027-01-01, #411.* **Rejected.** A `circuit` with the annotation `:: domain` got [the filter of an
+`all_different`](#a-domain-consistent-filter-on-the-values-of-an-all_different) on its variables. On 110 runs for each
+mode of `LcgSolver`, it won 0 and lost 13 with `--lcg`, and won 3 and lost 18 with `-f`. With `BacktrackSolver`, it won
+0 runs of 30 and lost 6.
+
+12 models of the MiniZinc Challenge archive have this annotation on a circuit: `is` (2015, 2020, 2025), `tsptw` (2025),
+`yumi-static` (2022, 2023), `yumi-dynamic` (2021, 2024), and `p1f` (2009, 2015) and `p1f-pjs` (2020, 2021), whose
+`union_circuit` gives it to its circuits. The prototype read each circuit as an `all_different`, after the removal of
+the node itself from the values of its successor. With `BacktrackSolver`, it acted only when an `element` on variables
+had its index in the circuit, as for an `all_different`. 600 random models had the same solutions with it.
+
+**The runs won, equal and lost,** 10 s, 2 random orders of the constraints, 5 processes. Another job ran on the computer,
+so a small difference of time has no meaning. Two complete runs are equal when their times differ by less than 20% or
+0.2 s:
+
+| | instances | `BacktrackSolver` | `--lcg` | `-f` |
+|---|---|---|---|---|
+| `is` | 15 | no such `element` | 0, 30, 0 | 0, 30, 0 |
+| `p1f`, `p1f-pjs` | 25 | no such `element` | 0, 39, 11 | 0, 44, 6 |
+| `tsptw` | 5 | 0, 10, 0 | 0, 10, 0 | 2, 5, 3 |
+| `yumi-static` | 10 | 0, 14, 6 | 0, 18, 2 | 1, 10, 9 |
+
+4 instances are in the archive two times, with the same FlatZinc. Without their second copy, the signs are the same.
+For `p1f` 2009, the model got two corrections that MiniZinc 2.10.1 needs, and for `yumi-static` 2022 and `yumi-dynamic`
+2021, the maximum of an empty set became 0. `yumi-dynamic` has 300,000 constraints or more, and makes 2 to 60 nodes per
+second: on 3 instances in 20 s, no result was different.
+
+**Why it loses: it finds almost nothing.**
+
+- **With `BacktrackSolver`, the tree is almost the same.** To reach the same objective, `tsptw` needs 0.87, 0.91 and
+  0.97 of the failures, and `yumi-static` 1.00 on each of its 9 instances with a solution. The solutions on the way are
+  the same. But the nodes are slower: 0.31 of the nodes per second on `tsptw`, and 0.7 to 0.8 on `yumi-static`.
+- **With `--lcg`, 58 of the 60 runs that are complete in the two cases have the same number of failures.** `LcgSolver`
+  already has the clauses of a permutation for each circuit, so the filter adds only the Hall sets. `p1f` 12 and
+  `p1f-pjs` 12 find a solution in 10 s without the filter, and none with it.
+- **With `-f`, 48 of 57.** The others change in the two directions, as with another order of the constraints: `p1f-pjs`
+  10 needs 1.4 to 2.7 times more failures.
+
+**What lost too: the filter with no links to the elements,** on `tsptw` and `yumi-static`: 0, 30, 0 with `--lcg`, and 6,
+13, 11 with `-f`.
+
+**Gecode agrees.** Without the annotation on the circuits, it gives the same number of solutions and the same proofs on 8
+instances in 20 s, and only the tree of `p1f-pjs` 10 is larger (9,373 failures in place of 6,039). On `elitserien`, where
+the filter is for an `all_different`, Gecode finds nothing without the annotation.
+
+**The lesson.** An annotation in a model is a request of its author, not a proof of a gain. Look first at what another
+solver loses without it: that took two minutes, and it predicted this result.
