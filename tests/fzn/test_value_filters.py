@@ -14,6 +14,7 @@ import random
 
 import pytest
 
+from nucs.fzn import value_filters
 from nucs.fzn.model import FznModel, build_model
 from nucs.fzn.parser import parse
 from nucs.fzn.search_annotations import search_heuristics
@@ -54,6 +55,22 @@ class TestValueFilters:
         algorithms = [algorithm for _, algorithm, _ in model.problem.propagators]
         assert algorithms.count(ALG_ALLDIFFERENT_VALUES) == filter_nb[lcg]
         assert algorithms.count(ALG_EQ_IMP) == link_nb
+
+    @pytest.mark.parametrize("lcg", [False, True])
+    @pytest.mark.parametrize(
+        "constraint,limit",
+        [("fzn_all_different_int([x, y, z])", 9), ("nucs_inverse([x, y], [z, t], 1, 1)", 20)],  # t has 10 values
+    )
+    def test_no_filter_above_the_limit(
+        self, constraint: str, limit: int, lcg: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # a large filter takes seconds to build, and the time limit of the solve does not stop it
+        text = f"{DECLARATIONS}constraint {constraint}:: domain;\n{ELEMENT}solve satisfy;\n"
+        for max_entry_nb in (limit, limit - 1):
+            monkeypatch.setattr(value_filters, "MAX_ENTRY_NB", max_entry_nb)
+            algorithms = [algorithm for _, algorithm, _ in build_model(parse(text), lcg=lcg).problem.propagators]
+            assert (ALG_ALLDIFFERENT_VALUES in algorithms) == (max_entry_nb == limit)
+            assert (ALG_EQ_IMP in algorithms) == (max_entry_nb == limit)
 
     def test_shared_entries(self) -> None:
         # x = 2 and z = 1 are the same pair, so they have the same 0/1 variable; y and t have no value 3 left

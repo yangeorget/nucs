@@ -98,6 +98,10 @@ propagators of a variable. When some columns of a small table are functions of t
 variables of a :code:`circuit`, and those of an :code:`alldifferent` with as many values as variables, get them too. With
 them, a learned clause can exclude one value inside a domain.
 
+.. code-block:: bash
+
+   minizinc --solver nucs --lcg model.mzn
+
 **Domain consistency.** The domains of NuCS are intervals, so :code:`alldifferent` and :code:`inverse` only move the
 bounds of their variables. With the annotation :code:`domain_propagation` (or :code:`domain`), they also remove the
 values inside the domains, on 0/1 variables that NuCS adds:
@@ -109,11 +113,7 @@ values inside the domains, on 0/1 variables that NuCS adds:
 A removed value is useful only when another constraint can use it: an :code:`element` whose index is one of the
 variables, or a learned clause. So :code:`BacktrackSolver` ignores the annotation when the model has no such
 :code:`element`. The filter costs time in each node: measure the model with and without the annotation. The other
-constraints ignore it.
-
-.. code-block:: bash
-
-   minizinc --solver nucs --lcg model.mzn
+constraints ignore it, and so does a constraint whose variables and values make more than 40,000 pairs.
 
 **Statistics.** With :code:`-s`, NuCS first prints the statistics that the FlatZinc specification names, which
 the tools of MiniZinc read for each solver: :code:`solutions`, :code:`nodes` (the choices), :code:`failures` (the

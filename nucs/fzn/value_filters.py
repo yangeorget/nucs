@@ -29,6 +29,11 @@ from nucs.propagators.propagators import ALG_ALLDIFFERENT_VALUES, ALG_EQ_IMP
 if TYPE_CHECKING:
     from nucs.fzn.model import FznModel
 
+# the 0/1 variables of one filter: 200 variables with 200 values, the limit of a variable. The trigger map compares each
+# cell of a propagator with all the others when a variable is there more than once (0.4 s for 50,000 cells, 2.6 s for
+# 180,000), and no time limit stops it. The largest filter of the MiniZinc Challenges has 2,704 cells
+MAX_ENTRY_NB = 40_000
+
 
 class ValueFilters:
     """
@@ -64,13 +69,15 @@ class ValueFilters:
         inverses = [
             inverse
             for constraint in asking
-            if constraint.name == "nucs_inverse" and (inverse := self.value_clauses.read_inverse(constraint))
+            if constraint.name == "nucs_inverse"
+            and (inverse := self.value_clauses.read_inverse(constraint))
+            and all(map(self._is_small, inverse[:2]))
         ]
         all_differents = [
             variables
             for constraint in asking
             if constraint.name in ("fzn_all_different_int", "all_different_int")
-            and None not in map(self.value_clauses.values_of, variables := self.model.var_list_of(constraint.args[0]))
+            and self._is_small(variables := self.model.var_list_of(constraint.args[0]))
         ]
         filtered = {x for variables in all_differents for x in variables}.union(*(f + invf for f, invf, *_ in inverses))
         elements = [
@@ -97,6 +104,20 @@ class ValueFilters:
             self._add_filter(group)
         for index, constraint in elements:
             self._add_element(index, constraint)
+
+    def _is_small(self, variables: Sequence[int]) -> bool:
+        """
+        Tells whether variables that are all different can have a filter: none has too many values, and the filter has
+        MAX_ENTRY_NB 0/1 variables at most.
+
+        :param variables: the variables
+        :type variables: Sequence[int]
+
+        :return: True if and only if they can have a filter
+        :rtype: bool
+        """
+        columns = [self.value_clauses.values_of(variable) for variable in variables]
+        return None not in columns and len(columns) * len(set().union(*(c or () for c in columns))) <= MAX_ENTRY_NB
 
     def _entry_of(self, variable: int, value: int) -> int:
         """

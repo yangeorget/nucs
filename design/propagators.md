@@ -354,6 +354,9 @@ more than one of `ALLDIFFERENT`, which finds most of the changes before it. Thre
   The trees do not change, and the nodes are 1.5 to 2 times slower. With `LcgSolver`, the learned clauses read the
   entries ([lcg.md](lcg.md#54-clauses-on-the-values-of-the-variables)), so the filter is useful without an `element`.
 
+A filter with more than `MAX_ENTRY_NB` cells (40,000, for example 200 variables with 200 values) is not made: its
+triggers take seconds to build, and no time limit stops them.
+
 The annotation is necessary because the filter is often a loss. The author of a model writes it where the values inside
 the domains matter, and no property of the models that was tried decides better
 ([measurements](experiments.md#a-domain-consistent-filter-on-the-values-of-an-all_different)).
