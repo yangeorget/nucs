@@ -84,7 +84,7 @@ def get_state_disjunctive(n: int, parameters: Sequence[int]) -> tuple[int, int]:
 
 
 @njit_no_refcount
-def _sort(perm: NDArray, keys: NDArray, n: int) -> None:
+def sort_by_key(perm: NDArray, keys: NDArray, n: int) -> None:
     """
     Sorts the tasks by key then index, by insertion from the permutation's current order.
 
@@ -123,7 +123,7 @@ def _rank(est: NDArray, n: int, perm: NDArray, keys: NDArray, rank: NDArray) -> 
     """
     for i in range(n):
         keys[i] = est[i]
-    _sort(perm, keys, n)
+    sort_by_key(perm, keys, n)
     for r in range(n):
         rank[perm[r]] = r
 
@@ -350,7 +350,7 @@ def _edge_finding(
         keys[i] = -lct[i]
         new[i] = est[i]
     order = perms[PERM_LCT_DESC]
-    _sort(order, keys, n)
+    sort_by_key(order, keys, n)
     for q in range(n):
         j = order[q]
         bound = lct[j]
@@ -417,13 +417,13 @@ def _not_last(
     by_lct = perms[PERM_LCT]
     for i in range(n):
         keys[i] = lct[i]
-    _sort(by_lct, keys, n)
+    sort_by_key(by_lct, keys, n)
     by_lst = perms[PERM_LST]
     for i in range(n):
         keys[i] = lct[i] - p[i]
         new[i] = lct[i]
         in_theta[i] = 0
-    _sort(by_lst, keys, n)
+    sort_by_key(by_lst, keys, n)
     q = 0
     for a in range(n):
         i = by_lct[a]
@@ -500,13 +500,13 @@ def _detectable_precedences(
     by_ect = perms[PERM_ECT]
     for i in range(n):
         keys[i] = est[i] + p[i]
-    _sort(by_ect, keys, n)
+    sort_by_key(by_ect, keys, n)
     by_lst = perms[PERM_LST]
     for i in range(n):
         keys[i] = lct[i] - p[i]
         new[i] = est[i]
         in_theta[i] = 0
-    _sort(by_lst, keys, n)
+    sort_by_key(by_lst, keys, n)
     q = 0
     for a in range(n):
         j = by_ect[a]

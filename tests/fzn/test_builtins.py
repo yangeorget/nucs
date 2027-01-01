@@ -610,6 +610,15 @@ class TestBuiltins:
         )
         assert "UNSATISFIABLE" in out
 
+    def test_solve_fzn_cumulative_general(self) -> None:
+        # the variables and the constants are in the order s, d, r, b: task 2 cannot run with task 1, so it has no demand
+        out = solve_fzn(
+            "array [1..2] of var 0..1: s :: output_array([1..2]);\n"
+            "var 2..3: d :: output_var;\nvar 0..1: r :: output_var;\nvar 1..1: b;\n"
+            "constraint nucs_cumulative_general(s, [d, 2], [1, r], b);\nsolve maximize d;",
+        )
+        assert "d = 3;" in out and "r = 0;" in out
+
     def test_solve_fzn_diffn(self) -> None:
         # rectangle 0 is a 2x2 square at the origin; rectangle 1 overlaps it vertically (y in [0,1]), so x[1] >= 2
         out = solve_fzn(

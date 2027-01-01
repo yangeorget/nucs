@@ -59,6 +59,14 @@ from nucs.propagators.count_eq_propagator import compute_domains_count_eq, expla
 from nucs.propagators.count_geq_c_propagator import compute_domains_count_geq_c
 from nucs.propagators.count_leq_c_propagator import compute_domains_count_leq_c
 from nucs.propagators.counts import get_state_count
+from nucs.propagators.cumulative_general_propagator import (
+    compute_domains_cumulative_general,
+    explain_cumulative_general,
+    get_complexity_cumulative_general,
+    get_state_cumulative_general,
+    get_triggers_cumulative_general,
+    is_vacuous_cumulative_general,
+)
 from nucs.propagators.cumulative_propagator import (
     compute_domains_cumulative,
     compute_domains_cumulative_var,
@@ -621,6 +629,16 @@ ALG_CUMULATIVE = register_propagator(
     compute_domains_cumulative,
     is_vacuous_cumulative,
     idempotent=False,
+)
+ALG_CUMULATIVE_GENERAL = register_propagator(
+    get_triggers_cumulative_general,
+    get_complexity_cumulative_general,
+    compute_domains_cumulative_general,
+    is_vacuous_cumulative_general,
+    idempotent=False,
+    get_state_fct=get_state_cumulative_general,
+    reports_changes=True,
+    explain_fct=explain_cumulative_general,
 )
 ALG_CUMULATIVE_VAR = register_propagator(
     get_triggers_min_max,

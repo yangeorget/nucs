@@ -135,6 +135,11 @@ KEPT_GLOBALS = {
         "nucs_cumulative",
         "fzn_cumulative.mzn",
     ),
+    "cumulative_general": (
+        "array[1..2] of var 0..9: s; array[1..2] of var 0..1: r; constraint cumulative(s, [2, 3], r, 1);",
+        "nucs_cumulative_general",
+        "fzn_cumulative.mzn",
+    ),
     "cumulative_var": (
         "array[1..2] of var 0..9: s; array[1..2] of var 0..1: d; constraint cumulative(s, d, [1, 1], 2);",
         "nucs_cumulative_var",
@@ -877,18 +882,17 @@ def test_arg_extremum_non_one_based_index(base, function, domain, count, tmp_pat
 
 def test_cumulative_variable_demands_over_long_horizon(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """
-    cumulative with variable demands uses a decomposition; past a horizon of 5000 it must be the task-indexed one, as in
-    the standard library: the time-indexed one kept test-scheduling from flattening in 600 s.
+    cumulative with variable demands is one constraint, whatever the horizon: a sum for each time unit kept
+    test-scheduling from flattening in 600 s.
     """
     model = "array[1..3] of var 0..9000: s; array[1..3] of var 0..1: r;\nconstraint cumulative(s, [5, 5, 5], r, 1);\n"
     fzn = _compile_to_fzn(model, tmp_path)
-    assert fzn.count("constraint ") < 60, f"a per-time-unit decomposition was posted:\n{fzn[:2000]}"
+    assert fzn.count("constraint ") == 1, f"a decomposition was posted:\n{fzn[:2000]}"
 
 
 def test_cumulative_variable_demands_counts_solutions(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """
-    The task-indexed decomposition keeps the solutions of cumulative: two unit tasks on a capacity of 1 overlap only
-    when a demand is 0.
+    Two unit tasks on a capacity of 1 overlap only when a demand is 0.
     """
     model = "array[1..2] of var 0..2: s; array[1..2] of var 0..1: r;\nconstraint cumulative(s, [1, 1], r, 1);"
     count = sum(
@@ -902,8 +906,8 @@ def test_cumulative_variable_demands_over_long_horizon_counts_solutions(  # type
     second_start, count, tmp_path
 ) -> None:
     """
-    The task-indexed decomposition keeps the solutions of cumulative: tasks that start together share a capacity of 1
-    only when a demand is 0, and tasks that do not overlap never compete.
+    Tasks that start together share a capacity of 1 only when a demand is 0, and tasks that do not overlap never
+    compete.
     """
     model = (
         "array[1..2] of var 0..9000: s; array[1..2] of var 0..1: r;\n"

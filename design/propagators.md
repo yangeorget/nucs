@@ -83,7 +83,7 @@ leave work: a rule changes a variable that the pass already did. There are two c
 | before the next pass | the cheaper propagators run, and one of them can fail first | nothing |
 | the cost of one more pass | a full call: the queue, the gather, the write-back | the pass only |
 | the explanations of `LcgSolver` | nothing special | a bound can come from a bound that the same call changed, and the rule of one pass [does not explain it](lcg.md#52-linear-inequalities) |
-| examples | `bin_packing_load`, `cumulative`, `cumulative_var`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
+| examples | `bin_packing_load`, `cumulative`, `cumulative_general`, `cumulative_var`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
 
 The loop is better when a pass is cheap: with it, `linear_eq_c` makes 28% to 49% fewer calls. A propagator that filters
 each variable one time, from data that the call does not change, is idempotent with no loop.
