@@ -46,6 +46,10 @@ def compute_domains_diffn(domains: NDArray, parameters: NDArray, prop_state: NDA
     # The pairwise pass is not idempotent: the separation of (i, j) can force a separation of a pair (k, j) that the
     # pass already visited. The propagator is declared non-idempotent, so the engine calls it again after a pass that
     # changed a domain.
+    bound_nb = 0
+    for v in range(2 * n):
+        if domains[v, DOMAIN_MIN] == domains[v, DOMAIN_MAX]:
+            bound_nb += 1
     for i in range(n):
         for j in range(i + 1, n):
             xi_min = domains[i, DOMAIN_MIN]
@@ -87,11 +91,8 @@ def compute_domains_diffn(domains: NDArray, parameters: NDArray, prop_state: NDA
                 elif not b:  # only A is left: x_i + dx_i <= x_j
                     domains[j, DOMAIN_MIN] = max(xj_min, xi_min + dxi)
                     domains[i, DOMAIN_MAX] = min(xi_max, xj_max - dxi)
-    # all the coordinates are fixed and there is no overlap
-    bound_nb = 0
-    for v in range(2 * n):
-        if domains[v, DOMAIN_MIN] == domains[v, DOMAIN_MAX]:
-            bound_nb += 1
+    # all the coordinates were fixed before the pass, and there is no overlap. Two rectangles that the pass fixed can
+    # overlap: the next call finds it
     if bound_nb == 2 * n:
         return PROP_ENTAILMENT
     return PROP_CONSISTENCY

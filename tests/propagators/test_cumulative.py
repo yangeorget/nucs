@@ -10,13 +10,13 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-import itertools
 import random
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.problems.problem import Problem
 from nucs.propagators.cumulative_propagator import (
     _filter_energetic,
@@ -50,6 +50,8 @@ class TestCumulative(PropagatorTest):
             ([(0, 0), (3, 3)], [3, 3, 1, 1, 1], PROP_ENTAILMENT, [[0, 0], [3, 3]]),
             # two height-1 tasks may overlap under capacity 2: fixed and consistent, entailed
             ([(0, 0), (0, 0)], [2, 2, 1, 1, 2], PROP_ENTAILMENT, [[0, 0], [0, 0]]),
+            # one call fixes task 2 at 6 and task 3 at 5, where they overlap: not entailed, and the next call fails
+            ([(2, 3), (2, 2), (4, 6), (2, 5)], [2, 1, 2, 2, 3, 1, 3, 1, 3], PROP_INCONSISTENCY, None),
             # energetic reasoning: no task has a compulsory part, but over [3, 6) the short task uses 1 of the 3 units,
             # so the long task starts at 4, not 3 (timetabling alone prunes nothing)
             ([(3, 8), (3, 4)], [3, 1, 1, 1, 1], PROP_CONSISTENCY, [[4, 8], [3, 4]]),
@@ -67,40 +69,20 @@ class TestCumulative(PropagatorTest):
         )
 
     def test_soundness_against_brute_force(self) -> None:
-        # random small instances: the propagator never removes a start of a feasible schedule, and never fails when one
-        # exists (it can stay consistent on an infeasible instance)
+        # four tasks with a narrow start: a call often fixes the last ones, and must not say that they fit
         rng = random.Random(20260622)
-        for _ in range(5000):
+        for _ in range(3000):
             n = rng.randint(2, 4)
+            durations = [rng.randint(0, 3) for _ in range(n)]
+            heights = [rng.randint(0, 3) for _ in range(n)]
             capacity = rng.randint(1, 4)
-            durations = [rng.randint(1, 3) for _ in range(n)]
-            heights = [rng.randint(1, 3) for _ in range(n)]
-            bounds = []
-            for _ in range(n):
-                lo = rng.randint(0, 4)
-                hi = lo + rng.randint(0, 4)
-                bounds.append((lo, hi))
-            feasible = _feasible_starts(bounds, durations, heights, capacity)
-            domains = np.array([[lo, hi] for lo, hi in bounds], dtype=np.int32)
-            parameters = np.array(durations + heights + [capacity], dtype=np.int32)
-            result = compute_domains_cumulative(domains, parameters, np.empty(0, dtype=np.int32))
-            if result == PROP_INCONSISTENCY:
-                assert not feasible, (
-                    f"declared inconsistent but feasible: {bounds} p={durations} h={heights} c={capacity}"
-                )
-                continue
-            if not feasible:
-                continue  # timetabling is incomplete: staying consistent on an infeasible instance is sound
-            for i in range(n):
-                bc_min = min(s[i] for s in feasible)
-                bc_max = max(s[i] for s in feasible)
-                # soundness: the filtered interval must keep every feasible value
-                assert domains[i, DOMAIN_MIN] <= bc_min, (
-                    f"over-pruned MIN of {i}: {bounds} p={durations} h={heights} c={capacity}"
-                )
-                assert domains[i, DOMAIN_MAX] >= bc_max, (
-                    f"over-pruned MAX of {i}: {bounds} p={durations} h={heights} c={capacity}"
-                )
+            bounds = [(lo, lo + rng.randint(0, 3)) for lo in rng.choices(range(5), k=n)]
+            parameters = [*durations, *heights, capacity]
+
+            def is_solution(starts: tuple[int, ...], n: int = n, parameters: list[int] = parameters) -> bool:
+                return fits(starts, parameters[:n], parameters[n : 2 * n], parameters[2 * n])
+
+            self.assert_sound_against_brute_force(compute_domains_cumulative, bounds, parameters, is_solution)
 
     @pytest.mark.parametrize(
         "n,parameters",
@@ -233,20 +215,9 @@ def _energetic_without_the_skip(
     return True
 
 
-def _feasible_starts(
-    bounds: list[tuple[int, int]], durations: list[int], heights: list[int], capacity: int
-) -> list[tuple[int, ...]]:
-    """Brute-force every assignment of start times within bounds whose resource profile fits under capacity."""
-    ranges = [range(lo, hi + 1) for lo, hi in bounds]
-    feasible = []
-    for starts in itertools.product(*ranges):
-        horizon = max(starts[i] + durations[i] for i in range(len(starts)))
-        ok = True
-        for t in range(horizon):
-            load = sum(heights[i] for i in range(len(starts)) if starts[i] <= t < starts[i] + durations[i])
-            if load > capacity:
-                ok = False
-                break
-        if ok:
-            feasible.append(starts)
-    return feasible
+def fits(starts: Sequence[int], durations: Sequence[int], heights: Sequence[int], capacity: int) -> bool:
+    """
+    Tells whether the tasks never use more than the capacity. The use is the largest at the start of a task.
+    """
+    tasks = list(zip(starts, durations, heights, strict=True))
+    return all(sum(h for s, d, h in tasks if s <= t < s + d) <= capacity for t in starts)

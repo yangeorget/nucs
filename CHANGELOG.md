@@ -61,6 +61,14 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ### Fixed
 
+- **`ALG_CUMULATIVE`, `ALG_CUMULATIVE_VAR` and `ALG_DIFFN` could accept a wrong solution.** This error is in each
+  release since 15.0.0. For example, for four tasks with the starts 2..3, 2, 4..6 and 2..5, the durations 2, 1, 2, 2,
+  the demands 3, 1, 3, 1 and the capacity 3, there is no schedule, and the two solvers returned (3, 2, 6, 5), which
+  uses 4 at the time 6. When one call fixed the last variables, it said that the constraint was entailed, but it had
+  made its tests on the earlier bounds, and the solver did not call it again. Now a call says it only when all the
+  variables were fixed before its tests. On small random instances, 0.1% of those with one `cumulative`, and 0.3% of
+  those with one `diffn`, had a wrong solution. The tests did not find it because they checked the pruning and the
+  failures, not the entailment.
 - **`fzn-nucs` accepts a table with an impossible value that is not a 32-bit integer.** Before, it stopped with an
   `OverflowError`. A table with no variable, which MiniZinc makes false, no longer prints a `ZeroDivisionError` before
   the answer `UNSATISFIABLE`.

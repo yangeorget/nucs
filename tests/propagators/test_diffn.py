@@ -10,13 +10,12 @@
 #
 # Copyright 2024-2026 - Yan Georget
 ###############################################################################
-import itertools
 import random
+from itertools import combinations
 
-import numpy as np
 import pytest
 
-from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
+from nucs.constants import PROP_CONSISTENCY, PROP_ENTAILMENT, PROP_INCONSISTENCY
 from nucs.propagators.diffn_propagator import compute_domains_diffn
 from tests.propagators.propagator_test import PropagatorTest
 
@@ -33,6 +32,13 @@ class TestDiffn(PropagatorTest):
             ([(0, 0), (0, 0), (0, 0), (0, 0)], [2, 2, 2, 2], PROP_INCONSISTENCY, None),
             # fixed, non-overlapping placement -> entailed
             ([(0, 0), (2, 2), (0, 0), (0, 0)], [2, 2, 2, 2], PROP_ENTAILMENT, [[0, 0], [2, 2], [0, 0], [0, 0]]),
+            # one pass fixes x1 at 0 and x3 at 1, where the rectangles 1 and 3 overlap: not entailed, and the next one fails
+            (
+                [(0, 0), (0, 1), (0, 0), (0, 1), (3, 4), (4, 4), (2, 3), (4, 4)],
+                [1, 1, 1, 2, 1, 1, 2, 2],
+                PROP_INCONSISTENCY,
+                None,
+            ),
         ],
     )
     def test_compute_domains(
@@ -45,49 +51,26 @@ class TestDiffn(PropagatorTest):
         self.assert_compute_domains(compute_domains_diffn, domains, parameters, consistency_result, expected_domains)
 
     def test_soundness_against_brute_force(self) -> None:
-        # random small instances: the propagator never removes a value of a feasible placement, and never fails when one
-        # exists
+        # four rectangles in a small square: a pass often fixes the last ones, and must not say that they do not overlap
         rng = random.Random(20260618)
-        for _ in range(4000):
-            n = rng.randint(2, 3)
-            dx = [rng.randint(1, 3) for _ in range(n)]
-            dy = [rng.randint(1, 3) for _ in range(n)]
-            bounds = []
-            for _ in range(2 * n):  # x bounds then y bounds
-                lo = rng.randint(0, 3)
-                hi = lo + rng.randint(0, 3)
-                bounds.append((lo, hi))
-            feasible = _feasible_placements(bounds, dx, dy)
-            domains = np.array([[lo, hi] for lo, hi in bounds], dtype=np.int32)
-            result = compute_domains_diffn(domains, np.array(dx + dy, dtype=np.int32), np.empty(0, dtype=np.int32))
-            if result == PROP_INCONSISTENCY:
-                assert not feasible, f"declared inconsistent but feasible: {bounds} {dx} {dy}"
-                continue
-            if not feasible:
-                continue  # the pairwise filter is incomplete: staying consistent here is still sound
-            for v in range(2 * n):
-                bc_min = min(coord[v] for coord in feasible)
-                bc_max = max(coord[v] for coord in feasible)
-                assert domains[v, DOMAIN_MIN] <= bc_min, f"over-pruned MIN of {v}: {bounds} {dx} {dy}"
-                assert domains[v, DOMAIN_MAX] >= bc_max, f"over-pruned MAX of {v}: {bounds} {dx} {dy}"
+        for _ in range(2000):
+            n = rng.randint(2, 4)
+            sizes = [rng.randint(1, 2) for _ in range(2 * n)]
+            bounds = [(lo, lo + rng.randint(0, 1)) for lo in rng.choices(range(2), k=2 * n)]
+
+            def is_solution(point: tuple[int, ...], sizes: list[int] = sizes) -> bool:
+                return no_overlap(point, sizes)
+
+            self.assert_sound_against_brute_force(compute_domains_diffn, bounds, sizes, is_solution)
 
 
-def _feasible_placements(bounds: list[tuple[int, int]], dx: list[int], dy: list[int]) -> list[tuple[int, ...]]:
-    """Brute-force every placement of the rectangles (within bounds) with no pairwise overlap."""
-    n = len(dx)
-    ranges = [range(lo, hi + 1) for lo, hi in bounds]
-    feasible = []
-    for coords in itertools.product(*ranges):
-        x = coords[:n]
-        y = coords[n:]
-        ok = True
-        for i in range(n):
-            for j in range(i + 1, n):
-                if not (x[i] + dx[i] <= x[j] or x[j] + dx[j] <= x[i] or y[i] + dy[i] <= y[j] or y[j] + dy[j] <= y[i]):
-                    ok = False
-                    break
-            if not ok:
-                break
-        if ok:
-            feasible.append(coords)
-    return feasible
+def no_overlap(point: tuple[int, ...], sizes: list[int]) -> bool:
+    """
+    Tells whether each two rectangles are apart along x or along y.
+    """
+    n = len(point) // 2
+    ends = [origin + size for origin, size in zip(point, sizes, strict=True)]
+    return all(
+        ends[i] <= point[j] or ends[j] <= point[i] or ends[n + i] <= point[n + j] or ends[n + j] <= point[n + i]
+        for i, j in combinations(range(n), 2)
+    )

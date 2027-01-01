@@ -71,6 +71,10 @@ its calls.
   the search only loses some filtering. But if this call binds the last variables, no event comes after it and nobody
   checks the constraint again: **the solver gives an assignment that violates it as a solution**.
 
+**An entailment claim has the same trap.** A propagator that is not idempotent can bind the last variables itself. It made
+its tests on the bounds that it read, so it cannot say that the new ones satisfy the constraint. And the engine never
+calls an entailed propagator again. So `cumulative` and `diffn` count the bound variables before they filter.
+
 So do not assume idempotence: test it. `assert_sound_against_brute_force` (`tests/propagators/propagator_test.py`) makes
 the second call.
 
