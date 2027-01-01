@@ -73,7 +73,7 @@ def compute_domains_relation(domains: NDArray, parameters: NDArray, prop_state: 
     :rtype: int
     """
     n = len(domains)
-    tuple_nb = len(parameters) // n
+    tuple_nb = len(parameters) // n if n else 0  # with no variable, there is no allowed tuple
     live = prop_state[STATE_LIVE:]
     if prop_state[STATE_INITIALIZED] == 0:
         # cold: a zero block is not a permutation. The report cell cannot be the flag, because the engine sets it to 1

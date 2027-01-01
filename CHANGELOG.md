@@ -15,8 +15,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   0 as the result of the function. The answers were wrong, with no error: solutions lost, or false solutions when
   `get_triggers` raised. `fzn-nucs` could print `=====UNSATISFIABLE=====` with the exit code 0. Now `solve()` and
   `optimize()` raise the exception, and `fzn-nucs` stops with the exit code 1. Without the JIT, the exception already
-  stopped the search. No propagator of NuCS is known to raise. A function that is not compiled with `njit` now gives a
-  `TypeError` when the solver is made.
+  stopped the search. Of the propagators of NuCS, only `ALG_RELATION` with no variable raised. It now fails, so such a
+  problem still has no solution. A function that is not compiled with `njit` now gives a `TypeError` when the solver is
+  made.
 - **`LcgSolver` can search again after an exception in an explain function.** The marks of the conflict stayed, and the
   next search of the same solver could lose solutions.
 
