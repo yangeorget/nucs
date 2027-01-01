@@ -245,9 +245,10 @@ def warn_about_unsupported_annotations(model: FznModel) -> None:
 def search_heuristics(model: FznModel) -> Sequence[Search]:
     """
     Translates the search annotations of the solve item into NuCS searches: one :class:`Search` per search, with its own
-    selectors. Two annotations on the solve item are the same as a ``seq_search`` of the two, and a ``seq_search`` gives
-    its nested searches in order (also nested ``seq_search``, which MiniZinc makes for ``set_search``). Each variable
-    belongs to the first search that lists it, and a catch-all search over the other variables grounds the problem.
+    selectors. The searches on the solve item come in the order of the FlatZinc, which MiniZinc can change. A
+    ``seq_search`` gives its nested searches in the order of the model (also nested ``seq_search``, which MiniZinc makes
+    for ``set_search``). Each variable belongs to the first search that lists it, and a catch-all search over the other
+    variables grounds the problem.
 
     A ``warm_start`` is a search over its variables that tries their saved values first. In a ``seq_search`` it keeps
     its place; on the solve item it is a hint, and takes only the variables that no search lists, before the catch-all.

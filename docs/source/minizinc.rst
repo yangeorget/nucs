@@ -59,8 +59,9 @@ Solve a model
    With :code:`NUMBA_CACHE_DIR` set, later runs reuse the cache.
 
 The search annotations of the model are followed exactly: :code:`int_search`, :code:`bool_search`, :code:`set_search`
-and :code:`seq_search`. Two searches on the solve item run one after the other, as in a :code:`seq_search`. The MiniZinc
-restart annotations are followed too, on the solve item or in a :code:`seq_search`: :code:`restart_luby`,
+and :code:`seq_search`. Two searches on the solve item run one after the other, in the order of the FlatZinc. MiniZinc
+can change the order of the annotations of an item, so use a :code:`seq_search` to set the order. The MiniZinc restart
+annotations are followed too, on the solve item or in a :code:`seq_search`: :code:`restart_luby`,
 :code:`restart_geometric`, :code:`restart_linear`, :code:`restart_constant` and :code:`restart_none`. A restart limit
 counts failures.
 
@@ -139,7 +140,7 @@ stays complete, and after the first solution the saved values are those of the l
 of an optimization an LNS. At each restart after the first solution, each variable of :code:`x` is fixed to its value
 in the best solution with a probability of :code:`p` percent, and the descent searches only the other variables.
 A neighborhood acts only at the restarts: when the model gives no restart annotation, the search restarts as the
-free search does (Luby, scale 500). Only the first :code:`relax_and_reconstruct` is used: give it all the variables.
+free search does (Luby, scale 500). Only one :code:`relax_and_reconstruct` is used: give it all the variables.
 :code:`-r` sets the seed of the draws. The search is incomplete: with :code:`BacktrackSolver`, only a descent with no
 fixing proves the optimum, so with many variables and a high :code:`p` the search ends at its time limit. With
 :code:`--lcg`, the fixings are assumptions: a learned clause has the negation of each fixing that it uses, so the
