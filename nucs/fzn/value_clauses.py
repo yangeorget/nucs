@@ -96,12 +96,12 @@ class ValueClauses:
         if table_constraints:
             for constraint in constraints:
                 self._read_function(constraint)
-            inverses = [inverse for c in by_name.get("nucs_inverse", []) if (inverse := self._read_inverse(c))]
+            inverses = [inverse for c in by_name.get("nucs_inverse", []) if (inverse := self.read_inverse(c))]
             tables = self._read_tables(table_constraints, {x for i in inverses for x in i[0] + i[1]})
         # before the first literal, like the tables: a value that is removed needs no literal. And after the tables,
         # which must not see the variables of an all_different as those of a join
         for variables in all_differents:
-            self._remove_fixed_values(variables)
+            self.remove_fixed_values(variables)
         for variables, rows in tables:
             self._add_table(variables, rows)
         # an inverse gives literals to all its variables, so another one can follow it
@@ -168,7 +168,7 @@ class ValueClauses:
             path.append(function)
         return variable, path[::-1]
 
-    def _values_of(self, variable: int) -> Sequence[int] | None:
+    def values_of(self, variable: int) -> Sequence[int] | None:
         """
         Returns the possible values of a variable.
 
@@ -245,7 +245,7 @@ class ValueClauses:
                     tables.append(table)
         return tables
 
-    def _read_inverse(self, constraint: Constraint) -> Inverse | None:
+    def read_inverse(self, constraint: Constraint) -> Inverse | None:
         """
         Reads an inverse constraint.
 
@@ -256,7 +256,7 @@ class ValueClauses:
         :rtype: Optional[Inverse]
         """
         f, invf = (self.model.var_list_of(term) for term in constraint.args[:2])
-        if any(self._values_of(variable) is None for variable in f + invf):
+        if any(self.values_of(variable) is None for variable in f + invf):
             return None
         f_offset, invf_offset = (self.model.const_of(term) for term in constraint.args[2:])
         return f, invf, f_offset, invf_offset
@@ -282,7 +282,7 @@ class ValueClauses:
             return None
         joined = [i for i in range(len(columns)) if i not in kept]
         antecedents: dict[tuple[int, ...], list[int]] = {}
-        for value in self._values_of(root) or ():
+        for value in self.values_of(root) or ():
             antecedents.setdefault(tuple(_apply(roots[i][1], value) for i in joined), []).append(value)
         rows = [
             (*(row[i] for i in kept), value)
@@ -319,7 +319,7 @@ class ValueClauses:
                  when there are too many rows or none
         :rtype: Optional[Table]
         """
-        columns = [self._values_of(variable) for variable in variables]
+        columns = [self.values_of(variable) for variable in variables]
         if None in columns or len(set(variables)) < len(variables):
             return None
         possible = [set(column or ()) for column in columns]
@@ -345,23 +345,37 @@ class ValueClauses:
         """
         if variable in self.literals:
             return self.literals[variable]
-        values = self._values_of(variable)
+        values = self.values_of(variable)
         assert values
         self.clauses += [[_at_least(variable, values[0])], [_at_most(variable, values[-1])]]
         self.clauses += [[_at_most(variable, v), _at_least(variable, w)] for v, w in pairwise(values) if w > v + 1]
         literals = self.literals[variable] = dict.fromkeys(values, _at_most(variable, values[0]))
         for value in values[1:-1]:
             self.model.value_variables.append(self.model.problem.add_variable((0, 1)))
-            literal = literals[value] = _at_least(self.model.value_variables[-1], 1)
-            self.clauses += [
-                [_negate(literal), _at_least(variable, value)],
-                [_negate(literal), _at_most(variable, value)],
-                [literal, _at_most(variable, value - 1), _at_least(variable, value + 1)],
-            ]
+            literals[value] = _at_least(self.model.value_variables[-1], 1)
+            self.link(self.model.value_variables[-1], variable, value)
         if len(values) > 1:
             literals[values[-1]] = _at_least(variable, values[-1])
             self.clauses.append(list(literals.values()))
         return literals
+
+    def link(self, value_variable: int, variable: int, value: int) -> None:
+        """
+        Adds the clauses that make a 0/1 variable 1 iff a variable has a value.
+
+        :param value_variable: the 0/1 variable
+        :type value_variable: int
+        :param variable: the variable
+        :type variable: int
+        :param value: the value
+        :type value: int
+        """
+        literal = _at_least(value_variable, 1)
+        self.clauses += [
+            [_negate(literal), _at_least(variable, value)],
+            [_negate(literal), _at_most(variable, value)],
+            [literal, _at_most(variable, value - 1), _at_least(variable, value + 1)],
+        ]
 
     def _add_table(self, variables: list[int], rows: list[tuple[int, ...]]) -> None:
         """
@@ -401,7 +415,7 @@ class ValueClauses:
         y = self.model.var_index_of(constraint.args[2])  # makes a variable when y is a constant
         elements = self.model.var_list_of(constraint.args[1])
         reached = [(value, elements[value - 1]) for value in self.literals[index] if 1 <= value <= len(elements)]
-        columns = [self._values_of(variable) for variable in (y, *(x for _, x in reached))]
+        columns = [self.values_of(variable) for variable in (y, *(x for _, x in reached))]
         if None in columns:
             return
         y_value_nb, *x_value_nbs = [len(column or ()) for column in columns]
@@ -455,7 +469,7 @@ class ValueClauses:
                 if node in self.literals.get(variable, ()):
                     self.clauses.append([_negate(self.literals[variable][node])])
 
-    def _remove_fixed_values(self, variables: list[int]) -> None:
+    def remove_fixed_values(self, variables: list[int]) -> None:
         """
         Removes the values of the fixed variables of an all_different from the possible values of its other variables.
 
@@ -466,7 +480,7 @@ class ValueClauses:
         if not fixed:
             return
         for variable in variables:
-            values = self._values_of(variable)
+            values = self.values_of(variable)
             if values is not None and not self._is_fixed(variable):
                 # with no value left, the model has no solution: the propagator finds it
                 self.values[variable] = [value for value in values if value not in fixed] or values
@@ -479,7 +493,7 @@ class ValueClauses:
         :param variables: the variables
         :type variables: list[int]
         """
-        columns = [self._values_of(variable) for variable in variables]
+        columns = [self.values_of(variable) for variable in variables]
         variable_nbs = Counter(value for column in columns for value in column or ())
         if None in columns or not len(variables) == len(set(variables)) == len(variable_nbs):
             return
@@ -499,7 +513,7 @@ class ValueClauses:
         :param variables: the variables
         :type variables: list[int]
         """
-        columns = [self._values_of(variable) for variable in variables]
+        columns = [self.values_of(variable) for variable in variables]
         values = {value for column in columns if column is not None for value in column}
         permutation = frozenset(variables)
         if None in columns or len(values) != len(variables) or permutation in self.permutations:

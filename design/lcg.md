@@ -771,7 +771,7 @@ this part gives the ideas behind them. The propagators have the prefix `ALG_` in
 | `ELEMENT_EQ`, `ELEMENT_L_EQ`, `ELEMENT_L_EQ_C` | `explain_element` | [5.3] |
 | `MAX_EQ`, `MIN_EQ` | `explain_extremum` | [5.3] |
 | `ARG_MAX`, `ARG_MIN` | `explain_arg_extremum` | [5.3] |
-| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE` | `explain_<name>` | [5.3] |
+| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `ALLDIFFERENT_VALUES`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE` | `explain_<name>` | [5.3] |
 
 The other propagators have the naive explanation, for example `CUMULATIVE`, `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and
 `RELATION`. For `RELATION`, see [5.4].
@@ -880,6 +880,13 @@ measurements).
   and only as many as the inference needs.
 - **`ALLDIFFERENT`**. Each bound comes from a Hall interval, and the explanation is the interval and the variables that
   fill it ([downing-alldiff]).
+- **`ALLDIFFERENT_VALUES`**, on the 0/1 variables of the values ([the
+  propagator](propagators.md#values-inside-the-domains)). A value is removed because a set of variables needs it: they
+  have together as many values as variables (a Hall set). The explanation tells why each variable of this set has no
+  other value. For such a value, the literal is the 0/1 variable at 0, and a bound of the variable only when the 0/1
+  variable is not at 0 yet. The reverse order gives shorter explanations, but worse clauses: with `-f`, it [lost 20 runs
+  of 20](experiments.md#a-domain-consistent-filter-on-the-values-of-an-all_different). Naive when two copies of a 0/1
+  variable disagree and the propagator itself does not fail.
 - **`GCC`**. As `ALLDIFFERENT`, with an interval that the other variables fill (the upper capacities) or cannot fill
   without `x` (the lower capacities). A failure keeps the naive explanation: an explanation by an interval cost more and
   gave longer clauses. Naive also when a pass used a bound of an earlier pass.
@@ -947,6 +954,12 @@ the first and the last value it is a bound literal, `[x <= v]` or `[x >= v]`. Fo
 `b`, with three clauses: `b -> x >= v`, `b -> x <= v`, and `b` or `x <= v - 1` or `x >= v + 1`. When `b` is false, the
 third clause moves a bound of `x` that reaches `v` past it. So no propagator links `b` to `x`. The values that no row
 permits have no literal: a clause `x <= v` or `x >= w` removes a hole between the values `v` and `w`.
+
+**An `all_different` or an `inverse` with the annotation `:: domain` gets a propagator on the 0/1 variables**, not
+clauses for its pairs (`nucs/fzn/value_filters.py`, [Values inside the
+domains](propagators.md#values-inside-the-domains)). Each of its values then has a 0/1 variable, also the first and the
+last one, and the three clauses link it to the variable. The propagator does the same link, but the clauses do it
+sooner, with an explanation of two literals: without them, `-f` loses on `elitserien` in 12 runs of 12.
 
 **The other constraints get no clauses.** Around a join, or between an `inverse` and its tables, the clauses decide
 whether the search finds a solution. The measurements refuse the wider rules

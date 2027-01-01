@@ -34,6 +34,11 @@ from nucs.propagators.alldifferent_propagator import (
     get_complexity_alldifferent,
     get_state_alldifferent,
 )
+from nucs.propagators.alldifferent_values_propagator import (
+    compute_domains_alldifferent_values,
+    explain_alldifferent_values,
+    get_state_alldifferent_values,
+)
 from nucs.propagators.and_eq_propagator import compute_domains_and_eq
 from nucs.propagators.arg_max_propagator import compute_domains_arg_max, explain_arg_max
 from nucs.propagators.arg_min_propagator import compute_domains_arg_min, explain_arg_min
@@ -558,6 +563,14 @@ ALG_ALLDIFFERENT = register_propagator(
     get_state_fct=get_state_alldifferent,
     reports_changes=True,
     explain_fct=explain_alldifferent,
+)
+ALG_ALLDIFFERENT_VALUES = register_propagator(
+    get_triggers_min_max,
+    get_complexity_linear,
+    compute_domains_alldifferent_values,
+    get_state_fct=get_state_alldifferent_values,
+    reports_changes=True,
+    explain_fct=explain_alldifferent_values,
 )
 ALG_CIRCUIT_CHAINS = register_propagator(
     get_triggers_min_max,
