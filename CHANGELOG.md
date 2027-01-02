@@ -8,6 +8,12 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Fixed
+
+- **The Golomb example prints the marks of the ruler.** With 4 marks, it printed `[1, 4, 6, 3]`: mark 0 was missing, and
+  the last value was the distance between two other marks. It now prints `[0, 1, 4, 6]`. The solutions and the optimum
+  were correct.
+
 ## 22.0.0
 
 ### Added

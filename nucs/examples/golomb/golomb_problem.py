@@ -80,8 +80,8 @@ class GolombProblem(Problem):
             )
 
     def solution_as_printable(self, solution: NDArray) -> Any:
-        solution_as_list = solution.tolist()
-        return solution_as_list[: self.mark_nb]
+        # the first variables are the distances from mark 0 to the other marks, thus these marks
+        return [0, *solution[: self.mark_nb - 1].tolist()]
 
 
 @njit(cache=True)

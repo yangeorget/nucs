@@ -50,6 +50,13 @@ class TestGolomb:
         assert solution is not None
         assert solution[problem.length_idx] == length
 
+    def test_solution_as_printable(self) -> None:
+        # it gave the next distance variable as the last mark, [1, 4, 6, 3], and no mark 0
+        problem = GolombProblem(4)
+        solution = BacktrackSolver(problem).find_best(problem.length_idx, DOMAIN_MIN)
+        assert solution is not None
+        assert problem.solution_as_printable(solution) == [0, 1, 4, 6]
+
     def test_find_all_max_value(self) -> None:
         # the Golomb pruning counted the distances to unbound marks: with this search, find_best returned 35 for 8
         # marks. The length is fixed at 34 to keep the tree at 670 choices.
