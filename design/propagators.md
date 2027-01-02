@@ -51,7 +51,9 @@ In the last bucket, it runs only when the other buckets are empty. The bucket is
 propagators are there too, and the order between them is first in, first out. The fixpoint is the same, so the tree of
 `BacktrackSolver` is the same when the heuristics do not use the failures. `LcgSolver` gets other explanations, so its
 tree changes ([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)). The energetic rule of
-`cumulative` is there too: `cumulative_energy` runs after `cumulative_general`, and can [skip calls](#hint-cells).
+`cumulative` is there too: `cumulative_energy` runs after `cumulative_general`, and can [skip calls](#hint-cells). From
+30 tasks, the complexity of `cumulative_general` puts it in the last bucket too, so it can run second. This changes the
+tree, not the answers.
 
 ## Idempotence
 

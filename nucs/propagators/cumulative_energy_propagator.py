@@ -167,6 +167,9 @@ def filter_energy(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, ca
     Each deduction is sound for any interval. All the deductions use the bounds of the call, so one interval explains each
     of them.
 
+    When all the starts are fixed, it finds each overload: the debug mode of ``LcgSolver`` relies on it to check the
+    explanations.
+
     :param est: the earliest start times, raised in place
     :type est: NDArray
     :param lst: the latest start times, lowered in place
@@ -189,8 +192,6 @@ def filter_energy(est: NDArray, lst: NDArray, p: NDArray, h: NDArray, n: int, ca
         if p[i] > 0 and h[i] > 0 and est[i] < lst[i]:
             free[free_nb] = i
             free_nb += 1
-    if free_nb == 0:
-        return 0  # timetabling is exact
     # A task moves on an interval only when h * (time in the interval - work) > slack, so only when h * p > slack. With
     # the largest h * p first, the tasks that cannot move are at the end, and most intervals have no other task.
     free = free[:free_nb]

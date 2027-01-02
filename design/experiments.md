@@ -1490,9 +1490,9 @@ cannot go away: with timetabling only, `filters` goes from 46 failures to more t
 - **An explanation** from one interval ([5.3](lcg.md#53-the-other-propagators)).
 - **With `-f`, no energetic rule when a demand or the capacity is a variable.**
 
-**The corpus,** 5 s, 5 processes, against a868a3c9. The first 103 instances also served to choose the design. The last
-two rows are 36 instances of the same families that were flattened after the code was complete, in two random orders. A
-run is complete with a proof, or with a solution of a satisfaction problem.
+**The corpus,** 5 s, 5 processes, a205905d against a868a3c9. The first 103 instances also served to choose the design.
+The last two rows are 36 instances of the same families that were flattened after the code was complete, in two random
+orders. A run is complete with a proof, or with a solution of a satisfaction problem.
 
 | | better, equal, worse | complete runs | runs with a solution |
 |---|---|---|---|

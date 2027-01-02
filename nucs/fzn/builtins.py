@@ -751,6 +751,11 @@ def _cumulative(model: "FznModel", args: list[Term]) -> None:
     """
     variables = [variable for term in args[:3] for variable in model.var_list_of(term)]
     demands = variables[len(variables) // 3 * 2 :]
+    capacity_constant = model.constant_of(args[3])
+    if capacity_constant is not None and capacity_constant >= sum(
+        max(model.problem.domains[demand][DOMAIN_MAX], 0) for demand in demands
+    ):
+        return  # before the capacity becomes a variable: it can be too large for the domains, for example from a diffn
     capacity = model.var_index_of(args[3])
     model.problem.add_propagator(ALG_CUMULATIVE_GENERAL, [*variables, capacity])
     if not model.free_search or all(

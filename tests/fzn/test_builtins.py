@@ -646,6 +646,18 @@ class TestBuiltins:
         # alone, the energetic rule accepts wrong solutions: it must come last, and only add to the other propagator
         assert model.problem.redundant_propagators == [1] * energy
 
+    def test_build_model_cumulative_ignores_a_capacity_that_covers_the_demands(self) -> None:
+        # a diffn on wide domains gives a capacity that does not fit in the domains, which are int32
+        model = build_model(
+            parse(
+                "array [1..2] of var 0..5: s;\nvar 0..2: r;\n"
+                "constraint nucs_cumulative(s, [3, 3], [2, r], 3000000000);\n"
+                "constraint nucs_cumulative(s, [3, 3], [2, r], 4);\nsolve satisfy;"
+            )
+        )
+        assert model.problem.propagators == []
+        model.problem.init()
+
     def test_solve_fzn_diffn(self) -> None:
         # rectangle 0 is a 2x2 square at the origin; rectangle 1 overlaps it vertically (y in [0,1]), so x[1] >= 2
         out = solve_fzn(

@@ -139,8 +139,6 @@ class TestCumulativeEnergy(PropagatorTest):
             est = np.array([rng.randint(0, 6) for _ in range(n)], dtype=np.int64)
             lst = np.array([e + rng.randint(0, 4) for e in est], dtype=np.int64)
             capacity = rng.randint(1, 4)
-            if not ((est < lst) & (p > 0) & (h > 0)).any():
-                continue  # the rule does nothing, because timetabling is exact
             expected_est, expected_lst = est.copy(), lst.copy()
             expected = _filter_energy_plain(expected_est, expected_lst, p, h, n, capacity)
             actual_est, actual_lst = est.copy(), lst.copy()
@@ -207,6 +205,17 @@ class TestCumulativeEnergy(PropagatorTest):
             found.append(sorted(tuple(solution[:5]) for solution in solver.find_all()))
         assert len(found[0]) > 0
         assert found[0] == found[1]
+
+    def test_the_debug_mode_accepts_the_explanations(self) -> None:
+        # the debug mode calls the propagator on assignments, so a call must refuse an overload of fixed starts too
+        durations = [2, 5, 3]
+        problem = Problem([(0, 10 - d) for d in durations])
+        constants = problem.add_variables([*durations, 3, 2, 3, 3])
+        variables = [*range(3), *range(constants, constants + 7)]
+        problem.add_propagator(ALG_CUMULATIVE_GENERAL, variables)
+        problem.add_propagator(ALG_CUMULATIVE_ENERGY, variables, redundant=True)
+        # the order of the three tasks is free, and they have no slack: 2 + 5 + 3 = 10
+        assert len(LcgSolver(problem, debug=True, log_level="ERROR").find_all()) == 6
 
 
 def _filter_energy_plain(est: np.ndarray, lst: np.ndarray, p: np.ndarray, h: np.ndarray, n: int, capacity: int) -> bool:
