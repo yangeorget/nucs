@@ -12,6 +12,8 @@
 ###############################################################################
 from itertools import pairwise
 
+import pytest
+
 from nucs.constants import EVENT_MASK_MAX, EVENT_MASK_MIN, EVENT_MASK_MIN_MAX, EVENT_MASK_NB, EVENT_NB
 from nucs.problems.problem import (
     BUCKET_NB,
@@ -29,7 +31,10 @@ from nucs.propagators.propagators import (
     ALG_LEQ_C,
     ALG_LINEAR_LEQ_C,
     ALG_LINEAR_NEQ_C,
+    ALG_MEMBER,
     ALG_NEQ,
+    ALG_NVALUE,
+    ALG_RELATION,
     watchers,
 )
 from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
@@ -118,6 +123,26 @@ class TestProblem:
         assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [0, 3, 1]
         # only alldifferent has a variable more than once
         assert problem.propagator_infos[:, INFO_COPIES].tolist() == [0, 1, 0]
+
+    @pytest.mark.parametrize(
+        "algorithm,variable_nb,parameters,priority",
+        [
+            (ALG_MEMBER, 1, list(range(0, 200, 2)), 0),
+            (ALG_RELATION, 4, [0, 0, 0, 0, 1, 1, 1, 1] * 50, 1),
+            (ALG_NVALUE, 31, [], 2),
+            (ALG_ALLDIFFERENT, 4, [], 3),
+            (ALG_ALLDIFFERENT, 31, [], 4),
+        ],
+    )
+    def test_init_propagator_infos_measured_ranks(
+        self, algorithm: int, variable_nb: int, parameters: list[int], priority: int
+    ) -> None:
+        # a large table and a large set run early, and alldifferent runs late: these ranks are measured, and they are not
+        # the costs (design/propagators.md, "The queue")
+        problem = Problem([(0, 200)] * variable_nb)
+        problem.add_propagator(algorithm, range(variable_nb), parameters)
+        problem.init()
+        assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [priority]
 
     def test_init_propagator_infos_redundant_constraints_run_last(self) -> None:
         problem = Problem([(0, 1)] * 3)

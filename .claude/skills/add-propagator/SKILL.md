@@ -32,8 +32,8 @@ the `write-python-code` skill. The jitted functions follow the `write-numba-frie
 
 ```python
 def get_complexity_<name>(n: int, parameters: NDArray) -> int:
-    # plain Python: an estimate of the work, which sets the order of the propagation queue; only the relative size
-    # is important
+    # plain Python: an estimate of the work, which sets the order of the propagation queue; only a factor of 4 or more
+    # is important, and the best rank is not always the cost (design/propagators.md, "The queue")
 
 
 @njit(cache=True)

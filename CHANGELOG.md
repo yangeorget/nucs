@@ -8,6 +8,23 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Changed
+
+- **The propagators of `relation`, `member`, `nvalue` and `alldifferent` have a new rank in the propagation queue.**
+  Their ranks are now measured, and not the theoretical cost of a call: `relation`, `member` and `nvalue` run earlier,
+  and `alldifferent` runs later, so the solver makes fewer calls. With `BacktrackSolver`, 113 instances of the MiniZinc
+  Challenge that have one of these constraints take 0.92 of the time on average, with the same search: 0.61 on `p1f`,
+  0.69 on `fast-food` and `opt-cryptanalysis`, and 1.05 at most on `spot5`. With `LcgSolver`, the search changes, and
+  the results are neither better nor worse. The Python examples do not change (#402).
+
+### Fixed
+
+- **An `alldifferent` or a `gcc` with no variable is accepted.** It raised `ValueError: expected a positive input`, also
+  through MiniZinc, for example for `alldifferent([])`: the challenge model `crosswords` could not be solved. An
+  `alldifferent` with fewer than two variables is now not posted, because it is always true. A `gcc` with no variable
+  has no solution when a value must be taken. Found with a compilation of one instance of each challenge problem
+  (#402).
+
 ## 22.0.1
 
 ### Fixed

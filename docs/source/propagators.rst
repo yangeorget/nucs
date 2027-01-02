@@ -60,9 +60,15 @@ This function returns an event mask.
 :code:`get_complexity` function
 ###############################
 
-This function returns the amortized complexity of the propagator's :code:`compute_domains` method.
+This function returns an estimate of the work of the propagator's :code:`compute_domains` method, as an integer.
 
-These complexities are used to sort the propagators and ensure that the cheapest propagators are evaluated first.
+NuCS uses it only to order the calls: the propagators with a small complexity run first, and the others then see all
+their changes. There are eight ranks, and the next rank starts when the complexity is four times larger. So only a large
+difference is important.
+
+Start with the number of operations of one call. Then measure your model with other values, because the best order is
+not always that of the costs. A propagator that removes many values can be better early, and a propagator with many
+variables can be better late.
 
 
 :code:`is_vacuous` function

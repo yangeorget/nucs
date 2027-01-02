@@ -43,12 +43,26 @@ propagator is its priority: `compute_priority` makes it from the result of `get_
 when the problem is built. So the cheap propagators run before the costly ones, which then see all that the cheap ones
 removed. A propagator is in the queue at most one time.
 
+**The complexity is a rank, not the cost of a call.** An order is good when it avoids calls, and the cost alone does not
+tell it: the exact measured costs give the same time as the declared ones
+([experiments](experiments.md#the-rank-of-a-propagator-in-the-queue)). Two other properties have an effect. A propagator
+that removes many values must run early, also when it is costly: each propagator that runs before it must run again
+after it. A propagator with many variables must run late, also when it is cheap: each of the others wakes it, and one
+late call sees all their changes. So four formulas are measured ranks:
+
+| propagator | complexity | the work of a call |
+|---|---|---|
+| `relation` | `n` | goes with the number of tuples |
+| `member`, `member_reif`, `member_imp` | 1 | goes with the number of values |
+| `nvalue` | `n` | a sort, then one pass |
+| `alldifferent` | `16 * n` | a sort, then some passes |
+
 The last bucket is also for the *redundant* constraints: those that follow from other constraints of the problem, and
 that only add pruning (`Problem.add_propagator(..., redundant=True)`). An example is the `alldifferent` on each side of
-an `inverse`. On the models of the challenge, its Hall intervals remove something in 5.4% of its calls at most. By its
-complexity, it can come before `inverse`, and then it does again most of the work that `inverse` must do in all cases.
-In the last bucket, it runs only when the other buckets are empty. The bucket is not reserved: the most expensive
-propagators are there too, and the order between them is first in, first out. The fixpoint is the same, so the tree of
+an `inverse`. On the models of the challenge, its Hall intervals remove something in 5.4% of its calls at most. Before
+`inverse`, it would do again most of the work that `inverse` must do in all cases. In the last bucket, it runs only when
+the other buckets are empty. The bucket is not reserved: the most expensive propagators are there too, and the order
+between them is first in, first out. The fixpoint is the same, so the tree of
 `BacktrackSolver` is the same when the heuristics do not use the failures. `LcgSolver` gets other explanations, so its
 tree changes ([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)). The energetic rule of
 `cumulative` is there too: `cumulative_energy` runs after `cumulative_general`, and can [skip calls](#hint-cells). From
