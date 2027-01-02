@@ -188,11 +188,28 @@ class TestCumulativeGeneral(PropagatorTest):
     ) -> None:
         self.assert_explain(compute_domains_cumulative_general, domains, [], literal, expected_rows)
 
-    @pytest.mark.parametrize("capacity,vacuous", [((3, 4), True), ((2, 4), False)])
-    def test_is_vacuous(self, capacity: tuple[int, int], vacuous: bool) -> None:
-        # the third task has no duration, so its demand does not count
-        domains = [(0, 9), (0, 9), (0, 9), (1, 2), (1, 2), (0, 0), (1, 1), (0, 2), (5, 5), capacity]
+    @pytest.mark.parametrize(
+        "domains,vacuous",
+        [
+            # the third task has no duration, so its demand does not count: 1 + 2 units at most
+            ([(0, 3), (0, 3), (0, 3), (1, 2), (1, 2), (0, 0), (1, 1), (0, 2), (5, 5), (3, 4)], True),
+            ([(0, 3), (0, 3), (0, 3), (1, 2), (1, 2), (0, 0), (1, 1), (0, 2), (5, 5), (2, 4)], False),
+            # no task has a duration: a negative capacity is violated by a use of 0
+            ([(0, 3), (0, 3), (0, 0), (0, 0), (9, 9), (9, 9), (0, 0)], True),
+            ([(0, 3), (0, 3), (0, 0), (0, 0), (9, 9), (9, 9), (-1, -1)], False),
+        ],
+    )
+    def test_is_vacuous(self, domains: list[tuple[int, int]], vacuous: bool) -> None:
         assert is_vacuous_cumulative_general(len(domains), [], domains) == vacuous
+        problem = Problem(domains)
+        problem.add_propagator(ALG_CUMULATIVE_GENERAL, range(len(domains)))
+        assert problem.propagator_nb == (0 if vacuous else 1)
+        if vacuous:  # post the propagator without the check: it must remove no solution
+            posted = Problem(domains)
+            posted.propagators.append((list(range(len(domains))), ALG_CUMULATIVE_GENERAL, []))
+            posted.propagator_nb += 1
+            dropped_solution_nb = len(BacktrackSolver(problem, log_level="ERROR").find_all())
+            assert len(BacktrackSolver(posted, log_level="ERROR").find_all()) == dropped_solution_nb
 
     def test_find_all(self) -> None:
         # two tasks of 1 unit of time in 0..2 on a capacity of 1: 6 schedules when both have a demand, 9 in each of the

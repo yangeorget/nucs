@@ -773,8 +773,8 @@ this part gives the ideas behind them. The propagators have the prefix `ALG_` in
 | `ARG_MAX`, `ARG_MIN` | `explain_arg_extremum` | [5.3] |
 | `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `ALLDIFFERENT_VALUES`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE`, `CUMULATIVE_GENERAL`, `CUMULATIVE_ENERGY` | `explain_<name>` | [5.3] |
 
-The other propagators have the naive explanation, for example `CUMULATIVE`, `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and
-`RELATION`. For `RELATION`, see [5.4].
+The other propagators have the naive explanation, for example `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and `RELATION`. For
+`RELATION`, see [5.4].
 
 **Which one to write next.** The statistics count the explanations of each propagator
 (`LCG_PROPAGATOR_EXPLANATION_NB_<NAME>`). A propagator with the naive explanation and a large share of the explanations
@@ -921,9 +921,6 @@ measurements).
   energy first removes tasks, then makes the bounds of the others weaker. When a start has no value left, two intervals
   explain the failure, one for each bound. Naive when two copies of a variable disagree.
 - **`MUL_EQ`**, `x * y = z`. By deletion only: no bound that is left can be removed.
-
-`CUMULATIVE` and `CUMULATIVE_VAR`, which have the two rules in one propagator, have the naive explanation. `fzn-nucs`
-does not use them.
 
 ### 5.4 Clauses on the values of the variables
 

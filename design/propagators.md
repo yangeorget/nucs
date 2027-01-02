@@ -76,7 +76,7 @@ its calls.
 
 **An entailment claim has the same trap.** A propagator that is not idempotent can bind the last variables itself. It made
 its tests on the bounds that it read, so it cannot say that the new ones satisfy the constraint. And the engine never
-calls an entailed propagator again. So `cumulative` and `diffn` count the bound variables before they filter.
+calls an entailed propagator again. So `cumulative_general` and `diffn` count the bound variables before they filter.
 
 So do not assume idempotence: test it. `assert_sound_against_brute_force` (`tests/propagators/propagator_test.py`) makes
 the second call.
@@ -90,7 +90,7 @@ leave work: a rule changes a variable that the pass already did. There are two c
 | before the next pass | the cheaper propagators run, and one of them can fail first | nothing |
 | the cost of one more pass | a full call: the queue, the gather, the write-back | the pass only |
 | the explanations of `LcgSolver` | nothing special | a bound can come from a bound that the same call changed, and the rule of one pass [does not explain it](lcg.md#52-linear-inequalities) |
-| examples | `bin_packing_load`, `cumulative`, `cumulative_energy`, `cumulative_general`, `cumulative_var`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
+| examples | `bin_packing_load`, `cumulative_energy`, `cumulative_general`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
 
 The loop is better when a pass is cheap: with it, `linear_eq_c` makes 28% to 49% fewer calls. A propagator that filters
 each variable one time, from data that the call does not change, is idempotent with no loop.

@@ -15,6 +15,13 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   tasks must use in an interval of time with the energy of the resource. When it finds nothing in some calls, it skips
   the next ones, so alone it does not check the constraint. It has its own explanation for `LcgSolver`.
 
+### Removed
+
+- **`ALG_CUMULATIVE` and `ALG_CUMULATIVE_VAR`, with their module `nucs.propagators.cumulative_propagator`.** Use
+  `ALG_CUMULATIVE_GENERAL`, whose durations, demands and capacity are variables, and add `ALG_CUMULATIVE_ENERGY` to keep
+  the energetic reasoning. The two together are at least as fast, and have short explanations for `LcgSolver`. See
+  [Migrating from 21.x](#migrating-from-21x).
+
 ### Changed
 
 - **`cumulative` and `diffn` are faster in FlatZinc.** `fzn-nucs` posts `ALG_CUMULATIVE_GENERAL` for each `cumulative`,
@@ -25,8 +32,9 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   worse with `BacktrackSolver`. With `-f`, 31 are better and 9 are worse (39 proofs, before 33). `diffn_packing`
   takes 35 ms (before, 160 ms). A `.fzn` file that an earlier version made with `nucs_cumulative_var` or
   `nucs_cumulative_general` must be made again from its model.
-- **The energetic reasoning of `ALG_CUMULATIVE` and `ALG_CUMULATIVE_VAR` is faster.** It costs O(n² log n) in place of
-  O(n³), with the same filtering: the `square` example with 21 squares takes 4 ms (before, 11 ms).
+- **`SquarePlacementProblem` uses `ALG_CUMULATIVE_GENERAL` and `ALG_CUMULATIVE_ENERGY`.** Its solutions have the sizes,
+  the height and the width after the coordinates, because they are bound variables now. With 21 squares, the search takes
+  3 ms (before, 10 ms).
 
 ### Fixed
 
@@ -40,6 +48,28 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
   made.
 - **`LcgSolver` can search again after an exception in an explain function.** The marks of the conflict stayed, and the
   next search of the same solver could lose solutions.
+
+### Migrating from 21.x
+
+One thing can break a working 21.x program, and it fails at the import: `ALG_CUMULATIVE` and `ALG_CUMULATIVE_VAR` are no
+longer there. The constants go from the parameters to bound variables, in this order: the starts, the durations, the
+demands, the capacity.
+
+```python
+# 21.x
+problem.add_propagator(ALG_CUMULATIVE, starts, [*durations, *demands, capacity])
+
+# 22.0
+constants = problem.add_variables([*durations, *demands, capacity])
+variables = [*starts, *range(constants, constants + 2 * len(starts) + 1)]
+problem.add_propagator(ALG_CUMULATIVE_GENERAL, variables)
+problem.add_propagator(ALG_CUMULATIVE_ENERGY, variables, redundant=True)
+```
+
+- **From `ALG_CUMULATIVE_VAR`**, the durations are variables already: add only `[*demands, capacity]`.
+- **A solution is longer**: the values of the new variables come after those of the old ones.
+- **The energetic reasoning is optional.** `ALG_CUMULATIVE_GENERAL` checks the constraint. `ALG_CUMULATIVE_ENERGY` only
+  adds pruning, which packing problems need most.
 
 ## 21.1.0
 
