@@ -84,7 +84,7 @@ start an idempotent propagator again because of its own changes.
    the constraint as a solution.
 2. When the second call changes something, choose one of two ways:
    - Loop to the fixpoint in the call, and keep `idempotent=True`, when one pass is cheap (`linear_eq_c`).
-   - Register with `idempotent=False` when one pass is costly (`cumulative`, `diffn`, `disjunctive`, `regular`).
+   - Register with `idempotent=False` when one pass is costly (`cumulative_general`, `diffn`, `disjunctive`, `regular`).
 
 ### Optional declarations
 

@@ -72,14 +72,6 @@ from nucs.propagators.cumulative_general_propagator import (
     get_triggers_cumulative_general,
     is_vacuous_cumulative_general,
 )
-from nucs.propagators.cumulative_propagator import (
-    compute_domains_cumulative,
-    compute_domains_cumulative_var,
-    get_complexity_cumulative,
-    get_complexity_cumulative_var,
-    is_vacuous_cumulative,
-    is_vacuous_cumulative_var,
-)
 from nucs.propagators.diffn_propagator import compute_domains_diffn
 from nucs.propagators.disjunctive_propagator import (
     compute_domains_disjunctive,
@@ -628,13 +620,6 @@ ALG_COUNT_LEQ_C = register_propagator(
     get_state_fct=get_state_count,
     reports_changes=True,
 )
-ALG_CUMULATIVE = register_propagator(
-    get_triggers_min_max,
-    get_complexity_cumulative,
-    compute_domains_cumulative,
-    is_vacuous_cumulative,
-    idempotent=False,
-)
 ALG_CUMULATIVE_ENERGY = register_propagator(
     get_triggers_cumulative_general,
     get_complexity_cumulative_general,
@@ -654,13 +639,6 @@ ALG_CUMULATIVE_GENERAL = register_propagator(
     get_state_fct=get_state_cumulative_general,
     reports_changes=True,
     explain_fct=explain_cumulative_general,
-)
-ALG_CUMULATIVE_VAR = register_propagator(
-    get_triggers_min_max,
-    get_complexity_cumulative_var,
-    compute_domains_cumulative_var,
-    is_vacuous_cumulative_var,
-    idempotent=False,
 )
 ALG_DIFFN = register_propagator(get_triggers_min_max, get_complexity_quadratic, compute_domains_diffn, idempotent=False)
 ALG_DISJUNCTIVE = register_propagator(

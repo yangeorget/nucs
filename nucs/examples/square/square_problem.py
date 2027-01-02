@@ -16,7 +16,7 @@ from numpy.typing import NDArray
 
 from nucs.heuristics.heuristics import DOM_HEURISTIC_MIN_VALUE, VAR_HEURISTIC_SMALLEST_MINIMAL_VALUE
 from nucs.problems.problem import Problem
-from nucs.propagators.propagators import ALG_CUMULATIVE, ALG_DIFFN
+from nucs.propagators.propagators import ALG_CUMULATIVE_ENERGY, ALG_CUMULATIVE_GENERAL, ALG_DIFFN
 from nucs.solvers.searches import Search
 
 
@@ -26,7 +26,8 @@ class SquarePlacementProblem(Problem):
 
     Squares of given sizes are packed with no overlap into a ``width`` by ``height`` rectangle. One corner ``(x_i,
     y_i)`` per square; a diffn constraint keeps the squares disjoint, and two redundant cumulative constraints, one per
-    axis, make the propagation strong.
+    axis, make the propagation strong. The cumulative propagators read the sizes as variables, so the problem has bound
+    variables for the sizes, the height and the width, after the coordinates.
     """
 
     def __init__(self, width: int, height: int, sizes: list[int]) -> None:
@@ -54,10 +55,13 @@ class SquarePlacementProblem(Problem):
         xs = list(range(n))
         ys = list(range(n, 2 * n))
         self.add_propagator(ALG_DIFFN, xs + ys, self.sizes + self.sizes)
-        # at each column, the heights of the covering squares fit in the height
-        self.add_propagator(ALG_CUMULATIVE, xs, self.sizes + self.sizes + [height])
-        # at each row, the widths of the covering squares fit in the width
-        self.add_propagator(ALG_CUMULATIVE, ys, self.sizes + self.sizes + [width])
+        first_size = self.add_variables([*self.sizes, height, width])
+        sizes = list(range(first_size, first_size + n))
+        # at each column, the heights of the covering squares fit in the height; at each row, their widths in the width
+        for starts, capacity in ((xs, first_size + n), (ys, first_size + n + 1)):
+            variables = [*starts, *sizes, *sizes, capacity]
+            self.add_propagator(ALG_CUMULATIVE_GENERAL, variables)
+            self.add_propagator(ALG_CUMULATIVE_ENERGY, variables, redundant=True)
 
     def recommended_searches(self) -> list[Search]:
         """
