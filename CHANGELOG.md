@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 22.0.1
+
 ### Fixed
 
 - **The Golomb example prints the marks of the ruler.** With 4 marks, it printed `[1, 4, 6, 3]`: mark 0 was missing, and
