@@ -33,6 +33,7 @@ from nucs.propagators.alldifferent_propagator import (
     explain_alldifferent,
     get_complexity_alldifferent,
     get_state_alldifferent,
+    is_vacuous_alldifferent,
 )
 from nucs.propagators.alldifferent_values_propagator import (
     compute_domains_alldifferent_values,
@@ -565,6 +566,7 @@ ALG_ALLDIFFERENT = register_propagator(
     get_triggers_min_max,
     get_complexity_alldifferent,
     compute_domains_alldifferent,
+    is_vacuous_alldifferent,
     get_state_fct=get_state_alldifferent,
     reports_changes=True,
     explain_fct=explain_alldifferent,
@@ -762,11 +764,9 @@ ALG_LEXLEQ = register_propagator(
 ALG_MAX_EQ = register_propagator(
     get_triggers_min_max, get_complexity_linear, compute_domains_max_eq, explain_fct=explain_max_eq
 )
-ALG_MEMBER = register_propagator(get_triggers_min_max, get_complexity_parameter_nb, compute_domains_member)
-ALG_MEMBER_IMP = register_propagator(
-    get_triggers_condition_min, get_complexity_parameter_nb, compute_domains_member_imp
-)
-ALG_MEMBER_REIF = register_propagator(get_triggers_min_max, get_complexity_parameter_nb, compute_domains_member_reif)
+ALG_MEMBER = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_member)
+ALG_MEMBER_IMP = register_propagator(get_triggers_condition_min, get_complexity_constant, compute_domains_member_imp)
+ALG_MEMBER_REIF = register_propagator(get_triggers_min_max, get_complexity_constant, compute_domains_member_reif)
 ALG_MIN_EQ = register_propagator(
     get_triggers_min_max, get_complexity_linear, compute_domains_min_eq, explain_fct=explain_min_eq
 )
@@ -809,7 +809,7 @@ ALG_NEQ_REIF = register_propagator(
 )
 ALG_NVALUE = register_propagator(
     get_triggers_min_max,
-    get_complexity_quadratic,
+    get_complexity_linear,
     compute_domains_nvalue,
     get_state_fct=get_state_nvalue,
     reports_changes=True,
@@ -826,7 +826,7 @@ ALG_REGULAR = register_propagator(
 )
 ALG_RELATION = register_propagator(
     get_triggers_min_max,
-    get_complexity_parameter_nb,
+    get_complexity_linear,
     compute_domains_relation,
     get_state_fct=get_state_relation,
     reports_changes=True,

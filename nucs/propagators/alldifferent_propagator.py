@@ -10,7 +10,6 @@
 #
 # Copyright 2024-2027 - Yan Georget
 ###############################################################################
-import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -39,6 +38,9 @@ def get_complexity_alldifferent(n: int, parameters: NDArray) -> int:
     """
     Returns the time complexity of the propagator as an int.
 
+    The factor is a measured rank, not the cost of a call: a late call sees the changes of many other propagators, and
+    makes the calls between them unnecessary.
+
     :param n: the number of variables
     :type n: int
     :param parameters: the parameters, unused here
@@ -47,7 +49,26 @@ def get_complexity_alldifferent(n: int, parameters: NDArray) -> int:
     :return: an int
     :rtype: int
     """
-    return int(n * math.log(n))
+    return 16 * n
+
+
+def is_vacuous_alldifferent(n: int, parameters: Sequence[int], domains: Sequence[tuple[int, int]]) -> bool:
+    """
+    Returns whether the constraint is vacuous: it compares two variables, so with zero or one variable it always holds.
+
+    compute_domains_alldifferent needs this check: it reads the first variable, so it must have at least one.
+
+    :param n: the number of variables
+    :type n: int
+    :param parameters: the parameters, unused here
+    :type parameters: Sequence[int]
+    :param domains: the initial domains, unused here
+    :type domains: Sequence[tuple[int, int]]
+
+    :return: True when no assignment can violate the constraint
+    :rtype: bool
+    """
+    return n < 2
 
 
 def get_state_alldifferent(n: int, parameters: Sequence[int]) -> tuple[int, int]:

@@ -21,6 +21,8 @@ from nucs.problems.problem import Problem
 from nucs.propagators.alldifferent_propagator import SORT_MAX_N
 from nucs.propagators.gcc_propagator import compute_domains_gcc, get_state_gcc, is_vacuous_gcc
 from nucs.propagators.propagators import ALG_GCC
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
+from nucs.solvers.lcg.lcg_solver import LcgSolver
 from tests.propagators.propagator_test import PropagatorTest, random_bounds
 
 
@@ -121,6 +123,16 @@ class TestGCC(PropagatorTest):
         problem = Problem([(-1, 3)] * 2)
         problem.add_propagator(ALG_GCC, range(2), [0, 0, 0, 2, 2])
         assert problem.propagator_nb == 0
+
+    @pytest.mark.parametrize("solver_class", [BacktrackSolver, LcgSolver])
+    @pytest.mark.parametrize("parameters,solution_nb", [([0, 0, 0, 1, 1], 2), ([0, 1, 0, 1, 1], 0)])
+    def test_no_variable(
+        self, solver_class: type[BacktrackSolver | LcgSolver], parameters: list[int], solution_nb: int
+    ) -> None:
+        # with no variable, a value that must be taken is a contradiction, and the other capacities always hold
+        problem = Problem([(0, 1)])
+        problem.add_propagator(ALG_GCC, [], parameters)
+        assert sum(1 for _ in solver_class(problem).solve()) == solution_nb
 
     def test_a_binding_capacity_is_not_treated_as_vacuous(self) -> None:
         """

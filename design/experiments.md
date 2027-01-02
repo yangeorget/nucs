@@ -62,6 +62,7 @@ date and a link to the new entry.
 | [`regular`: only the reached states of a layer](#regular-only-the-reached-states-of-a-layer) | 2026-12-25 | adopted, 2.52× | one table in place of two (no difference) |
 | [A native `cumulative` with variable demands](#a-native-cumulative-with-variable-demands) | 2027-01-01 | adopted, 27 proofs in place of 16 with `-f` | the decomposition; the naive explanation |
 | [An energetic rule that waits](#an-energetic-rule-that-waits) | 2027-01-02 | adopted, 34 complete runs in place of 26 with `--lcg` | timetabling only; the rule at each call |
+| [The rank of a propagator in the queue](#the-rank-of-a-propagator-in-the-queue) | 2027-01-02 | adopted for `relation`, `member`, `nvalue` and `alldifferent`, 0.92 of the time on the models that have one of them | the exact measured costs; the arity; one FIFO queue; fewer buckets; new ranks for `if_then_else`, `gcc`, `element_l_eq`, `regular` and `diffn` |
 
 **The search**
 
@@ -1525,3 +1526,80 @@ controls `queens_12` and `nvalue_assign` are at 1.00, with the same trees.
 
 **A lesson.** A rule that is necessary on a few models and useless on the others does not need a choice for each model:
 the propagator can measure its own use. This is possible only because another propagator checks the constraint.
+
+### The rank of a propagator in the queue
+
+*2027-01-02, #402.* **Adopted.** New ranks for four propagators: 0.92 of the time with `BacktrackSolver` on 113
+instances of the problems that have one of them, with the same trees. Neutral with `LcgSolver`.
+
+The bucket of a propagator comes from `get_complexity_*`. The formulas were theoretical, with no constant factor. The
+question was if realistic ones are faster.
+
+**The costs.** The cycle counter of the processor gave the time of 3.6 billion calls, on one instance of each of 186
+problems of the challenge. A call with two or three variables costs 13 to 60 ns. Almost all the others grow slower than
+their number of variables: 15·n^0.63 ns for `linear_eq_c`, 50·n^0.78 for `alldifferent`, 10.6·n^0.83 for
+`cumulative_general`. The declared order was often wrong: with 31 variables, `nvalue` costs 152 ns and had the
+complexity 961, and `gcc` with 8 variables costs 450 ns and had the complexity 16.
+
+**The exact costs give nothing.** The order is data, so one process can compare many orders on the same number of
+choices. The table gives the time against the declared formulas, on 87 models. The same order two times gives 0.998.
+
+| order | time | 5% faster or slower | extremes |
+|---|---|---|---|
+| the measured cost of each propagator, one bucket for a factor of 4 | 1.010 | 21, 24 | 0.49, 3.64 |
+| the same, one bucket for a factor of 2.5 | 0.990 | 24, 18 | 0.49, 1.82 |
+| the number of variables | 0.994 | 15, 16 | 0.44, 1.72 |
+| the buckets 0 to 2 together | 0.989 | 19, 13 | 0.44, 2.33 |
+| one FIFO queue | 1.13 | 25, 41 | 0.49, 7.37 |
+| the inverse order | 1.66 | | up to 17.9 |
+
+The best of 13 orders for each model gives 0.87, so the order is important, but no simple rule finds it.
+
+**Then one propagator at a time.** Each corrected formula was measured alone, on the models where it changes a bucket.
+The formulas were chosen on 142 models at most, then measured one time on 124 new instances of the same problems:
+
+| formula | before | after | new instances | 5% faster or slower |
+|---|---|---|---|---|
+| `relation` | number of parameters | `n` | 0.977 | 22, 7 |
+| `member`, `member_reif`, `member_imp` | number of values | 1 | 0.983 | 15, 8 |
+| `nvalue` | `n * n` | `n` | 1.000 | 8, 11 |
+| `alldifferent` | `n log n` | `16 * n` | 0.961 | 25, 6 |
+| the four together | | | 0.924 | 39, 6 |
+
+The same order two times gives 1.002 on these instances, with 4 faster and 8 slower. 8 other instances are too short to
+measure. 3 instances of `celar` are not counted for `member`, because one failure differs: `abs_eq` does not wake on the
+minimum of the absolute value, so what it removes depends on the order. By problem, the four together give 0.913: 14
+problems of 36 are 5% faster, and none is 5% slower. The best are `p1f` (0.61), `p1f-pjs` (0.67), `fast-food` and
+`opt-cryptanalysis` (0.69), `celar` (0.74) and `costas-array` (0.82), and the worst is `spot5` (1.05). `nvalue` is in
+few models: it gives 0.96 on the 12 that have it, and 0.853 on `nvalue_assign` with the speed protocol.
+
+**Why.** The time of a call does not change, and the number of calls does. On `opt-cryptanalysis`, an early `relation`
+makes 0.61 of its calls, and `linear_eq_c` 0.37. On `fast-food`, an early `member` makes 1.10 of its calls, and the
+others 0.56 to 0.68. On `p1f-pjs`, a late `alldifferent` makes 0.55 of its calls. `relation` is one of the most costly
+propagators and must run early, and `alldifferent` is cheaper and must run late: the cost alone cannot give this order.
+
+**With `LcgSolver`,** the order changes the explanations, so the tree too. 5 s and 4 s for each run, random orders of
+the constraints:
+
+| | runs won, lost, equal | complete runs, time |
+|---|---|---|
+| `--lcg`, 82 models, 2 orders | 9, 6, 149 | 17 pairs, 0.91 |
+| `-f`, 82 models, 2 orders | 20, 32, 112 | 31 pairs, 1.07 |
+| `-f`, 64 of them, 4 new orders | 59, 49, 148 | 55 pairs, 1.07 |
+
+The two samples of `-f` together are 79 won and 81 lost. The median of the 86 pairs is 1.005. Alone, no formula is
+worse: 13 won and 8 lost for `relation`, 40 and 39 for `member`, 10 and 17 for `alldifferent`, 3 and 1 for `nvalue`.
+
+**The speed protocol,** 8 runs: the Python examples `all_interval_12`, `golomb_10`, `golomb_11`, `quasigroup_5_12`,
+`tsp_gr17` and `tsp_gr21` are at 0.996 to 1.004 with the same trees, as the control `queens_12` (0.999).
+
+**What lost.**
+
+- **A rank by cost for the other propagators.** It wins on some models and loses on others: `if_then_else` (0.50 on
+  `tiny-cvrp`, 1.11 on `fox-geese-corn`), `gcc` (0.90 to 1.55), `element_l_eq` (0.49 to 1.41), `regular` and `diffn`.
+- **`alldifferent` with a smaller factor:** 1.000 for `2.5 * n`, 0.983 for `5 * n`, 0.976 for `10 * n`, against 0.968
+  for `20 * n`, on 142 models. Always in the bucket 5: 0.961, but 1.12 on one problem.
+- **`relation` by the square root of its number of parameters:** 0.871, against 0.844 in the bucket 2 and 0.835 in the
+  bucket 1, on 34 models.
+
+**Lesson.** A complexity that is more exact is not a better one. Move one propagator at a time, and count the calls.
