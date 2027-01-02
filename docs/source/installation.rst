@@ -119,7 +119,7 @@ Produces the following output:
        'PROPAGATOR_FILTER_NB_SUM_EQ': 986550,
        'PROPAGATOR_FILTER_NO_CHANGE_NB_SUM_EQ': 223034
    }
-   [1, 6, 10, 23, 26, 34, 41, 53, 55, 5]
+   [0, 1, 6, 10, 23, 26, 34, 41, 53, 55]
 
 
 **********************
