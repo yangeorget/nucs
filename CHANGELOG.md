@@ -8,6 +8,8 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+## 22.0.0
+
 ### Added
 
 - **`ALG_CUMULATIVE_ENERGY`: energetic reasoning for a `cumulative`, as a redundant constraint.** Post it with
