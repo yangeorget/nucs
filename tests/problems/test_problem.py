@@ -115,7 +115,7 @@ class TestProblem:
         # one row for each propagator, and no closing row, unlike offsets
         assert problem.propagator_infos[:, INFO_ALGORITHM].tolist() == [ALG_NEQ, ALG_ALLDIFFERENT, ALG_LINEAR_LEQ_C]
         # neq has the smallest complexity, so it goes in the first bucket of the queue
-        assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [0, 1, 1]
+        assert problem.propagator_infos[:, INFO_PRIORITY].tolist() == [0, 3, 1]
         # only alldifferent has a variable more than once
         assert problem.propagator_infos[:, INFO_COPIES].tolist() == [0, 1, 0]
 

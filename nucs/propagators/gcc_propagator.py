@@ -41,7 +41,7 @@ def get_complexity_gcc(n: int, parameters: NDArray) -> int:
     :return: an int
     :rtype: int
     """
-    return int(n * math.log(n))
+    return int(n * math.log(max(n, 1)))
 
 
 def get_state_gcc(n: int, parameters: Sequence[int]) -> tuple[int, int]:
@@ -588,6 +588,8 @@ def compute_domains_gcc(domains: NDArray, parameters: NDArray, prop_state: NDArr
     prop_state[STATE_REPORT] = 0  # raised at each write below; the engine skips the scan while it stays 0
     if _is_entailed(domains, parameters, m, possible, fixed):
         return PROP_ENTAILMENT
+    if n == 0:  # some value has a lower capacity of 1 or more, and no variable can take it
+        return PROP_INCONSISTENCY
     cold = prop_state[1] == 0  # the block is zero at init
     if cold:
         prop_state[1] = 1

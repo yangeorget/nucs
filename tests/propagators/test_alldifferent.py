@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from nucs.constants import DOMAIN_MAX, DOMAIN_MIN, PROP_CONSISTENCY, PROP_INCONSISTENCY
+from nucs.problems.problem import Problem
 from nucs.propagators.alldifferent_propagator import (
     SORT_MAX_N,
     argsort_into,
@@ -28,6 +29,8 @@ from nucs.propagators.alldifferent_propagator import (
     path_min,
     path_set,
 )
+from nucs.propagators.propagators import ALG_ALLDIFFERENT
+from nucs.solvers.backtrack.backtrack_solver import BacktrackSolver
 from tests.propagators.propagator_test import PropagatorTest
 
 
@@ -118,6 +121,16 @@ class TestAlldifferent(PropagatorTest):
         self.assert_compute_domains(
             compute_domains_alldifferent, domains, parameters, consistency_result, expected_domains
         )
+
+    @pytest.mark.parametrize("variables,propagator_nb,solution_nb", [([], 0, 4), ([0], 0, 4), ([0, 1], 1, 2)])
+    def test_an_alldifferent_under_two_variables_is_not_posted(
+        self, variables: list[int], propagator_nb: int, solution_nb: int
+    ) -> None:
+        # the propagator reads its first variable, so with no variable a call crashes the process
+        problem = Problem([(0, 1), (0, 1)])
+        problem.add_propagator(ALG_ALLDIFFERENT, variables)
+        assert problem.propagator_nb == propagator_nb
+        assert sum(1 for _ in BacktrackSolver(problem).solve()) == solution_nb
 
     @pytest.mark.parametrize(
         "root,parameters",
