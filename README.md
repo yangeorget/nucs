@@ -1,5 +1,3 @@
-![NucS logo](https://raw.githubusercontent.com/yangeorget/nucs/main/assets/nucs.png)
-
 ![pypi version](https://img.shields.io/pypi/v/nucs?color=blue&label=pypi%20version&logo=pypi&logoColor=white)
 ![pypi downloads](https://img.shields.io/pypi/dm/NUCS)
 
@@ -17,7 +15,7 @@ Optimization Problems (COP).
 
 - **Simple**: `pip install nucs`, then a few lines of Python for a model. There is no C++ or Java to install.
 - **Fast**: [Numba](https://numba.pydata.org/) compiles the propagators, the heuristics and the search to machine code, on
-  [NumPy](https://numpy.org/) arrays. NuCS is [competitive](#how-fast-is-it) with state-of-the-art solvers.
+  [NumPy](https://numpy.org/) arrays. NuCS is competitive with state-of-the-art solvers.
 - **Full-featured**: more than 60 [propagators](#propagators), a solver that [learns from its
   failures](#lazy-clause-generation), restarts, large neighborhood search, and a [MiniZinc](#minizinc) adapter.
 - **Open**: you can write your own propagators, heuristics and consistency algorithms in Python. Numba compiles them in
@@ -87,30 +85,6 @@ python -m nucs.examples.golomb -n 10 --log-level WARNING
 ```
 
 ![golomb](https://raw.githubusercontent.com/yangeorget/nucs/main/assets/golomb.gif)
-
-## How fast is it?
-
-We compared NuCS, with its `LcgSolver`, with other solvers on 39 instances of the
-[MiniZinc Challenge](https://www.minizinc.org/challenge/) 2023 and 2024. The table gives the number of instances where
-NuCS is better, equal or worse:
-
-| NuCS against | learns clauses | better | equal | worse |
-|---|---|---|---|---|
-| Choco 6.0.5 | no | 17 | 15 | 6 |
-| Gecode 6.4.0 | no | 14 | 17 | 8 |
-| Choco 6.0.5 with `-lcg` | yes | 8 | 19 | 8 |
-| CP-SAT 9.15 | yes | 9 | 11 | 19 |
-| Chuffed 0.14.0 | yes | 7 | 12 | 19 |
-
-So NuCS is ahead of Gecode and Choco, at the level of Choco when Choco also learns clauses, and behind CP-SAT and
-Chuffed. The `BacktrackSolver` of NuCS, which learns no clauses, is at the level of Choco (8, 22, 8) and a little behind
-Gecode (5, 24, 10).
-
-The instances, one for each problem, were drawn at random before the first run. Each solver had 120 s and one thread on an
-Apple M4, and followed the search annotations of the model. A solver is better when only it completes the search, when it
-finds a better objective, or when the two complete the search and it is clearly faster. The runs where the other solver
-crashed are not counted. This comparison is of January 1, 2027, with NuCS at commit `4b0d3431`, just before 21.1.0. The
-script is [compare_solvers.py](https://github.com/yangeorget/nucs/blob/main/scripts/compare_solvers.py).
 
 ## Propagators
 

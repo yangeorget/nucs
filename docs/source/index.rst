@@ -2,11 +2,6 @@
 Welcome to NuCS' documentation!
 ###############################
 
-
-.. figure:: ../../assets/nucs.png
-   :alt: NuCS logo
-
-
 NuCS is a 100% Python library leveraging Numpy and Numba.
 
 * **Python** is a powerful and flexible programing language
