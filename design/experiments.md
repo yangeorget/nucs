@@ -61,6 +61,7 @@ date and a link to the new entry.
 | [The body of `sum_eq`, the propagator with the most calls](#the-body-of-sum_eq-the-propagator-with-the-most-calls) | 2026-09-15 | rejected, less than 12% to win | |
 | [`regular`: only the reached states of a layer](#regular-only-the-reached-states-of-a-layer) | 2026-12-25 | adopted, 2.52× | one table in place of two (no difference) |
 | [A native `cumulative` with variable demands](#a-native-cumulative-with-variable-demands) | 2027-01-01 | adopted, 27 proofs in place of 16 with `-f` | the decomposition; the naive explanation |
+| [An energetic rule that waits](#an-energetic-rule-that-waits) | 2027-01-02 | adopted, 34 complete runs in place of 26 with `--lcg` | timetabling only; the rule at each call |
 
 **The search**
 
@@ -1460,3 +1461,67 @@ and only the capacity is a variable: the rule of `CUMULATIVE` can help `Backtrac
 **A lesson on the entailment.** The first version said "entailed" when all the variables were fixed at the end of a call.
 When the call itself fixes the last ones, this is wrong: it read the earlier bounds. The brute-force test found it,
 because it checks the claim.
+
+**Later** (2027-01-02, #415). `CUMULATIVE_ENERGY` is this rule, see
+[An energetic rule that waits](#an-energetic-rule-that-waits).
+
+### An energetic rule that waits
+
+*2027-01-02, #415.* **Adopted.** On 103 instances, better in 21 and worse in 0 with the search of the model, 31 and 0
+with `--lcg`, 31 and 9 with `-f`.
+
+`cumulative` had three propagators in FlatZinc. Two of them, for constant demands, did timetabling and then an energetic
+rule in O(n³) at each call, and had the naive explanation. The third one, `CUMULATIVE_GENERAL`, does timetabling only.
+Now `fzn-nucs` always posts `CUMULATIVE_GENERAL`, and the energetic rule is a second propagator, `CUMULATIVE_ENERGY`, in
+the last bucket of the queue.
+
+**How often the rule finds something after timetabling.** On 70 instances, it is useful in 12 to 55% of the calls for
+packing (`perfect_square`, `filters`) and for some large schedules, and in less than 2% for about 50 others. But it
+cannot go away: with timetabling only, `filters` goes from 46 failures to more than a million.
+
+**What was done.**
+
+- **A sweep.** For one start of the interval, the least energy is a piecewise linear function of its end. One sweep
+  gives it for all the ends, so the rule costs O(n² log n), with the same deductions. The tasks are tried from the
+  largest energy, and the loop stops at the first one that is too small to move. A call is 7 times faster with 50 tasks,
+  and 35 times with 400.
+- **A wait.** After 8 useless calls in a row, the propagator skips 1, 2, 4, up to 1,024 calls, until a call is useful
+  ([Hint cells](propagators.md#hint-cells)).
+- **An explanation** from one interval ([5.3](lcg.md#53-the-other-propagators)).
+- **With `-f`, no energetic rule when a demand or the capacity is a variable.**
+
+**The corpus,** 5 s, 5 processes, against a868a3c9. The first 103 instances also served to choose the design. The last
+two rows are 36 instances of the same families that were flattened after the code was complete, in two random orders. A
+run is complete with a proof, or with a solution of a satisfaction problem.
+
+| | better, equal, worse | complete runs | runs with a solution |
+|---|---|---|---|
+| search of the model | 21, 82, 0 | 19 (before 16) | 82 (before 73) |
+| `--lcg` | 31, 72, 0 | 34 (before 26) | 86 (before 79) |
+| `-f` | 31, 63, 9 | 48 (before 40) | 95 (before 93) |
+| `-f`, 33 of them with constant demands, three random orders | 45, 49, 5 | 35 (before 26) | 89 (before 82) |
+| new instances, search of the model | 12, 60, 0 | 18 (before 18) | 52 (before 52) |
+| new instances, `-f` | 24, 41, 7 | 15 (before 12) | 64 (before 57) |
+
+With constant demands, the median number of failures per second is 4.3 times higher with the search of the model, and
+2.0 times with `--lcg` and with `-f`. With `-f`, no instance of the corpus that ran in four orders loses in more than
+two of them. The largest losses are on `vrplc11_5_20_s2`, with no more solution in one order, and on `accap`, by 21% at
+most. The 7 losses on the new instances are under 3%.
+
+**The speed protocol,** 6 runs: `diffn_packing` takes 35 ms in place of 160 ms (0.22), with 13% more choices. The
+controls `queens_12` and `nvalue_assign` are at 1.00, with the same trees.
+
+**What lost.**
+
+- **Timetabling only.** Against the version before, it is better on 14 of 57 instances and worse on 7, all packing.
+- **The sweep at each call, in the last bucket.** Failures per second: 1.9 times the version before, and 5.1 times with
+  timetabling only. With the new explanation and `-f`, it is better than timetabling only on 9 instances and worse on
+  17.
+- **A wait of 64 calls at most.** Worse than timetabling only on 5 instances, against 2 for 1,024. These two are
+  `largescheduling` with 800 tasks.
+- **The energetic rule on variable demands with `-f`.** Against timetabling only, better in 9 runs and worse in 18.
+  `racp` and `test-scheduling` lose in all the orders. The cause is not known. With the search of the model, the rule is
+  better in 6 instances and worse in 0, so it stays there.
+
+**A lesson.** A rule that is necessary on a few models and useless on the others does not need a choice for each model:
+the propagator can measure its own use. This is possible only because another propagator checks the constraint.

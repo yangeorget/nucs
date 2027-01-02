@@ -8,6 +8,26 @@ documented in [the docs](https://nucs.readthedocs.io/) changed shape.
 
 ## Unreleased
 
+### Added
+
+- **`ALG_CUMULATIVE_ENERGY`: energetic reasoning for a `cumulative`, as a redundant constraint.** Post it with
+  `redundant=True` and the variables of the `ALG_CUMULATIVE_GENERAL` that it helps. It compares the energy that the
+  tasks must use in an interval of time with the energy of the resource. When it finds nothing in some calls, it skips
+  the next ones, so alone it does not check the constraint. It has its own explanation for `LcgSolver`.
+
+### Changed
+
+- **`cumulative` and `diffn` are faster in FlatZinc.** `fzn-nucs` posts `ALG_CUMULATIVE_GENERAL` for each `cumulative`,
+  and `ALG_CUMULATIVE_ENERGY` with it. With `-f`, it posts the second one only when the demands and the capacity are
+  constants. Before, constant demands used `ALG_CUMULATIVE` or `ALG_CUMULATIVE_VAR`, which did the energetic reasoning
+  at each call and had a long explanation. The answers do not change, but the trees do. On 103 instances of the MiniZinc
+  Challenge, in 5 s, 31 are better and none is worse with `--lcg` (27 proofs, before 22), and 21 are better and none is
+  worse with `BacktrackSolver`. With `-f`, 31 are better and 9 are worse (39 proofs, before 33). `diffn_packing`
+  takes 35 ms (before, 160 ms). A `.fzn` file that an earlier version made with `nucs_cumulative_var` or
+  `nucs_cumulative_general` must be made again from its model.
+- **The energetic reasoning of `ALG_CUMULATIVE` and `ALG_CUMULATIVE_VAR` is faster.** It costs O(n² log n) in place of
+  O(n³), with the same filtering: the `square` example with 21 squares takes 4 ms (before, 11 ms).
+
 ### Fixed
 
 - **An exception in a compiled function stops the search.** When a custom propagator, heuristic or consistency algorithm

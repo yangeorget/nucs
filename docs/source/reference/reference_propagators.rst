@@ -25,6 +25,7 @@ NuCS currently provides the following highly-optimized propagators.
 .. autofunction:: nucs.propagators.count_eq_propagator.compute_domains_count_eq
 .. autofunction:: nucs.propagators.count_geq_c_propagator.compute_domains_count_geq_c
 .. autofunction:: nucs.propagators.count_leq_c_propagator.compute_domains_count_leq_c
+.. autofunction:: nucs.propagators.cumulative_energy_propagator.compute_domains_cumulative_energy
 .. autofunction:: nucs.propagators.cumulative_general_propagator.compute_domains_cumulative_general
 .. autofunction:: nucs.propagators.cumulative_propagator.compute_domains_cumulative
 .. autofunction:: nucs.propagators.cumulative_propagator.compute_domains_cumulative_var

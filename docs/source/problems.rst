@@ -28,6 +28,10 @@ all different:
    problem.add_propagator(ALG_ALLDIFFERENT, range(n), redundant=True)
    problem.add_propagator(ALG_INVERSE, range(2 * n))
 
+In the same way, :code:`ALG_CUMULATIVE_ENERGY` adds energetic reasoning to :code:`ALG_CUMULATIVE_GENERAL`, on the same
+variables. It is for redundant constraints only: it skips calls when they find nothing, so alone it does not check the
+constraint.
+
 
 ****************************************
 A concrete example: the 4-queens problem

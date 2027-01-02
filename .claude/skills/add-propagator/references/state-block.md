@@ -26,10 +26,11 @@ STATE_LIVE = 3  # the live permutation
 
 - **Scratch** (hint suffix): it replaces an `np.empty` or `np.zeros` in each call, which would cost time at each
   fixpoint. Write all of it before you read it. `gcc` has one.
-- **Hint** (hint suffix): it stays from one call to the next, but the trail does not restore it. Thus it contains
-  the value of the last call, from *any* node. Keep in it only values that stay valid when they are old: an old
-  value can cost time, but it must not make a wrong result. `alldifferent` starts its sort permutations from a hint.
-  This is safe, because an old permutation is still a permutation.
+- **Hint** (hint suffix): it stays from one call to the next, but the trail does not restore it. Thus it contains the
+  value of the last call, from *any* node. Keep in it only values that stay valid when they are old: an old value can
+  cost time, but it must not make a wrong result. `alldifferent` starts its sort permutations from a hint. This is safe,
+  because an old permutation is still a permutation. One exception: a propagator that is only for redundant constraints
+  can count its useless calls there, and skip some ([Hint cells](../../../../design/propagators.md#hint-cells)).
 - **State for each node** (trailed prefix): the trail saves and restores it as a domain bound, so a node reads the
   value that it wrote. Each trailed cell adds trail entries, so keep the prefix small. The `count_*` propagators
   keep the size of a live set and a count there. `lexleq` and `relation` also have trailed cells.
