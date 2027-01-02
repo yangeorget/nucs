@@ -45,8 +45,8 @@ read the option.
 - **A search loop returns only a status.** It cannot make the array of a solution, so `_next_solution` copies the
   solution from the domains.
 - **The propagators and the heuristics are called [by address](#functions-are-values)**, not through a typed list.
-- **Four propagators keep NRT**, because they make arrays at each call: `bin_packing_load`, `cumulative`,
-  `cumulative_var` and `disjunctive`.
+- **Five propagators keep NRT**, because they make arrays at each call: `bin_packing_load`, `cumulative`,
+  `cumulative_energy`, `cumulative_var` and `disjunctive`.
 - **The explain functions keep it too**: without the counts, `fzn-nucs -f` takes the same time.
 
 ## Unsigned indices

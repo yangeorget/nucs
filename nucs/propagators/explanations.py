@@ -40,6 +40,10 @@ EXPLAIN_WIDTH = 3
 INT32_MIN = -(1 << 31)
 INT32_MAX = (1 << 31) - 1
 
+# No bound, in an explanation that is collected as one box (write_bounds): max and min replace it.
+NO_MIN = -(1 << 62)
+NO_MAX = 1 << 62
+
 
 @njit(cache=True)
 def explain_naive(domains: NDArray, parameters: NDArray, var_idx: int, side: int, value: int, out: NDArray) -> int:
@@ -139,6 +143,29 @@ def write_clamped_literal(out: NDArray, row: int, var_idx: int, side: int, value
     """
     value = max(value, INT32_MIN) if side == DOMAIN_MIN else min(value, INT32_MAX)
     return write_literal(out, row, var_idx, side, value)
+
+
+@njit(cache=True)
+def write_bounds(out: NDArray, bounds: NDArray) -> int:
+    """
+    Writes an explanation that was collected as one box: a variable that several parts of the explanation use then has
+    one literal for each side, the strongest one.
+
+    :param out: the explanation
+    :type out: NDArray
+    :param bounds: the two bounds of each variable, NO_MIN and NO_MAX for a bound that the explanation does not need
+    :type bounds: NDArray
+
+    :return: the number of rows
+    :rtype: int
+    """
+    row = 0
+    for var_idx in range(len(bounds)):
+        if bounds[var_idx, DOMAIN_MIN] != NO_MIN:
+            row = write_clamped_literal(out, row, var_idx, DOMAIN_MIN, bounds[var_idx, DOMAIN_MIN])
+        if bounds[var_idx, DOMAIN_MAX] != NO_MAX:
+            row = write_clamped_literal(out, row, var_idx, DOMAIN_MAX, bounds[var_idx, DOMAIN_MAX])
+    return row
 
 
 @njit(cache=True, inline="always")

@@ -135,14 +135,14 @@ KEPT_GLOBALS = {
         "nucs_cumulative",
         "fzn_cumulative.mzn",
     ),
-    "cumulative_general": (
+    "cumulative_variable_demands": (
         "array[1..2] of var 0..9: s; array[1..2] of var 0..1: r; constraint cumulative(s, [2, 3], r, 1);",
-        "nucs_cumulative_general",
+        "nucs_cumulative",
         "fzn_cumulative.mzn",
     ),
-    "cumulative_var": (
+    "cumulative_variable_durations": (
         "array[1..2] of var 0..9: s; array[1..2] of var 0..1: d; constraint cumulative(s, d, [1, 1], 2);",
-        "nucs_cumulative_var",
+        "nucs_cumulative",
         "fzn_cumulative.mzn",
     ),
     "diffn": (

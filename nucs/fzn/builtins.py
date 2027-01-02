@@ -40,9 +40,8 @@ from nucs.propagators.propagators import (
     ALG_COUNT_EQ_C,
     ALG_COUNT_GEQ_C,
     ALG_COUNT_LEQ_C,
-    ALG_CUMULATIVE,
+    ALG_CUMULATIVE_ENERGY,
     ALG_CUMULATIVE_GENERAL,
-    ALG_CUMULATIVE_VAR,
     ALG_DIFFN,
     ALG_DISJUNCTIVE,
     ALG_DIV_C_EQ,
@@ -744,32 +743,25 @@ def _disjunctive(model: "FznModel", args: list[Term]) -> None:
 
 def _cumulative(model: "FznModel", args: list[Term]) -> None:
     """
-    Handles ``nucs_cumulative(s, d, r, b)``: tasks that start at ``s`` with the constant durations ``d`` and demands
-    ``r`` never exceed the capacity ``b``. The library emits it only with fixed durations, demands and capacity, which
-    become the parameters in this order.
-    """
-    parameters = model.int_list_of(args[1]) + model.int_list_of(args[2]) + [model.const_of(args[3])]
-    model.problem.add_propagator(ALG_CUMULATIVE, model.var_list_of(args[0]), parameters)
+    Handles ``nucs_cumulative(s, d, r, b)``: tasks that start at ``s`` with the durations ``d`` and the demands ``r``
+    never exceed the capacity ``b``. All of them can be variables.
 
-
-def _cumulative_general(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``nucs_cumulative_general(s, d, r, b)``: tasks that start at ``s`` with the durations ``d`` and the demands
-    ``r`` never exceed the capacity ``b``. All of them are variables, in this order.
+    The energetic rule is a second propagator, and redundant. The free search gets it only when the demands and the
+    capacity are constant: in the other cases, it loses more than it wins (design/experiments.md).
     """
     variables = [variable for term in args[:3] for variable in model.var_list_of(term)]
-    model.problem.add_propagator(ALG_CUMULATIVE_GENERAL, [*variables, model.var_index_of(args[3])])
-
-
-def _cumulative_var(model: "FznModel", args: list[Term]) -> None:
-    """
-    Handles ``nucs_cumulative_var(s, d, r, b)``: tasks that start at ``s`` with the variable durations ``d`` and
-    constant demands ``r`` never exceed the capacity ``b``. The variables are the starts, then the durations; the
-    parameters are the demands, then the capacity.
-    """
-    variables = model.var_list_of(args[0]) + model.var_list_of(args[1])
-    parameters = model.int_list_of(args[2]) + [model.const_of(args[3])]
-    model.problem.add_propagator(ALG_CUMULATIVE_VAR, variables, parameters)
+    demands = variables[len(variables) // 3 * 2 :]
+    capacity_constant = model.constant_of(args[3])
+    if capacity_constant is not None and capacity_constant >= sum(
+        max(model.problem.domains[demand][DOMAIN_MAX], 0) for demand in demands
+    ):
+        return  # before the capacity becomes a variable: it can be too large for the domains, for example from a diffn
+    capacity = model.var_index_of(args[3])
+    model.problem.add_propagator(ALG_CUMULATIVE_GENERAL, [*variables, capacity])
+    if not model.free_search or all(
+        domain_min == domain_max for domain_min, domain_max in (model.problem.domains[v] for v in [*demands, capacity])
+    ):
+        model.problem.add_propagator(ALG_CUMULATIVE_ENERGY, [*variables, capacity], redundant=True)
 
 
 def _diffn(model: "FznModel", args: list[Term]) -> None:
@@ -1279,8 +1271,6 @@ BUILTINS: dict[str, Handler] = {
     "count_leq": _count_leq,
     "decreasing_int": _decreasing,
     "nucs_cumulative": _cumulative,
-    "nucs_cumulative_general": _cumulative_general,
-    "nucs_cumulative_var": _cumulative_var,
     "nucs_diffn": _diffn,
     "nucs_if_then_else_bool": _if_then_else,
     "nucs_if_then_else_int": _if_then_else,

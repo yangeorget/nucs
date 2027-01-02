@@ -50,7 +50,10 @@ complexity, it can come before `inverse`, and then it does again most of the wor
 In the last bucket, it runs only when the other buckets are empty. The bucket is not reserved: the most expensive
 propagators are there too, and the order between them is first in, first out. The fixpoint is the same, so the tree of
 `BacktrackSolver` is the same when the heuristics do not use the failures. `LcgSolver` gets other explanations, so its
-tree changes ([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)).
+tree changes ([experiments](experiments.md#the-order-of-inverse-and-of-its-alldifferents)). The energetic rule of
+`cumulative` is there too: `cumulative_energy` runs after `cumulative_general`, and can [skip calls](#hint-cells). From
+30 tasks, the complexity of `cumulative_general` puts it in the last bucket too, so it can run second. This changes the
+tree, not the answers.
 
 ## Idempotence
 
@@ -87,7 +90,7 @@ leave work: a rule changes a variable that the pass already did. There are two c
 | before the next pass | the cheaper propagators run, and one of them can fail first | nothing |
 | the cost of one more pass | a full call: the queue, the gather, the write-back | the pass only |
 | the explanations of `LcgSolver` | nothing special | a bound can come from a bound that the same call changed, and the rule of one pass [does not explain it](lcg.md#52-linear-inequalities) |
-| examples | `bin_packing_load`, `cumulative`, `cumulative_general`, `cumulative_var`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
+| examples | `bin_packing_load`, `cumulative`, `cumulative_energy`, `cumulative_general`, `cumulative_var`, `diffn`, `disjunctive`, `if_then_else`, `inverse`, `mod_eq`, `regular` | `linear_eq_c`, `mul_eq`, `gcc`, `subcircuit` |
 
 The loop is better when a pass is cheap: with it, `linear_eq_c` makes 28% to 49% fewer calls. A propagator that filters
 each variable one time, from data that the call does not change, is idempotent with no loop.
@@ -173,6 +176,20 @@ but it must not change an answer. There are three uses:
   permutation of the last call. An old permutation is still a permutation, so it is always correct, and it is almost
   sorted when the last call was at a near node.
 
+**The exception: a propagator of a redundant constraint can skip calls.** `cumulative_energy` adds the energetic rule to
+`cumulative_general`. On most models, this rule finds nothing, and on a few it is necessary
+([measurements](experiments.md#an-energetic-rule-that-waits)). So the propagator counts, in two hint cells, its calls in
+a row that change nothing. After 8 of them, it skips 1 call before it tries again, then 2, then 4, up to 1,024. A call
+that changes something ends the wait. Its filtering thus depends on the calls before, also on calls at nodes that the
+search left. This is correct for three reasons:
+
+- `cumulative_general` is sufficient to refuse each wrong assignment, so the skipped work is only pruning. **Alone, a
+  propagator that skips calls accepts wrong solutions.**
+- It never claims entailment, and a skipped call reports that it changed nothing.
+- An explain function reads the bounds of the call that it explains, not the counters.
+
+The price is that the fixpoint is not unique: the tree can change with the order of the calls.
+
 ### Trailed cells
 
 The trailed cells describe the current node, and a propagator updates them from one call to the next. A backtrack
@@ -216,10 +233,11 @@ the engine does not do the write-back.
 - **It is for the propagators with many variables.** With two variables, there are two steps to save, and the report
   costs as much.
 
-These 24 propagators report: `linear_eq_c`, `linear_geq_c`, `linear_leq_c`, `linear_neq_c`, `sum_eq`, `sum_eq_c`,
-`sum_geq_c`, `sum_leq_c`, `count_eq`, `count_eq_c`, `count_geq_c`, `count_leq_c`, `element_l_eq`, `element_l_eq_c`,
-`element_l_eq_alldifferent`, `element_l_eq_c_alldifferent`, `alldifferent`, `gcc`, `inverse`, `lexleq`, `nvalue`,
-`regular`, `relation` and `value_precede_chain`.
+These 27 propagators report: `linear_eq_c`, `linear_geq_c`, `linear_leq_c`, `linear_neq_c`, `sum_eq`, `sum_eq_c`,
+`sum_geq_c`, `sum_leq_c`, `count_eq`, `count_eq_c`, `count_geq_c`, `count_leq_c`, `cumulative_energy`,
+`cumulative_general`, `element_l_eq`, `element_l_eq_c`, `element_l_eq_alldifferent`, `element_l_eq_c_alldifferent`,
+`alldifferent`, `alldifferent_values`, `gcc`, `inverse`, `lexleq`, `nvalue`, `regular`, `relation` and
+`value_precede_chain`.
 
 There are four ways to know the answer. Take the first one that applies:
 

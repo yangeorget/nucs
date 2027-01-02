@@ -35,7 +35,7 @@ from nucs.solvers.lcg import lcg_solver
 from nucs.solvers.lcg.lcg_algorithm import lcg_algorithm
 
 # they make arrays in each call: the counts are a small part of their time
-ALLOCATING_PROPAGATORS = ["bin_packing_load", "cumulative", "cumulative_var", "disjunctive"]
+ALLOCATING_PROPAGATORS = ["bin_packing_load", "cumulative", "cumulative_energy", "cumulative_var", "disjunctive"]
 
 
 class TestNumbaHelper:

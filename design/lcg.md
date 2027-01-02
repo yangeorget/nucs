@@ -771,7 +771,7 @@ this part gives the ideas behind them. The propagators have the prefix `ALG_` in
 | `ELEMENT_EQ`, `ELEMENT_L_EQ`, `ELEMENT_L_EQ_C` | `explain_element` | [5.3] |
 | `MAX_EQ`, `MIN_EQ` | `explain_extremum` | [5.3] |
 | `ARG_MAX`, `ARG_MIN` | `explain_arg_extremum` | [5.3] |
-| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `ALLDIFFERENT_VALUES`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE` | `explain_<name>` | [5.3] |
+| `COUNT_EQ`, `GCC`, `ALLDIFFERENT`, `ALLDIFFERENT_VALUES`, `BIN_PACKING_LOAD`, `REGULAR`, `DISJUNCTIVE`, `CIRCUIT_CHAINS`, `MUL_EQ`, `CONNECTED`, `TREE`, `CUMULATIVE_GENERAL`, `CUMULATIVE_ENERGY` | `explain_<name>` | [5.3] |
 
 The other propagators have the naive explanation, for example `CUMULATIVE`, `DIFFN`, `LINEAR_NEQ_C`, `MEMBER` and
 `RELATION`. For `RELATION`, see [5.4].
@@ -914,10 +914,16 @@ measurements).
   The times go from the literal down to the old bound, which gives the weakest bound of the start. A task is there only
   when the overload needs it, first a task that the explanation has already. Naive when two copies of a variable
   disagree.
+- **`CUMULATIVE_ENERGY`**. One interval `[t1, t2)` explains each literal ([schutt-ttef]): the tasks use an energy in it,
+  whatever their starts, and the energy that is left is too small for the starts that the literal removes. A task that
+  runs at least w units of time in the interval gives the two bounds `start >= t1 + w - d` and `start <= t2 - w`. The
+  explain function makes the sweep of the filter again, and keeps the interval with the most energy to spare. This
+  energy first removes tasks, then makes the bounds of the others weaker. When a start has no value left, two intervals
+  explain the failure, one for each bound. Naive when two copies of a variable disagree.
 - **`MUL_EQ`**, `x * y = z`. By deletion only: no bound that is left can be removed.
 
-`CUMULATIVE` and `CUMULATIVE_VAR` have the naive explanation. The literature has one for each of their rules: the
-pointwise one above, and the energetic one ([schutt-ttef]).
+`CUMULATIVE` and `CUMULATIVE_VAR`, which have the two rules in one propagator, have the naive explanation. `fzn-nucs`
+does not use them.
 
 ### 5.4 Clauses on the values of the variables
 
